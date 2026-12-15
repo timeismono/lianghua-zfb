@@ -1,0 +1,255 @@
+"""Q02: Qlib LGBModel (LightGBM) walk-forward baseline.
+
+Design choices, deliberately conservative:
+- Direct per-horizon models: step s predicts log(nav[t+s]/nav[t]) with its
+  own model, so no recursive error compounding and each step is auditable.
+- Features at decision index t use only observations with
+  available_at <= available_at[t] (the decision disclosure time).
+- Walk-forward folds are expanding-window, one decision per fold, stepping
+  by the horizon. Training samples are purged so t+horizon < test_start:
+  every training label was disclosed before the test decision. There is no
+  random shuffle and no future data anywhere in training or evaluation.
+- Comparison baseline is zero return (unchanged NAV). Beating it on
+  synthetic data proves nothing about real funds; gates stay conditional.
+- If qlib/lightgbm cannot be imported the worker fails clearly with
+  inference_unavailable instead of fabricating predictions.
+"""
+import bisect
+import math
+import time
+from statistics import mean, pstdev
+
+from validate import parse_request
+
+MODEL_VERSION = "qlib-lgbm-v1"
+WARMUP = 20          # first decision index with usable short-window features
+MIN_TRAIN = 30       # minimum purged training samples per fold/model
+MIN_FOLDS = 3
+FEATURES = [
+    "ret_1", "ret_5", "ret_20", "ret_60",
+    "vol_20", "vol_60", "drawdown_60", "ma_ratio_5_20",
+    "bench_ret_20", "bench_vol_20", "excess_ret_20",
+]
+PARAMS = {
+    "objective": "regression",
+    "learning_rate": 0.05,
+    "num_leaves": 15,
+    "min_data_in_leaf": 10,
+    "feature_fraction": 0.9,
+    "bagging_fraction": 0.9,
+    "bagging_freq": 1,
+    "verbose": -1,
+}
+
+
+class FundDataProvider:
+    """Feature/label frames from one authorised fund series (+benchmark)."""
+
+    def __init__(self, points, benchmark=None):
+        self.points = points
+        self.nav = [p["unit_nav"] for p in points]
+        self.logret = [0.0] + [math.log(self.nav[i] / self.nav[i - 1])
+                               for i in range(1, len(self.nav))]
+        self.benchmark = benchmark or []
+        self._bench_times = [b["available_at"] for b in self.benchmark]
+        self._bench_values = [b["value"] for b in self.benchmark]
+
+    def _window_return(self, t, window):
+        if t < window:
+            return float("nan")
+        return math.log(self.nav[t] / self.nav[t - window])
+
+    def _volatility(self, t, window):
+        if t < window:
+            return float("nan")
+        return pstdev(self.logret[t - window + 1:t + 1])
+
+    def _benchmark_features(self, t):
+        nan = float("nan")
+        if not self.benchmark:
+            return nan, nan, nan
+        # Only benchmark observations disclosed by the decision time.
+        idx = bisect.bisect_right(self._bench_times, self.points[t]["available_at"]) - 1
+        if idx < 20:
+            return nan, nan, nan
+        values = self._bench_values[:idx + 1]
+        bench_ret = math.log(values[-1] / values[-21])
+        bench_logret = [math.log(values[i] / values[i - 1])
+                        for i in range(len(values) - 19, len(values))]
+        fund_ret = self._window_return(t, 20)
+        excess = fund_ret - bench_ret if math.isfinite(fund_ret) else nan
+        return bench_ret, pstdev(bench_logret), excess
+
+    def features_at(self, t):
+        """Features visible at decision index t (disclosure-time safe)."""
+        window = self.nav[max(0, t - 59):t + 1]
+        drawdown = self.nav[t] / max(window) - 1.0
+        ma5 = mean(self.nav[t - 4:t + 1]) if t >= 4 else float("nan")
+        ma20 = mean(self.nav[t - 19:t + 1]) if t >= 19 else float("nan")
+        bench_ret, bench_vol, excess = self._benchmark_features(t)
+        values = {
+            "ret_1": self.logret[t],
+            "ret_5": self._window_return(t, 5),
+            "ret_20": self._window_return(t, 20),
+            "ret_60": self._window_return(t, 60),
+            "vol_20": self._volatility(t, 20),
+            "vol_60": self._volatility(t, 60),
+            "drawdown_60": drawdown,
+            "ma_ratio_5_20": (ma5 / ma20 - 1.0) if math.isfinite(ma5) and math.isfinite(ma20)
+                             else float("nan"),
+            "bench_ret_20": bench_ret,
+            "bench_vol_20": bench_vol,
+            "excess_ret_20": excess,
+        }
+        return [values[name] for name in FEATURES]
+
+    def label_at(self, t, horizon):
+        return math.log(self.nav[t + horizon] / self.nav[t])
+
+    def dataset(self, decisions, horizon):
+        X = [self.features_at(t) for t in decisions]
+        y = [self.label_at(t, horizon) for t in decisions]
+        return X, y
+
+
+def walk_forward_folds(n, horizon):
+    """Expanding folds: (train_decisions, test_decision), purged by horizon."""
+    first_test = max(WARMUP + MIN_TRAIN + horizon, n - 4 * horizon)
+    folds = []
+    test = first_test
+    while test + horizon < n:
+        train = list(range(WARMUP, test - horizon))  # label disclosed pre-test
+        if len(train) >= MIN_TRAIN:
+            folds.append((train, test))
+        test += horizon
+    return folds
+
+
+class _QlibDataset:
+    """Minimal DatasetH-shaped adapter LGBModel.fit/predict consume."""
+
+    def __init__(self, frames):
+        self._frames = frames  # segment -> (X, y or None)
+
+    def prepare(self, segments, col_set=None, data_key=None):
+        import pandas as pd
+
+        def frame(segment):
+            X, y = self._frames[segment]
+            columns = pd.MultiIndex.from_tuples(
+                [("feature", name) for name in FEATURES] + [("label", "label")])
+            rows = [list(row) + [label] for row, label in zip(X, y)]
+            return pd.DataFrame(rows, columns=columns)
+
+        if isinstance(segments, (list, tuple)):
+            return [frame(segment) for segment in segments]
+        return frame(segments)
+
+
+def _train_model(X, y, seed):
+    """Real Qlib LGBModel training. Returns a predict(X)->list[float]."""
+    try:
+        from qlib.contrib.model.gbdt import LGBModel
+    except Exception as exc:
+        raise RuntimeError(
+            f"inference_unavailable: qlib/lightgbm not importable ({type(exc).__name__})"
+        ) from None
+    split = max(MIN_TRAIN, int(len(X) * 0.8))
+    dataset = _QlibDataset({
+        "train": (X[:split], y[:split]),
+        "valid": (X[split:], y[split:]),
+        "test": (X[-1:], y[-1:]),
+    })
+    model = LGBModel(loss="mse", seed=seed, deterministic_force=True, **PARAMS)
+    model.fit(dataset, num_boost_round=300, early_stopping_rounds=30, verbose_eval=False)
+    booster = model.model
+
+    def predict(rows):
+        return [float(value) for value in booster.predict(rows)]
+
+    return predict
+
+
+def _metrics(pairs):
+    """pairs: (predicted_log_return, actual_log_return); baseline is zero."""
+    errors = [pred - actual for pred, actual in pairs]
+    baseline_errors = [-actual for _, actual in pairs]
+    directional = [1.0 if (pred > 0) == (actual > 0) else 0.0 for pred, actual in pairs]
+    return {
+        "folds": len(pairs),
+        "mae": mean(abs(e) for e in errors),
+        "rmse": math.sqrt(mean(e * e for e in errors)),
+        "baseline_mae": mean(abs(e) for e in baseline_errors),
+        "baseline_rmse": math.sqrt(mean(e * e for e in baseline_errors)),
+        "directional_accuracy": mean(directional),
+        "beats_zero_baseline_mae": mean(abs(e) for e in errors) < mean(abs(e) for e in baseline_errors),
+    }
+
+
+def predict(request):
+    parsed = parse_request(request, min_points=32)
+    points, horizon, seed = parsed["points"], parsed["horizon"], parsed["seed"]
+    n = len(points)
+    folds = walk_forward_folds(n, horizon)
+    if len(folds) < MIN_FOLDS:
+        raise ValueError(
+            f"insufficient_history: walk-forward needs >={MIN_FOLDS} purged folds "
+            f"at horizon {horizon}, got {len(folds)} from {n} disclosures")
+    provider = FundDataProvider(points, parsed["benchmark"])
+
+    fold_reports, pairs = [], []
+    for train_decisions, test_decision in folds:
+        started = time.monotonic()
+        X, y = provider.dataset(train_decisions, horizon)
+        model = _train_model(X, y, seed)
+        predicted = model([provider.features_at(test_decision)])[0]
+        actual = provider.label_at(test_decision, horizon)
+        if not math.isfinite(predicted):
+            raise RuntimeError("inference_unavailable: non-finite fold prediction")
+        pairs.append((predicted, actual))
+        fold_reports.append({
+            "test_decision_index": test_decision,
+            "test_nav_date": points[test_decision]["nav_date"].isoformat(),
+            "train_samples": len(train_decisions),
+            "train_seconds": round(time.monotonic() - started, 4),
+            "predicted_log_return": predicted,
+            "actual_log_return": actual,
+            "baseline_log_return": 0.0,
+            "abs_error": abs(predicted - actual),
+            "baseline_abs_error": abs(actual),
+        })
+    evaluation = _metrics(pairs)
+    evaluation["fold_reports"] = fold_reports
+    evaluation["params"] = {**PARAMS, "seed": seed, "direct_per_horizon": True,
+                            "purge": "train label disclosed before test decision"}
+
+    # Final direct-per-horizon forecast from the last disclosed observation.
+    last_nav = points[-1]["unit_nav"]
+    forecasts = []
+    for step in range(1, horizon + 1):
+        decisions = list(range(WARMUP, n - step))
+        if len(decisions) < MIN_TRAIN:
+            raise ValueError("insufficient_history: final model training window too short")
+        X, y = provider.dataset(decisions, step)
+        model = _train_model(X, y, seed)
+        predicted = model([provider.features_at(n - 1)])[0]
+        if not math.isfinite(predicted):
+            raise RuntimeError("inference_unavailable: non-finite forecast")
+        forecasts.append({"step": step, "point_value": last_nav * math.exp(predicted),
+                          "q10": None, "q50": None, "q90": None})
+    residual_std = pstdev([pred - actual for pred, actual in pairs]) if len(pairs) > 1 else 0.0
+    risk = {
+        # Labelled risk measures derived from walk-forward residuals/path.
+        "predicted_volatility_log_return": residual_std,
+        "forecast_max_drawdown": min(0.0, min(f["point_value"] for f in forecasts) / last_nav - 1.0),
+        "return_trend_horizon": forecasts[-1]["point_value"] / last_nav - 1.0,
+        "basis": "walk-forward residual std; point path vs last disclosed NAV",
+    }
+    return {
+        "model_key": "qlib_lgbm",
+        "model_version": MODEL_VERSION,
+        "model_params": evaluation["params"],
+        "forecasts": forecasts,
+        "evaluation": evaluation,
+        "risk": risk,
+    }
