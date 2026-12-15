@@ -29,8 +29,13 @@ class StubPipeline:
                           cross_learning):
         self.calls.append((len(contexts), prediction_length,
                            list(quantile_levels), cross_learning))
-        return [[[1.0 + 0.01 * step, 1.1 + 0.01 * step, 1.3 + 0.01 * step]
-                 for step in range(prediction_length)] for _ in contexts]
+        # Real Chronos-3 shape: (quantiles, mean), each a per-series list of
+        # (n_variates=1, horizon, levels) tensors.
+        quantiles = [[[[1.0 + 0.01 * step, 1.1 + 0.01 * step, 1.3 + 0.01 * step]
+                       for step in range(prediction_length)]] for _ in contexts]
+        mean = [[[1.1 + 0.01 * step for step in range(prediction_length)]]
+                for _ in contexts]
+        return quantiles, mean
 
 
 class MiniLogic(unittest.TestCase):
@@ -54,7 +59,7 @@ class MiniLogic(unittest.TestCase):
         class BadPipeline:
             def predict_quantiles(self, contexts, prediction_length,
                                   quantile_levels, cross_learning):
-                return [[[1.3, 1.1, 1.0]] * prediction_length for _ in contexts]
+                return [[[[1.3, 1.1, 1.0]] * prediction_length] for _ in contexts], []
 
         with patch.object(mini, "_load_pipeline", return_value=BadPipeline()):
             with self.assertRaises(RuntimeError):

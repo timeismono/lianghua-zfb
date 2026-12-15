@@ -82,6 +82,13 @@ def _to_rows(quantiles, batch, horizon):
         raise RuntimeError("inference_unavailable: Chronos output batch mismatch")
     rows = []
     for series_rows in quantiles:
+        if hasattr(series_rows, "detach"):
+            series_rows = series_rows.detach().cpu().tolist()
+        # Chronos-3 returns (n_variates=1, horizon, levels) per series.
+        if isinstance(series_rows, list) and len(series_rows) == 1 \
+                and isinstance(series_rows[0], list) and len(series_rows[0]) == horizon \
+                and series_rows[0] and isinstance(series_rows[0][0], (list, tuple)):
+            series_rows = series_rows[0]
         if not isinstance(series_rows, list) or len(series_rows) != horizon:
             raise RuntimeError("inference_unavailable: Chronos output horizon mismatch")
         cleaned = []
@@ -103,8 +110,10 @@ def _to_rows(quantiles, batch, horizon):
 def _forecast_batch(pipeline, contexts, horizon):
     started = time.monotonic()
     try:
+        # Chronos-3 expects list-of-dicts (or tensors), not raw float lists.
+        inputs = [{"target": context} for context in contexts]
         quantiles = pipeline.predict_quantiles(
-            contexts, prediction_length=horizon, quantile_levels=QUANTILES,
+            inputs, prediction_length=horizon, quantile_levels=QUANTILES,
             cross_learning=False)
     except TypeError as exc:
         # Signature drift must never silently enable cross-learning.
