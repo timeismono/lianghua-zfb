@@ -1,0 +1,31 @@
+# TomijiRou/private-fund-manager 量化引擎开发交接 · 2026-12-15
+
+请继续原有 Vue 3 + TypeScript + Vite、FastAPI、SQLAlchemy 2、PostgreSQL 16、Alembic、Docker Compose 项目，只做 Q00–Q03。目标为中国场外公募基金，日频默认未来 20 个交易日。先读 README.md、docs/quant 和本文件，核对当前分支。不要重建主系统，不要把旧 VSEP 游戏或 Fund20 示例混进来。
+
+## 仓库说明
+本仓库已合入原项目 PR 1 的 7786fd3d8ed99b38fe58a803fdbe1aa0ae4555fe 文件快照及 Q00、Q01 改动。下方 SHA 属于原本地开发历史。请从本仓库 main 新建分支继续。日志已隐藏本机工作路径。模型权重、数据库、密钥均不随仓库分发。
+
+## 已完成的代码与证据
+- Q00 CONDITIONAL_PASS · f5ad89fb63a99e8c34ad352d795bb562deda8f8d
+  compose.quant.yml 为可选 overlay，两个私网 CPU worker 无数据库凭据，无宿主机推理端口。quant/Dockerfile、qlib.in/lock、chronos.in/lock，Linux amd64 哈希锁。Qlib Python 3.11 + NumPy 1.26.4，Chronos Python 3.12 + NumPy 2.2.6。quant/server.py 仅为 HTTP 框架，按 MODEL 延迟导入，真正的 baseline.py 和 mini.py 尚不存在。健康检查只证明 HTTP 可达。Windows 两环境 pip check 通过，Qlib LGBModel 导入成功，quant/test_runtime.py 两项通过，含健康检查和拒绝非法请求。日志 docs/quant/Q00.txt、runtime.txt。Docker 命令不可用，只解析过 YAML，尚未验证最终合并配置、构建镜像或容器联调。
+- Q01 CONDITIONAL_PASS · 9b874a4752f91dd628012c09e6b5bb4a7eb86b28
+  backend/app/api/daily_quotes.py 支持可选带时区 available_at，csv_quotes.py 支持披露时间列。沿用 daily_quotes.payload，无新迁移。backend/app/quant_data.py 的 series(db, fund_id, cutoff, cadence) 读取同市场、代码、份额的 nav，双白名单 QUANT_FUNDS 和 QUANT_SOURCES 默认空，逗号分隔。输出 fund_id、share_class、nav_date、available_at、unit_nav、accumulated_nav、source、quality_status。后两类净值以十进制字符串或空值传递。缺少披露时间、重复、乱序、过大间隔、过期或极端跳变等会拒绝。最多最近 2000 条，至少 32 条。日周月频按间隔启发式检查，未接入交易日历。backend/tests/test_quant_data.py 两项通过，SQLite 合成样本，日志 docs/quant/Q01.txt。全量回归、真实历史、PostgreSQL 联调均未验收。
+- Q02、Q03 BLOCKED · 仅准备依赖和权重，尚未实现模型、训练、回测、任务表、调度器或统一 API。没有真实预测结果，没有超额收益证据。临时独立 PostgreSQL 16 已停止，未对用户实际数据库执行迁移。
+
+## 下一步开发顺序
+1. 补 Q00/Q01 验收。用隔离测试库执行 backend 下 python -m alembic upgrade head、python -m alembic check、python -m pytest -q，quant 下 python -m unittest -v test_runtime。配置测试用 .env，运行 docker compose -f docker-compose.yml -f compose.quant.yml --profile quant config --quiet，再构建并联调。补 CSV、JSON 端到端披露时间测试。审核数据来源授权，现有 source 是导入者提供的标签，不能单凭标签判定来源可信。旧无时间记录应走受审的独立补录流程，禁止倒填虚构时间。补真实交易日历与缺报识别，未验证时只能称 20 次披露。处理分红拆分对单位净值收益的影响，区分原始净值和总回报。
+2. Q02 先做持久化和任务隔离。backend/app/models.py 和 backend/alembic/versions/ 现有 head 0003_holdings。新增 Alembic 可回滚迁移，持久化模型版本、任务所有者、状态、参数、时间、快照及哈希、评估、预测和失败原因。原库无独立指数表，建议新建获授权本地指数序列表，带 available_at，不可将 ETF 冒充指数。后台调度独立服务领取任务，行锁、超时恢复、幂等、失败隔离。worker 仅接收经过授权和时间过滤的有限数据，禁任意 URL、路径和代码。
+3. 在 backend/app/main.py 注册 /api/v1 下 GET /quant/models、POST /quant/jobs、GET /quant/jobs/{job_id}、GET /funds/{fund_id}/forecasts、POST /quant/backtests。复用 app.api.deps.get_current_user、require_csrf，任务和结果按所有者隔离。缺省关闭，测试未登录、跨用户、CSRF、并发和失败场景。
+4. quant/baseline.py 实现 predict(request) 返回字典。实现 FundDataProvider 接入真实 Qlib LGBModel 和 LightGBM，收益、滚动收益、波动、回撤、指数特征。以每个历史决策时刻的可见数据构建特征，不能只按任务最终 cutoff 过滤。训练标签在验证开始前已披露，验证标签在测试前已披露，隔离跨界预测窗口，滚动样本外测试，比较零收益或净值不变基线，保留每折训练时间、参数和误差。禁止未来泄漏。
+5. quant/mini.py 实现 predict(request)。官方 https://huggingface.co/amazon/chronos-3-mini/tree/5cb6b99d5bc3d8c2817dd54045e683835aba4746 。请在 imports/models/chronos-3-mini 放置下列两文件，Docker 只读挂载 /models/mini。异机须从受控存储准备并复核许可证、固定版本和 SHA256。
+   - config.json 3cef5aa4c2a8621292c12b2918b43a817a303efca30af38859726c4245a7b014
+   - model.safetensors dc42c2b3f18cfac3838af76fc325a54a88ddf44b170268a80f719b133504ca4c
+   启动时拒绝不匹配文件和符号链接。使用 chronos-forecasting 3.0.0 的 Chronos3Pipeline 本地 CPU 加载，禁远程代码和在线回退，predict_quantiles 显式 cross_learning=False，单基金及批量多步 q10、q50 中位、q90，验证形状、有限性、正值、顺序、披露频率，记录耗时与版本。检查预训练截止时间，无法确认历史污染时不声称严格样本外。
+6. 每阶段提交代码、必要迁移、Compose 配置、单元及集成测试、真实运行日志、阶段报告和 Git SHA。缺少授权真实数据、许可不明或未超过基准只能 BLOCKED 或 CONDITIONAL_PASS。合成测试仅作工程验证。不得擅自进入 Q04。
+
+## 安全边界
+禁止实盘、自动下单、券商接入、修改实际持仓或收益账本。禁止擅自抓取外部基金数据，禁止将大型模型依赖装入主 API。不得运行模型生成的未经审核代码。不要上传密钥、真实账户或数据库。
+
+
+## CI
+当前 GitHub 凭据缺少 workflow 权限。原 CI 配置保存在 docs/quant/p01-ci.yml.example，未启用。具备权限后可审核并移至 .github/workflows/p01-ci.yml。

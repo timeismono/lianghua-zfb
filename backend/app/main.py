@@ -1,0 +1,44 @@
+from fastapi import Depends, FastAPI, HTTPException
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.requests import Request
+from starlette.responses import Response
+
+from app.api import accounts, auth, csv_quotes, daily_quotes, funds, local_quotes, portfolio
+from app.database import get_db
+
+
+class SecurityHeadersMiddleware(BaseHTTPMiddleware):
+    async def dispatch(self, request: Request, call_next):
+        response: Response = await call_next(request)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "no-referrer")
+        response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        return response
+
+
+app = FastAPI(title="Private Fund Manager API", version="0.1.0", docs_url="/docs", redoc_url=None)
+app.add_middleware(SecurityHeadersMiddleware)
+app.include_router(auth.router, prefix="/api/v1")
+app.include_router(accounts.router, prefix="/api/v1")
+app.include_router(csv_quotes.router, prefix="/api/v1")
+app.include_router(daily_quotes.router, prefix="/api/v1")
+app.include_router(local_quotes.router, prefix="/api/v1")
+app.include_router(portfolio.router, prefix="/api/v1")
+app.include_router(funds.router, prefix="/api/v1")
+
+
+@app.get("/health", tags=["ops"])
+def health():
+    return {"status": "ok"}
+
+
+@app.get("/ready", tags=["ops"])
+def ready(db: Session = Depends(get_db)):
+    try:
+        db.execute(text("SELECT 1"))
+    except Exception:
+        raise HTTPException(status_code=503, detail="Database unavailable") from None
+    return {"status": "ready"}

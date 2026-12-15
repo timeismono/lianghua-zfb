@@ -1,0 +1,5 @@
+numpy==2.2.6
+torch==2.8.0+cpu
+transformers==5.5.0
+chronos-forecasting==3.0.0
+pandas==2.3.3

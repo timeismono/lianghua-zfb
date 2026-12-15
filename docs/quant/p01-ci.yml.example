@@ -1,0 +1,158 @@
+name: P01 CI
+
+on:
+  pull_request:
+    branches: [main, feature/p01-bootstrap]
+    paths:
+      - 'backend/**'
+      - 'frontend/**'
+      - 'cloudflare/**'
+      - 'scripts/**'
+      - 'backup/**'
+      - 'README.md'
+      - 'docker-compose.yml'
+      - '.env.example'
+      - '.gitignore'
+      - '.dockerignore'
+      - 'docs/**'
+      - '.github/workflows/p01-ci.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: pfm_test
+          POSTGRES_USER: pfm
+          POSTGRES_PASSWORD: pfm_test_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U pfm -d pfm_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      DATABASE_URL: postgresql+psycopg://pfm:pfm_test_password@localhost:5432/pfm_test
+      APP_ENV: test
+      COOKIE_SECURE: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - name: Verify locked Python environment
+        run: uv sync --locked --extra dev
+      - name: Parse Windows PowerShell scripts
+        working-directory: .
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem "scripts/*.ps1"
+          foreach ($file in $files) {
+            $tokens = $null
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$tokens, [ref]$errors) | Out-Null
+            if ($errors.Count -gt 0) {
+              $errors | ForEach-Object { Write-Error $_ }
+              exit 1
+            }
+          }
+      - name: Validate backup shell entrypoint syntax
+        working-directory: .
+        run: sh -n backup/entrypoint.sh
+      - name: Run API tests
+        run: uv run python -m pytest -q
+      - name: Verify PostgreSQL migrations
+        run: |
+          uv run python -m alembic upgrade head
+          uv run python -m alembic check
+      - name: Build, smoke-test, and verify encrypted backup restore
+        working-directory: .
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp .env.example .env
+          mkdir -p .secrets
+          printf '%s' 'ci-only-restic-passphrase-never-use-in-production-2026' > .secrets/restic-password
+          chmod 600 .secrets/restic-password
+          trap 'docker compose down -v; rm -f .env; rm -rf .secrets; sudo rm -rf backups' EXIT
+          docker compose config --quiet
+          docker compose up --build -d
+          ready=0
+          for i in {1..45}; do
+            if curl -fsS http://127.0.0.1:8000/health >/dev/null \
+              && curl -fsS http://127.0.0.1:8000/ready >/dev/null \
+              && curl -fsS http://127.0.0.1:5173/ >/dev/null; then
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+          test "$ready" = "1"
+          curl -fsS http://127.0.0.1:8000/health
+          curl -fsS http://127.0.0.1:8000/ready
+          curl -fsS http://127.0.0.1:5173/ >/dev/null
+          docker compose --profile backup build backup
+          docker compose --profile backup run --rm --no-deps backup init
+          docker compose exec -T api python -c 'from app.database import SessionLocal; from app.models import User, Account, Fund; from app.security import hash_password; db=SessionLocal(); u=User(username="backup-ci", password_hash=hash_password("CI-only-synthetic-password-2026")); db.add(u); db.flush(); db.add(Account(user_id=u.id, platform="test", account_label="CI synthetic account", currency="CNY", status="active")); db.add(Fund(market="TEST", code="CI-BACKUP-001", share_class="A", name="CI synthetic fund", fund_type="test", currency="CNY")); db.commit(); db.close()'
+          docker compose --profile backup run --rm backup backup
+          snapshots_before="$(docker compose --profile backup run --rm backup snapshots --json | jq 'length')"
+          if docker compose --profile backup run --rm -e PGDATABASE=pfm_missing backup backup; then
+            echo "Backup unexpectedly succeeded for a missing database" >&2
+            exit 1
+          fi
+          snapshots_after="$(docker compose --profile backup run --rm backup snapshots --json | jq 'length')"
+          test "$snapshots_before" = "$snapshots_after"
+          echo "Failed pg_dump did not create an incomplete Restic snapshot."
+          restore_output="$(docker compose --profile backup run --rm backup restore-verify latest)"
+          printf '%s\n' "$restore_output"
+          printf '%s\n' "$restore_output" | grep -E 'RESTORE_VERIFY_PASS manifest=verified .*users=1.*accounts=1.*funds=1'
+          docker compose --profile backup run --rm backup check
+          docker compose exec -T api python -c 'from app.database import SessionLocal; from app.models import User, Account, Fund; from sqlalchemy import select, func; db=SessionLocal(); assert db.scalar(select(func.count()).select_from(User)) == 1; assert db.scalar(select(func.count()).select_from(Account)) == 1; assert db.scalar(select(func.count()).select_from(Fund)) == 1; db.close()'
+          docker compose ps
+          docker compose restart db
+          docker compose exec -T db sh -ec 'until pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"; do sleep 2; done'
+          docker compose restart api
+          ready_after_restart=0
+          for i in {1..45}; do
+            if curl -fsS http://127.0.0.1:8000/health >/dev/null \
+              && curl -fsS http://127.0.0.1:8000/ready >/dev/null; then
+              ready_after_restart=1
+              break
+            fi
+            sleep 2
+          done
+          test "$ready_after_restart" = "1"
+          docker compose exec -T api python -c 'from app.database import SessionLocal; from app.models import User, Account, Fund; from sqlalchemy import select, func; db=SessionLocal(); assert db.scalar(select(func.count()).select_from(User)) == 1; assert db.scalar(select(func.count()).select_from(Account)) == 1; assert db.scalar(select(func.count()).select_from(Fund)) == 1; db.close()'
+          echo "PostgreSQL volume restart persistence: PASS"
+          docker compose ps
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Test private gateway
+        run: node --test ../cloudflare/gateway.test.mjs
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Dependency security audit
+        run: npm audit --audit-level=high
+      - name: Type-check and build
+        run: npm run build

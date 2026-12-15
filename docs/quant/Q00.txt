@@ -1,0 +1,18 @@
+Using Python 3.11.18 environment at: <workspace>\work\ql
+Checked 190 packages in 96ms
+All installed packages are compatible
+2026/12/15 15:28:30 INFO mlflow.agent.hint: Load the `mlflow-trace-instrumentation` skill at <workspace>\work\ql\Lib\site-packages\mlflow\assistant\skills\mlflow-trace-instrumentation\SKILL.md before writing any tracing code; it ships with this MLflow install. Set MLFLOW_DISABLE_AGENT_HINT=1 to silence this.
+ModuleNotFoundError. CatBoostModel are skipped. (optional: maybe installing CatBoostModel can fix it.)
+ModuleNotFoundError. XGBModel is skipped(optional: maybe installing xgboost can fix it).
+ModuleNotFoundError.  PyTorch models are skipped (optional: maybe installing pytorch can fix it).
+1.26.4
+dict_keys(['qlib-worker', 'chronos-worker'])
+test_fail_closed (test_runtime.Runtime.test_fail_closed) ... ok
+test_transport (test_runtime.Runtime.test_transport) ... 127.0.0.1 - - [15/Dec/2026 15:28:34] "GET /health HTTP/1.1" 200 -
+127.0.0.1 - - [15/Dec/2026 15:28:34] "POST /infer HTTP/1.1" 422 -
+ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.433s
+
+OK

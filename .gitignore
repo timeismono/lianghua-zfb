@@ -1,0 +1,30 @@
+.env
+.env.*
+!.env.example
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+node_modules/
+dist/
+coverage.xml
+htmlcov/
+*.db
+*.sqlite3
+postgres_data/
+backups/
+imports/
+*.log
+.DS_Store
+
+# TypeScript build cache
+*.tsbuildinfo
+
+# Local backup encryption key, encrypted repository and operational logs
+.secrets/*
+!.secrets/.gitkeep
+logs/
+
+.wrangler/
+.dev.vars*

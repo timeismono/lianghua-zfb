@@ -1,0 +1,14 @@
+.env
+.git
+.venv
+__pycache__
+*.pyc
+.pytest_cache
+node_modules
+dist
+postgres_data
+backups
+imports
+
+.secrets
+logs

@@ -1,0 +1,13 @@
+{
+  "name": "pfm-private-gateway",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-06-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": {"enabled": false},
+  "routes": [{"pattern":"pfm.tomijiro.fyi","custom_domain": true}],
+  "assets": {"directory":"../frontend/dist", "binding":"ASSETS", "run_worker_first":true},
+  "vpc_services": [{"binding":"API","service_id":"01a27760-d153-7540-99e8-9a83a12bb2bc"}],
+  "durable_objects": {"bindings":[{"name":"LIMITS","class_name":"LoginLimit"}]},
+  "migrations": [{"tag":"v1","new_sqlite_classes":["LoginLimit"]}]
+}

@@ -1,0 +1,29 @@
+[project]
+name = "private-fund-manager-api"
+version = "0.1.0"
+description = "Private, local-first personal fund portfolio management API"
+requires-python = ">=3.12,<3.14"
+dependencies = [
+  "fastapi==0.128.2",
+  "uvicorn[standard]==0.48.0",
+  "SQLAlchemy==2.0.50",
+  "alembic==1.18.4",
+  "pydantic==2.13.5",
+  "pydantic-settings==2.14.1",
+  "argon2-cffi==25.1.0",
+  "psycopg[binary]==3.3.2",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest==9.0.2",
+  "httpx==0.28.1",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"

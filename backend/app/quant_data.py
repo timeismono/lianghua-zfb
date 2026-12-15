@@ -1,0 +1,65 @@
+"""Read only explicitly authorised, timestamped CN observations."""
+import os
+from datetime import timezone
+from statistics import median
+
+from sqlalchemy import select
+
+from app.api.daily_quotes import Daily, CST
+from app.models import DailyQuote, Fund
+
+
+def allowed(key, value):
+    return bool(value and value in os.getenv(key, "").split(","))
+
+
+def series(db, fund_id, cutoff, cadence):
+    fund = db.get(Fund, fund_id)
+    if not fund or fund.market != "CN" or not allowed("QUANT_FUNDS", fund_id):
+        raise ValueError("unauthorised fund")
+    rows = db.scalars(select(DailyQuote).where(
+        DailyQuote.market == fund.market, DailyQuote.code == fund.code,
+        DailyQuote.share_class == fund.share_class, DailyQuote.kind == "nav",
+        DailyQuote.day <= cutoff.astimezone(CST).date()
+    ).order_by(DailyQuote.day.desc()).limit(2000)).all()
+    return adapt(fund, reversed(rows), cutoff, cadence)
+
+
+def adapt(fund, rows, cutoff, cadence):
+    low, high, limit = {"daily": (1, 2, 12), "weekly": (5, 9, 11),
+                        "monthly": (25, 35, 40)}[cadence]
+    points, gaps = [], []
+    prev = None
+    for row in rows:
+        q = Daily.model_validate(row.payload)
+        if (q.market, q.code, q.share_class, q.date, q.kind) != (
+                fund.market, fund.code, fund.share_class, row.day, "nav"):
+            raise ValueError("identity mismatch")
+        if not allowed("QUANT_SOURCES", q.source) or q.available_at is None:
+            raise ValueError("source or disclosure time missing")
+        if q.available_at > cutoff:
+            continue
+        lag = (q.available_at.astimezone(CST).date() - q.date).days
+        if lag < 0:
+            raise ValueError("premature disclosure")
+        flags = ["delayed"] if lag > 1 else []
+        if prev:
+            gap = (q.date - prev.date).days
+            if gap <= 0 or gap > limit or q.available_at <= prev.available_at:
+                raise ValueError("duplicate, gap or nonchronological disclosure")
+            if abs(float(q.value / prev.value) - 1) > .5:
+                raise ValueError("verify extreme NAV")
+            gaps.append(gap)
+            if gap > high:
+                flags.append("possible_gap")
+        points.append(dict(fund_id=fund.id, share_class=q.share_class,
+                           nav_date=q.date.isoformat(),
+                           available_at=q.available_at.astimezone(timezone.utc).isoformat(),
+                           unit_nav=str(q.value), accumulated_nav=str(q.accumulated_nav) if q.accumulated_nav else None,
+                           source=q.source, quality_status=",".join(flags) or "ok"))
+        prev = q
+    if len(points) < 32 or not low <= median(gaps) <= high:
+        raise ValueError("history too short or frequency mismatch")
+    if (cutoff.astimezone(CST).date() - prev.date).days > limit:
+        raise ValueError("stale history")
+    return points

@@ -1,0 +1,41 @@
+x-worker: &worker
+  profiles: [quant]
+  networks: [inference]
+  read_only: true
+  tmpfs: [/tmp:size=512m]
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  pids_limit: 160
+  mem_limit: 4g
+  cpus: 2.0
+  restart: unless-stopped
+  healthcheck:
+    test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://localhost:8080/health',timeout=5)"]
+    interval: 30s
+    timeout: 8s
+    retries: 3
+services:
+  api:
+    environment:
+      QUANT_SOURCES: ${QUANT_SOURCES:-}
+      QUANT_FUNDS: ${QUANT_FUNDS:-}
+  qlib-worker:
+    <<: *worker
+    build:
+      context: ./quant
+      args: {PY: "3.11", MODEL: qlib}
+  chronos-worker:
+    <<: *worker
+    build:
+      context: ./quant
+      args: {PY: "3.12", MODEL: chronos}
+    volumes:
+      - type: bind
+        source: ./imports/models/chronos-3-mini
+        target: /models/mini
+        read_only: true
+        bind: {create_host_path: false}
+networks:
+  inference:
+    internal: true
+
