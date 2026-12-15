@@ -14,8 +14,12 @@ def infer(request):
         from mini import predict
     else:
         raise ValueError("unknown worker")
+    if not isinstance(request, dict):
+        raise ValueError("request must be an object")
     started = time.monotonic()
     result = predict(request)
+    if not isinstance(result, dict):
+        raise RuntimeError("inference_unavailable: worker returned a non-object result")
     result["elapsed_ms"] = round(1000 * (time.monotonic() - started), 2)
     return result
 
@@ -34,7 +38,11 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(raw)
 
     def do_GET(self):
-        self.reply(200 if self.path == "/health" else 404, {"worker": MODEL})
+        if self.path != "/health":
+            return self.reply(404, {})
+        if MODEL not in ("qlib", "chronos"):
+            return self.reply(503, {"worker": MODEL, "error": "unknown_worker"})
+        self.reply(200, {"worker": MODEL})
 
     def do_POST(self):
         if self.path != "/infer":
@@ -45,8 +53,14 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError()
             data = json.loads(self.rfile.read(size))
             self.reply(200, infer(data))
-        except (ValueError, KeyError, TypeError):
-            self.reply(422, {"error": "input_rejected"})
+        except (ValueError, KeyError, TypeError) as exc:
+            self.reply(422, {"error": "input_rejected", "detail": str(exc)[:200]})
+        except RuntimeError as exc:
+            if str(exc).startswith("inference_unavailable"):
+                self.reply(503, {"error": "inference_unavailable", "detail": str(exc)[:200]})
+            else:
+                print("worker error", type(exc).__name__, flush=True)
+                self.reply(503, {"error": "inference_failed"})
         except Exception as exc:
             print("worker error", type(exc).__name__, flush=True)
             self.reply(503, {"error": "inference_failed"})

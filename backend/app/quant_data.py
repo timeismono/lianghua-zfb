@@ -10,10 +10,15 @@ from app.models import DailyQuote, Fund
 
 
 def allowed(key, value):
-    return bool(value and value in os.getenv(key, "").split(","))
+    entries = {entry.strip() for entry in os.getenv(key, "").split(",") if entry.strip()}
+    return bool(value and value in entries)
 
 
 def series(db, fund_id, cutoff, cadence):
+    if cadence not in ("daily", "weekly", "monthly"):
+        raise ValueError("unsupported cadence")
+    if cutoff is None or cutoff.tzinfo is None or cutoff.utcoffset() is None:
+        raise ValueError("cutoff must be timezone-aware")
     fund = db.get(Fund, fund_id)
     if not fund or fund.market != "CN" or not allowed("QUANT_FUNDS", fund_id):
         raise ValueError("unauthorised fund")
@@ -55,7 +60,7 @@ def adapt(fund, rows, cutoff, cadence):
         points.append(dict(fund_id=fund.id, share_class=q.share_class,
                            nav_date=q.date.isoformat(),
                            available_at=q.available_at.astimezone(timezone.utc).isoformat(),
-                           unit_nav=str(q.value), accumulated_nav=str(q.accumulated_nav) if q.accumulated_nav else None,
+                           unit_nav=str(q.value), accumulated_nav=str(q.accumulated_nav) if q.accumulated_nav is not None else None,
                            source=q.source, quality_status=",".join(flags) or "ok"))
         prev = q
     if len(points) < 32 or not low <= median(gaps) <= high:

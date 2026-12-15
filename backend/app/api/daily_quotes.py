@@ -34,6 +34,9 @@ class Daily(Quote):
     def check_fields(self):
         if self.date > datetime.now(CST).date() or not self.source.strip():
             raise ValueError("Invalid date or source")
+        self.source = self.source.strip()
+        if self.available_at is not None and self.available_at.astimezone(CST).date() < self.date:
+            raise ValueError("Disclosure precedes NAV date")
         if self.kind == "nav" and (self.exchange or self.volume is not None):
             raise ValueError("Invalid NAV fields")
         if self.kind == "etf" and (not self.exchange or self.accumulated_nav is not None):
