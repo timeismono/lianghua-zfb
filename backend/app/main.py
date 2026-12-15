@@ -5,7 +5,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import Response
 
-from app.api import accounts, auth, csv_quotes, daily_quotes, funds, local_quotes, portfolio
+from app.api import accounts, auth, csv_quotes, daily_quotes, funds, local_quotes, portfolio, quant
 from app.database import get_db
 
 
@@ -28,6 +28,7 @@ app.include_router(daily_quotes.router, prefix="/api/v1")
 app.include_router(local_quotes.router, prefix="/api/v1")
 app.include_router(portfolio.router, prefix="/api/v1")
 app.include_router(funds.router, prefix="/api/v1")
+app.include_router(quant.router, prefix="/api/v1")
 
 
 @app.get("/health", tags=["ops"])
