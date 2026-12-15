@@ -16,6 +16,7 @@ Design choices, deliberately conservative:
 """
 import bisect
 import math
+import os
 import time
 from statistics import mean, pstdev
 
@@ -129,13 +130,16 @@ class _QlibDataset:
     """Minimal DatasetH-shaped adapter LGBModel.fit/predict consume."""
 
     def __init__(self, frames):
-        self._frames = frames  # segment -> (X, y or None)
+        self._frames = frames  # segment -> (X, y)
+        self.segments = {name: slice(None) for name in frames}
 
     def prepare(self, segments, col_set=None, data_key=None):
         import pandas as pd
 
         def frame(segment):
             X, y = self._frames[segment]
+            if col_set == "feature":
+                return pd.DataFrame(X, columns=FEATURES)
             columns = pd.MultiIndex.from_tuples(
                 [("feature", name) for name in FEATURES] + [("label", "label")])
             rows = [list(row) + [label] for row, label in zip(X, y)]
@@ -146,10 +150,36 @@ class _QlibDataset:
         return frame(segments)
 
 
+_qlib_ready = False
+
+
+def _ensure_qlib_init():
+    """LGBModel.fit logs via qlib.workflow.R, which needs qlib.init().
+
+    Provider/mlflow state lives under /tmp (worker tmpfs); no market data
+    provider is used because FundDataProvider supplies every feature.
+    """
+    global _qlib_ready
+    if _qlib_ready:
+        return
+    import qlib
+
+    os.environ.setdefault("MLFLOW_ALLOW_FILE_STORE", "true")
+    provider = os.environ.get("QLIB_PROVIDER_URI", "/tmp/qlib-provider")
+    os.makedirs(provider, exist_ok=True)
+    qlib.init(
+        provider_uri=provider, region="cn",
+        exp_manager={"class": "MLflowExpManager", "module_path": "qlib.workflow.expm",
+                     "kwargs": {"uri": "file:/tmp/mlruns", "default_exp_name": "quant"}})
+    _qlib_ready = True
+
+
 def _train_model(X, y, seed):
     """Real Qlib LGBModel training. Returns a predict(X)->list[float]."""
     try:
         from qlib.contrib.model.gbdt import LGBModel
+
+        _ensure_qlib_init()
     except Exception as exc:
         raise RuntimeError(
             f"inference_unavailable: qlib/lightgbm not importable ({type(exc).__name__})"
