@@ -1,0 +1,42 @@
+Q03 evidence log · 2026-12-15 · synthetic data only, not real-fund acceptance
+Environment: VM Python 3.12.3, no Docker binary. Weights outside repo, not committed.
+
+[pinned weights, downloaded to temp dir outside the repo]
+amazon/chronos-3-mini revision 5cb6b99d5bc3d8c2817dd54045e683835aba4746
+config.json        sha256 3cef5aa4c2a8621292c12b2918b43a817a303efca30af38859726c4245a7b014 (match)
+model.safetensors  sha256 dc42c2b3f18cfac3838af76fc325a54a88ddf44b170268a80f719b133504ca4c (match, 89MB)
+
+[quant unit tests]
+$ cd quant && python -m unittest test_baseline test_mini test_runtime
+Ran 12 tests OK
+(stub pipeline: single/batch, cross_learning=False asserted, unordered
+quantiles rejected, missing/mismatched/symlinked weights rejected)
+
+[real Chronos-3 Mini CPU smoke, throwaway venv Python 3.12]
+numpy==2.2.6 torch==2.8.0+cpu transformers==5.5.0 chronos-forecasting==3.0.0 pandas==2.3.3
+Input: 60 synthetic daily NAV points, horizon 20, q10/q50/q90, cross_learning=False.
+single elapsed_s 16.87 (includes model load) worker_elapsed_ms 277.03
+model chronos-3-mini@5cb6b99 forecasts 20
+step1  q10/q50/q90 1.0527257919311523 1.0532915592193604 1.0538700819015503
+step20 q10/q50/q90 1.0734074115753174 1.1211638450622559 1.166257381439209
+risk {"quantile_width_last": 0.0928499698638916,
+      "quantile_width_ratio_last": 0.08281570108848439,
+      "forecast_max_drawdown_q10": 0.0,
+      "return_trend_horizon": 0.06689316616167074}
+batch elapsed_s 0.2 batch_results 2 lengths [20, 20]
+Q03_REAL_CHRONOS_SYNTHETIC_SMOKE_OK
+First attempt failed on the Chronos-3 input contract (raw float lists are
+rejected; list-of-dicts target required) and output shape
+(n_variates, horizon, levels); mini.py and its stub were fixed to the real
+contract and re-verified. First torch download timed out once, succeeded on
+retry with a longer pip timeout.
+
+[scheduler -> worker HTTP, weights absent]
+health 200 {'worker': 'chronos'}
+worker failure surfaced as: inference_unavailable: worker HTTP 503
+  inference_unavailable: Chronos model directory missing or symlinked
+WORKER_HTTP_SMOKE_OK
+
+Docker image build/container integration BLOCKED (no Docker in VM).
+Real authorised fund history evaluation BLOCKED. Pretraining cutoff
+2025-01-15: historical backtests are not claimed strictly out-of-sample.

@@ -1,6 +1,6 @@
 # TomijiRou/private-fund-manager 量化引擎开发交接 · 2026-12-15
 
-请继续原有 Vue 3 + TypeScript + Vite、FastAPI、SQLAlchemy 2、PostgreSQL 16、Alembic、Docker Compose 项目，只做 Q00–Q03。目标为中国场外公募基金，日频默认未来 20 个交易日。先读 README.md、docs/quant 和本文件，核对当前分支。不要重建主系统，不要把旧 VSEP 游戏或 Fund20 示例混进来。
+请继续原有 Vue 3 + TypeScript + Vite、FastAPI、SQLAlchemy 2、PostgreSQL 16、Alembic、Docker Compose 项目，只做 Q00–Q03。Q00–Q03 均已 CONDITIONAL_PASS（见各阶段报告），剩余为用户电脑 Docker 联调与授权真实数据验收，不得擅自进入 Q04。目标为中国场外公募基金，日频默认未来 20 个交易日。先读 README.md、docs/quant 和本文件，核对当前分支。不要重建主系统，不要把旧 VSEP 游戏或 Fund20 示例混进来。
 
 ## 仓库说明
 本仓库已合入原项目 PR 1 的 7786fd3d8ed99b38fe58a803fdbe1aa0ae4555fe 文件快照及 Q00、Q01 改动。下方 SHA 属于原本地开发历史。请从本仓库 main 新建分支继续。日志已隐藏本机工作路径。模型权重、数据库、密钥均不随仓库分发。
@@ -10,7 +10,7 @@
   compose.quant.yml 为可选 overlay，两个私网 CPU worker 无数据库凭据，无宿主机推理端口。quant/Dockerfile、qlib.in/lock、chronos.in/lock，Linux amd64 哈希锁。Qlib Python 3.11 + NumPy 1.26.4，Chronos Python 3.12 + NumPy 2.2.6。quant/server.py 仅为 HTTP 框架，按 MODEL 延迟导入，真正的 baseline.py 和 mini.py 尚不存在。健康检查只证明 HTTP 可达。Windows 两环境 pip check 通过，Qlib LGBModel 导入成功，quant/test_runtime.py 两项通过，含健康检查和拒绝非法请求。日志 docs/quant/Q00.txt、runtime.txt。Docker 命令不可用，只解析过 YAML，尚未验证最终合并配置、构建镜像或容器联调。
 - Q01 CONDITIONAL_PASS · 9b874a4752f91dd628012c09e6b5bb4a7eb86b28
   backend/app/api/daily_quotes.py 支持可选带时区 available_at，csv_quotes.py 支持披露时间列。沿用 daily_quotes.payload，无新迁移。backend/app/quant_data.py 的 series(db, fund_id, cutoff, cadence) 读取同市场、代码、份额的 nav，双白名单 QUANT_FUNDS 和 QUANT_SOURCES 默认空，逗号分隔。输出 fund_id、share_class、nav_date、available_at、unit_nav、accumulated_nav、source、quality_status。后两类净值以十进制字符串或空值传递。缺少披露时间、重复、乱序、过大间隔、过期或极端跳变等会拒绝。最多最近 2000 条，至少 32 条。日周月频按间隔启发式检查，未接入交易日历。backend/tests/test_quant_data.py 两项通过，SQLite 合成样本，日志 docs/quant/Q01.txt。全量回归、真实历史、PostgreSQL 联调均未验收。
-- Q02、Q03 BLOCKED · 仅准备依赖和权重，尚未实现模型、训练、回测、任务表、调度器或统一 API。没有真实预测结果，没有超额收益证据。临时独立 PostgreSQL 16 已停止，未对用户实际数据库执行迁移。
+- Q02、Q03 CONDITIONAL_PASS（2026-12-15，分支 feature/q00-q03）· 持久化（Alembic 0004_quant）、统一 API（默认关闭、所有者隔离）、任务调度器、quant/baseline.py（Qlib LGBModel walk-forward）、quant/mini.py（Chronos-3 Mini 本地权重 q10/q50/q90）已实现；真实 Qlib 训练与真实 Chronos 推理均在合成数据上冒烟通过，真实 PostgreSQL（隔离 pgserver）迁移/领取冒烟通过。仍无授权真实基金历史证据、无超额收益证据，Docker 构建/容器联调未验证。详见 Q02.md/Q03.md 与 Q02.txt/Q03.txt。未对用户实际数据库执行迁移。
 
 ## 下一步开发顺序
 1. 补 Q00/Q01 验收。用隔离测试库执行 backend 下 python -m alembic upgrade head、python -m alembic check、python -m pytest -q，quant 下 python -m unittest -v test_runtime。配置测试用 .env，运行 docker compose -f docker-compose.yml -f compose.quant.yml --profile quant config --quiet，再构建并联调。补 CSV、JSON 端到端披露时间测试。审核数据来源授权，现有 source 是导入者提供的标签，不能单凭标签判定来源可信。旧无时间记录应走受审的独立补录流程，禁止倒填虚构时间。补真实交易日历与缺报识别，未验证时只能称 20 次披露。处理分红拆分对单位净值收益的影响，区分原始净值和总回报。

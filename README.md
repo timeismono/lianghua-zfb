@@ -1,7 +1,7 @@
 # lianghua-zfb
 量化基金ai预测模型
 
-[量化引擎开发交接](docs/quant/HANDOFF.md) · Q00、Q01 条件通过，Q02、Q03 尚未实现。
+[量化引擎开发交接](docs/quant/HANDOFF.md) · Q00–Q03 条件通过（默认关闭；Docker 联调与授权真实数据验收待用户电脑完成）。
 
 # 私人基金管理系统（V1）
 
