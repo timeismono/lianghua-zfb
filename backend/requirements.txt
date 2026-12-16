@@ -6,3 +6,5 @@ pydantic==2.13.5
 pydantic-settings==2.14.1
 argon2-cffi==25.1.0
 psycopg[binary]==3.3.2
+# Quant Lab 2.0 S01 data center (only used when AKSHARE_ENABLED=true)
+akshare==1.20.81

@@ -35,3 +35,5 @@
 
 ## CI
 当前 GitHub 凭据缺少 workflow 权限。原 CI 配置保存在 docs/quant/p01-ci.yml.example，未启用。具备权限后可审核并移至 .github/workflows/p01-ci.yml。
+
+- 2026-12-16 Quant Lab 2.0 S01 数据中心（分支 feature/quant-lab-2-s01-data-center，基线 S00 121fa7f，未合并 main）：QUANT2/调度/AKSHARE/TUSHARE 四开关默认关；AKShare 1.20.81 真实采集基金 30838 只、样本净值 13341 条、持仓 123 条入库隔离库，增量去重有效，ETF/指数被东财限流 BLOCKED 如实记录；Alembic 0005_quant2 新增 10 表可回滚（SQLite 验证，PG 待隔离栈）；backend 47 + quant 22 测试通过，前端数据中心页 build 通过（截图待隔离环境）。详见 S01-DATA-CENTER-REPORT.md。结论 PARTIAL，模型决策权限不变。

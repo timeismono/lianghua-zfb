@@ -205,3 +205,164 @@ class BenchmarkObservation(Base):
     value: Mapped[Decimal] = mapped_column(Numeric(18, 8), nullable=False)
     quality_status: Mapped[str] = mapped_column(String(32), nullable=False, default="ok")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+# --- Quant Lab 2.0 S01 data center (additive; no holdings/ledger tables) ---
+class Quant2Fund(Base):
+    __tablename__ = "quant2_funds"
+    code: Mapped[str] = mapped_column(String(12), primary_key=True)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    fund_type: Mapped[str | None] = mapped_column(String(80), nullable=True, index=True)
+    company: Mapped[str | None] = mapped_column(String(120), nullable=True, index=True)
+    manager: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    established_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    scale_cny: Mapped[Decimal | None] = mapped_column(Numeric(24, 2), nullable=True)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="unknown")
+    share_class: Mapped[str | None] = mapped_column(String(8), nullable=True, index=True)
+    management_fee_pct: Mapped[Decimal | None] = mapped_column(Numeric(8, 4), nullable=True)
+    custody_fee_pct: Mapped[Decimal | None] = mapped_column(Numeric(8, 4), nullable=True)
+    subscription_fee_pct: Mapped[Decimal | None] = mapped_column(Numeric(8, 4), nullable=True)
+    redemption_fee_pct: Mapped[Decimal | None] = mapped_column(Numeric(8, 4), nullable=True)
+    source: Mapped[str] = mapped_column(String(40), nullable=False)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    quality_status: Mapped[str] = mapped_column(String(16), nullable=False, default="UNKNOWN")
+    __table_args__ = (CheckConstraint("length(code) >= 6", name="ck_q2_fund_code"),)
+
+
+class Quant2FundNav(Base):
+    __tablename__ = "quant2_fund_nav"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    fund_code: Mapped[str] = mapped_column(String(12), ForeignKey("quant2_funds.code", ondelete="CASCADE"), nullable=False, index=True)
+    nav_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    unit_nav: Mapped[Decimal] = mapped_column(Numeric(18, 6), nullable=False)
+    accumulated_nav: Mapped[Decimal | None] = mapped_column(Numeric(18, 6), nullable=True)
+    daily_growth_pct: Mapped[Decimal | None] = mapped_column(Numeric(10, 4), nullable=True)
+    dividend: Mapped[Decimal | None] = mapped_column(Numeric(18, 6), nullable=True)
+    source: Mapped[str] = mapped_column(String(40), nullable=False)
+    event_time: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Real disclosure time is unknown from AKShare: stays NULL (never fabricated).
+    available_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    available_at_basis: Mapped[str] = mapped_column(String(32), nullable=False, default="unknown")
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    quality_status: Mapped[str] = mapped_column(String(16), nullable=False, default="UNKNOWN")
+    __table_args__ = (
+        UniqueConstraint("fund_code", "nav_date", "source", name="uq_q2_nav"),
+        CheckConstraint("unit_nav > 0", name="ck_q2_nav_positive"),
+        Index("ix_q2_nav_fund_date", "fund_code", "nav_date"),
+    )
+
+
+class Quant2Etf(Base):
+    __tablename__ = "quant2_etfs"
+    code: Mapped[str] = mapped_column(String(12), primary_key=True)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    latest_price: Mapped[Decimal | None] = mapped_column(Numeric(18, 6), nullable=True)
+    tracking_index: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    trading_status: Mapped[str] = mapped_column(String(24), nullable=False, default="unknown")
+    source: Mapped[str] = mapped_column(String(40), nullable=False)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    quality_status: Mapped[str] = mapped_column(String(16), nullable=False, default="UNKNOWN")
+
+
+class Quant2EtfDaily(Base):
+    __tablename__ = "quant2_etf_daily"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    etf_code: Mapped[str] = mapped_column(String(12), ForeignKey("quant2_etfs.code", ondelete="CASCADE"), nullable=False, index=True)
+    trade_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    open: Mapped[Decimal | None] = mapped_column(Numeric(18, 6), nullable=True)
+    high: Mapped[Decimal | None] = mapped_column(Numeric(18, 6), nullable=True)
+    low: Mapped[Decimal | None] = mapped_column(Numeric(18, 6), nullable=True)
+    close: Mapped[Decimal | None] = mapped_column(Numeric(18, 6), nullable=True)
+    volume: Mapped[Decimal | None] = mapped_column(Numeric(24, 2), nullable=True)
+    amount_cny: Mapped[Decimal | None] = mapped_column(Numeric(24, 2), nullable=True)
+    source: Mapped[str] = mapped_column(String(40), nullable=False)
+    event_time: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    available_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    quality_status: Mapped[str] = mapped_column(String(16), nullable=False, default="UNKNOWN")
+    __table_args__ = (UniqueConstraint("etf_code", "trade_date", "source", name="uq_q2_etf_daily"),)
+
+
+class Quant2Index(Base):
+    __tablename__ = "quant2_indices"
+    code: Mapped[str] = mapped_column(String(12), primary_key=True)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    source: Mapped[str] = mapped_column(String(40), nullable=False)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    quality_status: Mapped[str] = mapped_column(String(16), nullable=False, default="UNKNOWN")
+
+
+class Quant2IndexDaily(Base):
+    __tablename__ = "quant2_index_daily"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    index_code: Mapped[str] = mapped_column(String(12), ForeignKey("quant2_indices.code", ondelete="CASCADE"), nullable=False, index=True)
+    trade_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    close: Mapped[Decimal | None] = mapped_column(Numeric(18, 6), nullable=True)
+    change_pct: Mapped[Decimal | None] = mapped_column(Numeric(10, 4), nullable=True)
+    amount_cny: Mapped[Decimal | None] = mapped_column(Numeric(24, 2), nullable=True)
+    source: Mapped[str] = mapped_column(String(40), nullable=False)
+    event_time: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    available_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    quality_status: Mapped[str] = mapped_column(String(16), nullable=False, default="UNKNOWN")
+    __table_args__ = (UniqueConstraint("index_code", "trade_date", "source", name="uq_q2_index_daily"),)
+
+
+class Quant2FundHolding(Base):
+    __tablename__ = "quant2_fund_holdings"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    fund_code: Mapped[str] = mapped_column(String(12), ForeignKey("quant2_funds.code", ondelete="CASCADE"), nullable=False, index=True)
+    report_period: Mapped[str] = mapped_column(String(40), nullable=False)
+    disclosed_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    asset_type: Mapped[str] = mapped_column(String(24), nullable=False, default="stock")
+    security_code: Mapped[str | None] = mapped_column(String(12), nullable=True)
+    security_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    weight_pct: Mapped[Decimal | None] = mapped_column(Numeric(10, 4), nullable=True)
+    shares: Mapped[Decimal | None] = mapped_column(Numeric(24, 4), nullable=True)
+    market_value_cny: Mapped[Decimal | None] = mapped_column(Numeric(24, 2), nullable=True)
+    source: Mapped[str] = mapped_column(String(40), nullable=False)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    quality_status: Mapped[str] = mapped_column(String(16), nullable=False, default="UNKNOWN")
+    __table_args__ = (UniqueConstraint("fund_code", "report_period", "asset_type", "security_code", "source", name="uq_q2_holding"),)
+
+
+class Quant2DataSource(Base):
+    __tablename__ = "quant2_data_sources"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    name: Mapped[str] = mapped_column(String(40), unique=True, nullable=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    configured: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="unknown")
+    last_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    detail: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+
+
+class Quant2SyncRun(Base):
+    __tablename__ = "quant2_sync_runs"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    job_type: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    provider: Mapped[str] = mapped_column(String(40), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="running", index=True)
+    params: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    cursor: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    fetched: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    inserted: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    updated: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    skipped: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    invalid: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class Quant2DataQuality(Base):
+    __tablename__ = "quant2_data_quality"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    entity_type: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    entity_key: Mapped[str] = mapped_column(String(120), nullable=False, index=True)
+    check_name: Mapped[str] = mapped_column(String(60), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
+    detail: Mapped[str | None] = mapped_column(Text, nullable=True)
+    source: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)

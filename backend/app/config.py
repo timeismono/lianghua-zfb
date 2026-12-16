@@ -16,6 +16,14 @@ class Settings(BaseSettings):
     quant_worker_timeout_seconds: float = 300.0
     quant_job_stale_seconds: int = 900
     quant_scheduler_poll_seconds: float = 5.0
+    # Quant Lab 2.0 (S01 data center): independent of QUANT_ENABLED, all off.
+    quant2_enabled: bool = False
+    quant2_scheduler_enabled: bool = False
+    akshare_enabled: bool = False
+    tushare_enabled: bool = False
+    tushare_token: str = ""
+    quant2_request_interval_seconds: float = 1.0
+    quant2_max_retries: int = 3
 
 
 settings = Settings()

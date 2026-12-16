@@ -19,6 +19,7 @@ export const navGroups = [
     { id: 'models', label: '模型中心', icon: 'cpu' },
     { id: 'validation', label: '预测验证', icon: 'check' },
     { id: 'history', label: '研究记录', icon: 'clock' },
+    { id: 'datacenter', label: '数据中心 2.0', icon: 'layers' },
   ] },
 ] as const
 
@@ -32,6 +33,7 @@ export const pageMeta: Record<QuantPage, [string, string, string]> = {
   models: ['模型中心', 'MODEL CENTER', '管理模型版本、工程状态与预测有效性。'],
   validation: ['预测验证', 'VALIDATION CENTER', '用未来真实净值逐步验证历史预测，不以回测代替前瞻验证。'],
   history: ['研究记录', 'RESEARCH HISTORY', '追踪模型训练、预测任务和回测记录。'],
+  datacenter: ['数据中心 2.0', 'FUND DATA CENTER', '真实基金数据采集、清洗、存储与追溯（S01）。'],
 }
 
 // Visual placeholder series (prototype), labelled 示意 wherever rendered.

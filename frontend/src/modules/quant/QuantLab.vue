@@ -15,11 +15,12 @@ import RiskView from './views/RiskView.vue'
 import ModelsView from './views/ModelsView.vue'
 import ValidationView from './views/ValidationView.vue'
 import HistoryView from './views/HistoryView.vue'
+import DataCenterView from './views/DataCenterView.vue'
 import './quant.css'
 
 const props = defineProps<{ funds: Fund[]; username?: string }>()
 
-const PAGES: QuantPage[] = ['overview', 'forecast', 'fund', 'risk', 'models', 'validation', 'history']
+const PAGES: QuantPage[] = ['overview', 'forecast', 'fund', 'risk', 'models', 'validation', 'history', 'datacenter']
 function pageFromHash(): QuantPage {
   const m = location.hash.match(/^#\/quant\/(\w+)/)
   return m && PAGES.includes(m[1] as QuantPage) ? (m[1] as QuantPage) : 'overview'
@@ -589,6 +590,7 @@ const ctx = reactive({
         <RiskView v-else-if="activePage === 'risk'" :ctx="ctx" />
         <ModelsView v-else-if="activePage === 'models'" :ctx="ctx" />
         <ValidationView v-else-if="activePage === 'validation'" :ctx="ctx" />
+        <DataCenterView v-else-if="activePage === 'datacenter'" />
         <HistoryView v-else :ctx="ctx" />
 
         <footer class="page-footer"><span>QUANT LAB <i>·</i> PRIVATE FUND MANAGEMENT</span><span>RESEARCH ENVIRONMENT <b>●</b> {{ ctx.quantFooterState }}</span></footer>
