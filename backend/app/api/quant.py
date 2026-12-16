@@ -4,8 +4,10 @@ When QUANT_ENABLED is not true every route here answers 404, so the feature
 is indistinguishable from absent. Jobs only ever forecast from authorised,
 cutoff-filtered snapshots; there is no trading, order or ledger surface.
 """
-from datetime import date, datetime
+import math
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
+from statistics import pstdev
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
@@ -17,8 +19,8 @@ from app import quant_service
 from app.api.deps import get_current_user, require_csrf
 from app.database import get_db
 from app import quant_data
-from app.models import (BenchmarkObservation, QuantForecast, QuantJob,
-                        QuantModelVersion, User, UserSession)
+from app.models import (BenchmarkObservation, DailyQuote, Fund, QuantForecast,
+                        QuantJob, QuantModelVersion, User, UserSession)
 
 
 def require_quant_enabled():
@@ -89,6 +91,9 @@ def _job_out(job: QuantJob) -> dict:
         "created_at": job.created_at,
         "started_at": job.started_at,
         "finished_at": job.finished_at,
+        "duration_seconds": (
+            (job.finished_at - job.started_at).total_seconds()
+            if job.started_at and job.finished_at else None),
     }
 
 
@@ -184,6 +189,195 @@ def fund_forecasts(fund_id: str, job_id: str | None = None,
             "quantile_width": str(width) if width is not None else None,
         })
     return {"fund_id": fund_id, "job": _job_out(job), "forecasts": forecasts}
+
+
+def _nav_points(db: Session, fund: Fund) -> list[dict]:
+    """Real imported NAV history for one fund, oldest first.
+
+    Basis: accumulated NAV (total return) when every point carries it,
+    else unit NAV; labelled in the response, never silently mixed.
+    """
+    rows = db.scalars(select(DailyQuote).where(
+        DailyQuote.market == fund.market, DailyQuote.code == fund.code,
+        DailyQuote.share_class == fund.share_class, DailyQuote.kind == "nav",
+    ).order_by(DailyQuote.day)).all()
+    points = []
+    for row in rows:
+        payload = row.payload or {}
+        try:
+            unit = float(payload["value"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        accumulated = payload.get("accumulated_nav")
+        points.append({
+            "date": row.day,
+            "unit_nav": unit,
+            "accumulated_nav": float(accumulated) if accumulated is not None else None,
+            "available_at": payload.get("available_at"),
+            "source": payload.get("source"),
+        })
+    basis = ("total_return" if points and all(
+        p["accumulated_nav"] is not None for p in points) else "unit_nav")
+    for point in points:
+        point["value"] = (point["accumulated_nav"] if basis == "total_return"
+                          else point["unit_nav"])
+        point["nav_basis"] = basis
+    return points
+
+
+def _pct(value: float | None) -> float | None:
+    return round(value * 100, 4) if value is not None else None
+
+
+@router.get("/quant/funds/{fund_id}/nav-stats")
+def fund_nav_stats(fund_id: str, limit: int = 500,
+                   _user: User = Depends(get_current_user),
+                   db: Session = Depends(get_db)):
+    """Read-only real NAV series + risk stats for the Quant Lab UI.
+
+    Stats are computed over the full imported history; the returned
+    series is the most recent `limit` points. Empty history returns
+    explicit nulls (the UI shows an empty state, never demo numbers).
+    """
+    fund = db.get(Fund, fund_id)
+    if fund is None:
+        raise HTTPException(status_code=404, detail="Fund not found")
+    limit = max(1, min(limit, 2000))
+    points = _nav_points(db, fund)
+    stats: dict = {
+        "points": len(points), "nav_basis": points[0]["nav_basis"] if points else None,
+        "first_date": points[0]["date"] if points else None,
+        "latest_date": points[-1]["date"] if points else None,
+        "latest_unit_nav": points[-1]["unit_nav"] if points else None,
+        "latest_value": points[-1]["value"] if points else None,
+        "latest_available_at": points[-1]["available_at"] if points else None,
+        "source": points[-1]["source"] if points else None,
+        "return_30d_pct": None, "return_30d_from": None,
+        "volatility_annual_pct": None, "max_drawdown_pct": None,
+        "drawdown_peak_date": None, "drawdown_trough_date": None,
+        "disclosed_points": sum(1 for p in points if p["available_at"]),
+    }
+    if len(points) >= 2:
+        latest = points[-1]
+        anchor_date = latest["date"] - timedelta(days=30)
+        anchor = None
+        for point in points:
+            if point["date"] <= anchor_date:
+                anchor = point
+        if anchor is not None and anchor["value"] > 0:
+            stats["return_30d_pct"] = _pct(latest["value"] / anchor["value"] - 1)
+            stats["return_30d_from"] = anchor["date"]
+        log_returns = [math.log(b["value"] / a["value"])
+                       for a, b in zip(points, points[1:])
+                       if a["value"] > 0 and b["value"] > 0]
+        if len(log_returns) >= 2:
+            # ~252 disclosure steps/year annualisation, labelled as such.
+            stats["volatility_annual_pct"] = _pct(pstdev(log_returns) * math.sqrt(252))
+        peak_value, peak_date = points[0]["value"], points[0]["date"]
+        worst, worst_peak, worst_trough = 0.0, None, None
+        for point in points:
+            if point["value"] > peak_value:
+                peak_value, peak_date = point["value"], point["date"]
+            drawdown = point["value"] / peak_value - 1 if peak_value > 0 else 0.0
+            if drawdown < worst:
+                worst, worst_peak, worst_trough = drawdown, peak_date, point["date"]
+        stats["max_drawdown_pct"] = _pct(worst)
+        stats["drawdown_peak_date"] = worst_peak
+        stats["drawdown_trough_date"] = worst_trough
+    series = [{
+        "date": p["date"], "value": p["value"], "unit_nav": p["unit_nav"],
+        "accumulated_nav": p["accumulated_nav"],
+        "available_at": p["available_at"], "source": p["source"],
+    } for p in points[-limit:]]
+    return {"fund_id": fund_id, "stats": stats, "series": series}
+
+
+def _pinball(actual: float, quantile_value: float, tau: float) -> float:
+    diff = actual - quantile_value
+    return max(tau * diff, (tau - 1) * diff)
+
+
+@router.get("/quant/validation")
+def quant_validation(user: User = Depends(get_current_user),
+                     db: Session = Depends(get_db)):
+    """Forward-validation scoring for the owner's succeeded forecast jobs.
+
+    A forecast step matures only when a later NAV disclosure exists whose
+    available_at has passed; immature steps stay 'pending' and are never
+    scored early. Pinball/CRPS-approx follow quant/mini.score_quantiles.
+    """
+    now = datetime.now(timezone.utc)
+    jobs = db.scalars(select(QuantJob).where(
+        QuantJob.owner_id == user.id, QuantJob.status == "succeeded",
+        QuantJob.job_type == "forecast",
+    ).order_by(QuantJob.created_at.desc()).limit(50)).all()
+    results = []
+    for job in jobs:
+        fund = db.get(Fund, job.fund_id)
+        snapshot_series = (job.snapshot or {}).get("series", [])
+        snapshot_last = snapshot_series[-1]["nav_date"] if snapshot_series else None
+        basis = snapshot_series[0].get("nav_basis") if snapshot_series else None
+        forecasts = db.scalars(select(QuantForecast).where(
+            QuantForecast.job_id == job.id, QuantForecast.owner_id == user.id,
+        ).order_by(QuantForecast.step)).all()
+        actuals: list[float] = []
+        if fund is not None and snapshot_last:
+            for point in _nav_points(db, fund):
+                if point["date"].isoformat() <= snapshot_last:
+                    continue
+                available = point["available_at"]
+                if not available:
+                    continue  # undisclosed/unknown disclosure time: not mature
+                try:
+                    available_dt = datetime.fromisoformat(
+                        str(available).replace("Z", "+00:00"))
+                except ValueError:
+                    continue
+                if available_dt.tzinfo is None:
+                    available_dt = available_dt.replace(tzinfo=timezone.utc)
+                if available_dt > now:
+                    continue
+                actual = (point["accumulated_nav"] if basis == "total_return"
+                          else point["unit_nav"])
+                if actual is not None:
+                    actuals.append(actual)
+        matured = min(len(actuals), len(forecasts))
+        scoring = None
+        if matured:
+            pairs = [(actuals[i], forecasts[i]) for i in range(matured)]
+            quantile_pairs = [(a, f) for a, f in pairs
+                              if f.q10 is not None and f.q50 is not None
+                              and f.q90 is not None]
+            point_pairs = [(a, float(f.q50 if f.q50 is not None else f.point_value))
+                           for a, f in pairs
+                           if f.q50 is not None or f.point_value is not None]
+            scoring = {"samples": matured}
+            if point_pairs:
+                scoring["mae_q50"] = round(
+                    sum(abs(a - p) for a, p in point_pairs) / len(point_pairs), 6)
+            if quantile_pairs:
+                per_tau = {}
+                for tau, attr in ((0.1, "q10"), (0.5, "q50"), (0.9, "q90")):
+                    per_tau[f"pinball_q{int(tau * 100)}"] = round(
+                        sum(_pinball(a, float(getattr(f, attr)), tau)
+                            for a, f in quantile_pairs) / len(quantile_pairs), 6)
+                scoring.update(per_tau)
+                scoring["crps_approx"] = round(
+                    2 * sum(per_tau.values()) / len(per_tau), 6)
+                scoring["coverage_q10_q90"] = round(
+                    sum(1 for a, f in quantile_pairs
+                        if float(f.q10) <= a <= float(f.q90)) / len(quantile_pairs), 4)
+        results.append({
+            "job_id": job.id, "model_key": job.model_key, "fund_id": job.fund_id,
+            "horizon": job.horizon, "snapshot_last_date": snapshot_last,
+            "nav_basis": basis, "forecast_steps": len(forecasts),
+            "matured_steps": matured,
+            "state": ("scored" if matured >= len(forecasts) and forecasts
+                      else "partial" if matured else "pending"),
+            "scoring": scoring,
+            "created_at": job.created_at, "finished_at": job.finished_at,
+        })
+    return {"jobs": results}
 
 
 @router.post("/quant/benchmarks", status_code=status.HTTP_201_CREATED)
