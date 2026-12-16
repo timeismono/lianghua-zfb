@@ -478,3 +478,93 @@ class Quant2ValidationRun(Base):
     created_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+# --- Quant Lab 2.0 S02.2 factor research engine (additive; research only) ---
+class Quant2FactorExperiment(Base):
+    """One factor-research / ablation experiment run. Full result JSON is
+    persisted so GET endpoints never recompute. Qlib/Chronos weight stays 0."""
+    __tablename__ = "quant2_factor_experiments"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    kind: Mapped[str] = mapped_column(String(24), nullable=False, default="research", index=True)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="RUNNING", index=True)
+    result_status: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    params: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    result: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    factor_version: Mapped[str] = mapped_column(String(40), nullable=False, default="factor-registry-v1")
+    config_version: Mapped[str] = mapped_column(String(40), nullable=False, default="s022-v1")
+    as_of_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    train_period: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    validation_period: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    test_period: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    sample_size: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    independent_subjects: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    data_quality: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    execution_seconds: Mapped[float | None] = mapped_column(nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class Quant2FactorRegistry(Base):
+    __tablename__ = "quant2_factor_registry"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    factor_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    version: Mapped[str] = mapped_column(String(40), nullable=False, default="factor-registry-v1")
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    category: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    implementation_status: Mapped[str] = mapped_column(String(24), nullable=False, index=True)
+    direction: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    research_status: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+    definition: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    last_experiment_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("quant2_factor_experiments.id", ondelete="SET NULL"), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+    __table_args__ = (UniqueConstraint("factor_id", "version", name="uq_q2_factor_registry"),)
+
+
+class Quant2FactorIcResult(Base):
+    __tablename__ = "quant2_factor_ic_results"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    run_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("quant2_factor_experiments.id", ondelete="CASCADE"),
+        nullable=False, index=True)
+    factor_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    horizon_days: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    scope: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="COMPLETED")
+    mean_rank_ic: Mapped[float | None] = mapped_column(nullable=True)
+    p_value: Mapped[float | None] = mapped_column(nullable=True)
+    q_value: Mapped[float | None] = mapped_column(nullable=True)
+    windows: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    subjects: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    detail: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    __table_args__ = (UniqueConstraint("run_id", "factor_id", "horizon_days", "scope",
+                                       name="uq_q2_factor_ic"),)
+
+
+class Quant2FactorCorrelationRun(Base):
+    __tablename__ = "quant2_factor_correlation_runs"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    run_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("quant2_factor_experiments.id", ondelete="CASCADE"),
+        nullable=False, index=True)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="COMPLETED")
+    result: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class Quant2FactorAblationRun(Base):
+    __tablename__ = "quant2_factor_ablation_runs"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    run_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("quant2_factor_experiments.id", ondelete="CASCADE"),
+        nullable=False, index=True)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="COMPLETED")
+    result: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)

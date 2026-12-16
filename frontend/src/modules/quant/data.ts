@@ -21,6 +21,7 @@ export const navGroups = [
     { id: 'history', label: '研究记录', icon: 'clock' },
     { id: 'datacenter', label: '数据中心 2.0', icon: 'layers' },
     { id: 'screener', label: '基金筛选 2.0', icon: 'check' },
+    { id: 'factors', label: '因子研究', icon: 'chart' },
   ] },
 ] as const
 
@@ -36,6 +37,7 @@ export const pageMeta: Record<QuantPage, [string, string, string]> = {
   history: ['研究记录', 'RESEARCH HISTORY', '追踪模型训练、预测任务和回测记录。'],
   datacenter: ['数据中心 2.0', 'FUND DATA CENTER', '真实基金数据采集、清洗、存储与追溯（S01）。'],
   screener: ['基金筛选 2.0', 'FUND SCREENER', '全市场覆盖门禁、多因子评分与同类排名（S02，研究用途）。'],
+  factors: ['因子研究', 'FACTOR RESEARCH', '单因子 IC、相关性、类别内研究、消融与市场环境（S02.2，真实持久化结果）。'],
 }
 
 // Visual placeholder series (prototype), labelled 示意 wherever rendered.

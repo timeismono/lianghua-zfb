@@ -17,11 +17,12 @@ import ValidationView from './views/ValidationView.vue'
 import HistoryView from './views/HistoryView.vue'
 import DataCenterView from './views/DataCenterView.vue'
 import ScreenerView from './views/ScreenerView.vue'
+import FactorView from './views/FactorView.vue'
 import './quant.css'
 
 const props = defineProps<{ funds: Fund[]; username?: string }>()
 
-const PAGES: QuantPage[] = ['overview', 'forecast', 'fund', 'risk', 'models', 'validation', 'history', 'datacenter', 'screener']
+const PAGES: QuantPage[] = ['overview', 'forecast', 'fund', 'risk', 'models', 'validation', 'history', 'datacenter', 'screener', 'factors']
 function pageFromHash(): QuantPage {
   const m = location.hash.match(/^#\/quant\/(\w+)/)
   return m && PAGES.includes(m[1] as QuantPage) ? (m[1] as QuantPage) : 'overview'
@@ -414,8 +415,12 @@ const systemTitle = computed(() => quantEnabled.value ? '量化接口已启用' 
 const systemSub = computed(() => quantEnabled.value
   ? '只读接口已连接 · 不触发生产任务' : 'QUANT_ENABLED=false · 未连接生产任务调度')
 const apiState = computed(() => quantEnabled.value === null ? 'CHECKING' : quantEnabled.value ? 'CONNECTED' : 'OFFLINE')
-const demoPill = computed(() => quantEnabled.value ? (hasRealChart.value ? 'REAL API' : 'REAL API · NO NAV DATA') : (hasRealChart.value ? 'REAL NAV · QUANT OFF' : 'DEMO DATA'))
-const noticeText = computed(() => quantEnabled.value
+const isQuant2Page = computed(() => ['datacenter', 'screener', 'factors'].includes(activePage.value))
+const demoPill = computed(() => isQuant2Page.value ? 'QUANT2 · REAL API'
+  : quantEnabled.value ? (hasRealChart.value ? 'REAL API' : 'REAL API · NO NAV DATA') : (hasRealChart.value ? 'REAL NAV · QUANT OFF' : 'DEMO DATA'))
+const noticeText = computed(() => isQuant2Page.value
+  ? '本页为 Quant Lab 2.0（QUANT2_ENABLED 独立开关）：数据来自真实 API 持久化结果，未启用时明确显示未启用状态，不展示演示数据。'
+  : quantEnabled.value
   ? '量化只读接口已连接；净值与预测曲线为真实落库数据，无数据处显示空状态。新建预测按钮不会触发真实任务。'
   : '量化功能未启用（QUANT_ENABLED=false）：基金净值 KPI/曲线仍为真实导入数据，预测与任务为演示占位并已标注。')
 
@@ -593,6 +598,7 @@ const ctx = reactive({
         <ValidationView v-else-if="activePage === 'validation'" :ctx="ctx" />
         <DataCenterView v-else-if="activePage === 'datacenter'" />
         <ScreenerView v-else-if="activePage === 'screener'" />
+        <FactorView v-else-if="activePage === 'factors'" />
         <HistoryView v-else :ctx="ctx" />
 
         <footer class="page-footer"><span>QUANT LAB <i>·</i> PRIVATE FUND MANAGEMENT</span><span>RESEARCH ENVIRONMENT <b>●</b> {{ ctx.quantFooterState }}</span></footer>
