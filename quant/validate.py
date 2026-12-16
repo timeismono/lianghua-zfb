@@ -45,12 +45,18 @@ def parse_series(raw, cadence="daily", min_points=32, field="series"):
         if not math.isfinite(nav) or nav <= 0:
             raise ValueError(f"{field} unit_nav must be positive and finite")
         available_at = _parse_time(item.get("available_at"), "available_at")
+        accumulated = item.get("accumulated_nav")
+        if accumulated is not None:
+            try:
+                accumulated = float(accumulated)
+            except (TypeError, ValueError):
+                accumulated = None
+            if accumulated is not None and (not math.isfinite(accumulated) or accumulated <= 0):
+                accumulated = None
         if previous is not None:
             gap = (nav_date - previous[0]).days
             if gap <= 0 or gap > limit or available_at <= previous[1]:
                 raise ValueError(f"{field} duplicate, gap or nonchronological disclosure")
-            if abs(nav / previous[2] - 1) > 0.5:
-                raise ValueError(f"{field} extreme NAV jump needs verification")
             gaps.append(gap)
         points.append({
             "fund_id": str(item.get("fund_id", "")),
@@ -58,6 +64,7 @@ def parse_series(raw, cadence="daily", min_points=32, field="series"):
             "nav_date": nav_date,
             "available_at": available_at,
             "unit_nav": nav,
+            "accumulated_nav": accumulated,
         })
         previous = (nav_date, available_at, nav)
     if gaps and not low <= median(gaps) <= high:
@@ -65,7 +72,50 @@ def parse_series(raw, cadence="daily", min_points=32, field="series"):
     identities = {(p["fund_id"], p["share_class"]) for p in points}
     if len(identities) != 1:
         raise ValueError(f"{field} mixes funds or share classes")
+    _apply_nav_basis(points, field)
     return points
+
+
+def _apply_nav_basis(points, field):
+    """Total-return basis when accumulated_nav is complete and sane.
+
+    accumulated_nav = unit_nav + cumulative distributions, so the implied
+    distribution on day t is d(acc)-d(unit) and the total return is
+    (unit_t + dist_t)/unit_{t-1} - 1. A dividend day (unit drops,
+    accumulated flat) then shows ~0 return instead of a fake crash.
+    The adjusted series is scaled so its last value equals the last
+    unit_nav, keeping forecasts in unit-NAV units. Any missing/invalid
+    accumulated value or materially negative implied distribution falls
+    back to unit_nav; the basis is labelled on every point, never hidden.
+    The extreme-jump gate runs on the chosen basis either way.
+    """
+    values, basis = None, "unit_nav"
+    if all(p["accumulated_nav"] is not None for p in points):
+        index = [1.0]
+        sane = True
+        for prev, cur in zip(points, points[1:]):
+            dist = (cur["accumulated_nav"] - prev["accumulated_nav"]) \
+                - (cur["unit_nav"] - prev["unit_nav"])
+            if dist < -1e-9:
+                sane = False
+                break
+            step = (cur["unit_nav"] + max(dist, 0.0)) / prev["unit_nav"]
+            if not math.isfinite(step) or step <= 0:
+                sane = False
+                break
+            index.append(index[-1] * step)
+        if sane:
+            scale = points[-1]["unit_nav"] / index[-1]
+            values = [v * scale for v in index]
+            basis = "total_return"
+    if values is None:
+        values = [p["unit_nav"] for p in points]
+    for prev, cur in zip(values, values[1:]):
+        if abs(cur / prev - 1) > 0.5:
+            raise ValueError(f"{field} extreme NAV jump needs verification")
+    for point, value in zip(points, values):
+        point["nav_value"] = value
+        point["nav_basis"] = basis
 
 
 def parse_benchmark(raw, cutoff):
@@ -122,3 +172,16 @@ def parse_request(request, min_points=32):
         "points": points,
         "benchmark": benchmark,
     }
+
+
+def path_max_drawdown(start, path):
+    """True peak-to-trough drawdown along start+path (<= 0).
+
+    Unlike min(path)/start-1, a rise-then-fall path reports the fall
+    from the intervening peak, which is the standard definition.
+    """
+    peak, worst = start, 0.0
+    for value in path:
+        peak = max(peak, value)
+        worst = min(worst, value / peak - 1.0)
+    return worst

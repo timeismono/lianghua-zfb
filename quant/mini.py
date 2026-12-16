@@ -16,7 +16,7 @@ import os
 import time
 from pathlib import Path
 
-from validate import MAX_BATCH, parse_request, parse_series
+from validate import MAX_BATCH, parse_request, parse_series, path_max_drawdown
 
 MODEL_VERSION = "chronos-3-mini@5cb6b99"
 PINNED_REVISION = "5cb6b99d5bc3d8c2817dd54045e683835aba4746"
@@ -124,7 +124,7 @@ def _forecast_batch(pipeline, contexts, horizon):
 
 
 def _result_for(points, rows):
-    last_nav = points[-1]["unit_nav"]
+    last_nav = points[-1].get("nav_value", points[-1]["unit_nav"])
     forecasts = [{
         "step": step,
         "point_value": q50,
@@ -133,11 +133,40 @@ def _result_for(points, rows):
     risk = {
         "quantile_width_last": rows[-1][2] - rows[-1][0],
         "quantile_width_ratio_last": (rows[-1][2] - rows[-1][0]) / rows[-1][1],
-        "forecast_max_drawdown_q10": min(0.0, min(r[0] for r in rows) / last_nav - 1.0),
+        "forecast_max_drawdown_q10": path_max_drawdown(last_nav, [r[0] for r in rows]),
         "return_trend_horizon": rows[-1][1] / last_nav - 1.0,
-        "basis": "q10/q50/q90 path vs last disclosed NAV",
+        "basis": "true peak-to-trough drawdown along q10 path from last disclosed NAV",
     }
     return forecasts, risk
+
+
+def pinball_loss(actual, quantile_value, tau):
+    """Pinball (quantile) loss for one actual/quantile pair."""
+    if not 0 < tau < 1:
+        raise ValueError("tau must be in (0, 1)")
+    diff = actual - quantile_value
+    return max(tau * diff, (tau - 1) * diff)
+
+
+def score_quantiles(actuals, rows):
+    """Score q10/q50/q90 rows against realised values.
+
+    rows: iterable of (q10, q50, q90) aligned with actuals. CRPS is
+    approximated by 2 * mean pinball over the available quantile levels
+    (the standard quantile-integral approximation; with only 3 levels it
+    is coarse and labelled as an approximation, not exact CRPS).
+    """
+    actuals, rows = list(actuals), [tuple(r) for r in rows]
+    if not actuals or len(actuals) != len(rows):
+        raise ValueError("actuals and rows must be non-empty and aligned")
+    per_tau = {}
+    for tau, idx in zip(QUANTILES, range(3)):
+        per_tau[f"pinball_q{int(tau * 100)}"] = sum(
+            pinball_loss(a, r[idx], tau) for a, r in zip(actuals, rows)) / len(actuals)
+    return {**per_tau,
+            "crps_approx": 2 * sum(per_tau.values()) / len(per_tau),
+            "samples": len(actuals),
+            "note": "CRPS approximated from 3 quantile levels via pinball integral"}
 
 
 def predict(request):
@@ -153,7 +182,7 @@ def predict(request):
             if not isinstance(item, dict):
                 raise ValueError("series_batch item must be an object")
             groups.append((parse_series(item.get("series"), cadence, 32, "series_batch"), item))
-    contexts = [[p["unit_nav"] for p in points] for points, _ in groups]
+    contexts = [[p.get("nav_value", p["unit_nav"]) for p in points] for points, _ in groups]
     pipeline = _load_pipeline()
     rows, elapsed_ms = _forecast_batch(pipeline, contexts, horizon)
     results = []
@@ -178,7 +207,10 @@ def predict(request):
             "note": "zero-shot; pretraining cutoff 2025-01-15, historical "
                     "backtests are not claimed strictly out-of-sample",
             "batch_size": len(results),
+            "nav_basis": groups[0][0][-1].get("nav_basis", "unit_nav"),
+            "quantile_scoring": "pinball/CRPS via score_quantiles when actuals exist",
         },
         "risk": first["risk"],
+        "nav_basis": groups[0][0][-1].get("nav_basis", "unit_nav"),
         "elapsed_ms": elapsed_ms,
     }

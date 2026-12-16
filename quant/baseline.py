@@ -6,7 +6,10 @@ Design choices, deliberately conservative:
 - Features at decision index t use only observations with
   available_at <= available_at[t] (the decision disclosure time).
 - Walk-forward folds are expanding-window, one decision per fold, stepping
-  by the horizon. Training samples are purged so t+horizon < test_start:
+  by max(1, horizon//4) disclosures (denser than one fold per horizon).
+  Adjacent test label windows therefore overlap; fold metrics are not
+  independent samples and evaluation labels them as such. Training
+  samples are purged so t+horizon < test_start:
   every training label was disclosed before the test decision. There is no
   random shuffle and no future data anywhere in training or evaluation.
 - Comparison baseline is zero return (unchanged NAV). Beating it on
@@ -20,12 +23,13 @@ import os
 import time
 from statistics import mean, pstdev
 
-from validate import parse_request
+from validate import parse_request, path_max_drawdown
 
 MODEL_VERSION = "qlib-lgbm-v1"
 WARMUP = 20          # first decision index with usable short-window features
 MIN_TRAIN = 30       # minimum purged training samples per fold/model
 MIN_FOLDS = 3
+MAX_FOLDS = 20  # cap training cost; denser step, bounded fold count
 FEATURES = [
     "ret_1", "ret_5", "ret_20", "ret_60",
     "vol_20", "vol_60", "drawdown_60", "ma_ratio_5_20",
@@ -48,7 +52,7 @@ class FundDataProvider:
 
     def __init__(self, points, benchmark=None):
         self.points = points
-        self.nav = [p["unit_nav"] for p in points]
+        self.nav = [p.get("nav_value", p["unit_nav"]) for p in points]  # total-return basis when labelled so
         self.logret = [0.0] + [math.log(self.nav[i] / self.nav[i - 1])
                                for i in range(1, len(self.nav))]
         self.benchmark = benchmark or []
@@ -113,17 +117,29 @@ class FundDataProvider:
         return X, y
 
 
+def walk_forward_step(horizon):
+    return max(1, horizon // 4)
+
+
 def walk_forward_folds(n, horizon):
-    """Expanding folds: (train_decisions, test_decision), purged by horizon."""
-    first_test = max(WARMUP + MIN_TRAIN + horizon, n - 4 * horizon)
+    """Expanding folds: (train_decisions, test_decision), purged by horizon.
+
+    Step is horizon//4 disclosures (5 at the default horizon 20), capped
+    at MAX_FOLDS most-recent folds so training cost stays bounded.
+    """
+    step = walk_forward_step(horizon)
+    earliest = WARMUP + MIN_TRAIN + horizon
+    last_test = n - horizon - 1
+    first_test = max(earliest, last_test - (MAX_FOLDS - 1) * step)
     folds = []
     test = first_test
     while test + horizon < n:
         train = list(range(WARMUP, test - horizon))  # label disclosed pre-test
         if len(train) >= MIN_TRAIN:
             folds.append((train, test))
-        test += horizon
+        test += step
     return folds
+
 
 
 class _QlibDataset:
@@ -249,12 +265,17 @@ def predict(request):
             "baseline_abs_error": abs(actual),
         })
     evaluation = _metrics(pairs)
+    evaluation["oos_samples"] = len(pairs)
+    evaluation["oos_horizon_points_per_fold"] = horizon
+    evaluation["oos_step_disclosures"] = walk_forward_step(horizon)
+    evaluation["oos_note"] = ("step < horizon: adjacent test label windows overlap, "
+                              "fold errors are not independent samples")
     evaluation["fold_reports"] = fold_reports
     evaluation["params"] = {**PARAMS, "seed": seed, "direct_per_horizon": True,
                             "purge": "train label disclosed before test decision"}
 
     # Final direct-per-horizon forecast from the last disclosed observation.
-    last_nav = points[-1]["unit_nav"]
+    last_nav = points[-1].get("nav_value", points[-1]["unit_nav"])
     forecasts = []
     for step in range(1, horizon + 1):
         decisions = list(range(WARMUP, n - step))
@@ -271,9 +292,9 @@ def predict(request):
     risk = {
         # Labelled risk measures derived from walk-forward residuals/path.
         "predicted_volatility_log_return": residual_std,
-        "forecast_max_drawdown": min(0.0, min(f["point_value"] for f in forecasts) / last_nav - 1.0),
+        "forecast_max_drawdown": path_max_drawdown(last_nav, [f["point_value"] for f in forecasts]),
         "return_trend_horizon": forecasts[-1]["point_value"] / last_nav - 1.0,
-        "basis": "walk-forward residual std; point path vs last disclosed NAV",
+        "basis": "walk-forward residual std; true peak-to-trough drawdown along point path from last disclosed NAV",
     }
     return {
         "model_key": "qlib_lgbm",
@@ -282,4 +303,5 @@ def predict(request):
         "forecasts": forecasts,
         "evaluation": evaluation,
         "risk": risk,
+        "nav_basis": points[-1].get("nav_basis", "unit_nav"),
     }
