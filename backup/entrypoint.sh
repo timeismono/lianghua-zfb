@@ -19,6 +19,15 @@ fail() {
   exit 2
 }
 
+# True when revision $1 is at least numeric prefix $2 (e.g. 0004).
+# Revisions are zero-padded (0001_initial .. 0004_quant), so a lexical
+# comparison of the 4-digit prefix is a version comparison.
+schema_at_least() {
+  prefix="$(printf '%s' "$1" | cut -c1-4)"
+  case "$prefix" in ''|*[!0-9]*) return 1 ;; esac
+  [ "$prefix" \> "$2" ] || [ "$prefix" = "$2" ]
+}
+
 [ -s "$RESTIC_PASSWORD_FILE" ] || fail "Backup password file is missing or empty. Run scripts/p01-backup-init.ps1."
 [ -r "$RESTIC_PASSWORD_FILE" ] || fail "Backup password file is not readable."
 mkdir -p "$RESTIC_REPOSITORY"
@@ -107,11 +116,25 @@ restore_verify() {
   funds_count="$(psql -X -qAt -v ON_ERROR_STOP=1 --dbname "$restore_db" --command 'SELECT count(*) FROM funds;')"
   [ "$users_count" = "$expected_users" ] || fail "Restored users count does not match the backup manifest."
   [ "$accounts_count" = "$expected_accounts" ] || fail "Restored accounts count does not match the backup manifest."
-  if [ "$schema_revision" = "0003_holdings" ]; then
+  if schema_at_least "$schema_revision" 0003; then
     for table in daily_quotes holding_entries; do
       case "$table" in daily_quotes) key=quotes ;; holding_entries) key=holdings ;; esac
+      expected="$(tag_value "$key")"
+      # Older manifests may lack these counts; only verify when present.
+      [ -n "$expected" ] || continue
       actual="$(psql -X -qAt -v ON_ERROR_STOP=1 --dbname "$restore_db" --command "SELECT count(*) FROM $table;")"
-      [ "$actual" = "$(tag_value "$key")" ] || fail "Restored $table count does not match manifest."
+      [ "$actual" = "$expected" ] || fail "Restored $table count does not match manifest."
+    done
+  fi
+  if schema_at_least "$schema_revision" 0004; then
+    quant_tables="$(psql -X -qAt -v ON_ERROR_STOP=1 --dbname "$restore_db" --command \
+      "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_name IN ('quant_model_versions','quant_jobs','quant_forecasts','benchmark_observations');")"
+    [ "$quant_tables" = "4" ] || fail "Restored database is missing one or more 0004_quant tables."
+    for table in quant_model_versions quant_jobs quant_forecasts benchmark_observations; do
+      expected="$(tag_value "$table")"
+      [ -n "$expected" ] || continue
+      actual="$(psql -X -qAt -v ON_ERROR_STOP=1 --dbname "$restore_db" --command "SELECT count(*) FROM $table;")"
+      [ "$actual" = "$expected" ] || fail "Restored $table count does not match manifest."
     done
   fi
   [ "$funds_count" = "$expected_funds" ] || fail "Restored funds count does not match the backup manifest."
@@ -142,18 +165,27 @@ case "$command" in
     users_count="$(psql -X -qAt -v ON_ERROR_STOP=1 --command 'SELECT count(*) FROM users;')"
     accounts_count="$(psql -X -qAt -v ON_ERROR_STOP=1 --command 'SELECT count(*) FROM accounts;')"
     funds_count="$(psql -X -qAt -v ON_ERROR_STOP=1 --command 'SELECT count(*) FROM funds;')"
-    extra=""
-    if [ "$schema_revision" = "0003_holdings" ]; then
-      quotes="$(psql -X -qAt -v ON_ERROR_STOP=1 --command 'SELECT count(*) FROM daily_quotes;')"
-      holdings="$(psql -X -qAt -v ON_ERROR_STOP=1 --command 'SELECT count(*) FROM holding_entries;')"
-      extra=",quotes=$quotes,holdings=$holdings"
-    fi
     for count in "$users_count" "$accounts_count" "$funds_count"; do
       case "$count" in ''|*[!0-9]*) fail "Could not produce a valid database row-count manifest." ;; esac
     done
+    # One --tag per manifest entry: restore-verify reads key=value lines,
+    # so counts must not be comma-joined into another tag's value.
+    set -- --tag pfm --tag "schema=$schema_revision" --tag "users=$users_count" \
+      --tag "accounts=$accounts_count" --tag "funds=$funds_count"
+    if schema_at_least "$schema_revision" 0003; then
+      quotes="$(psql -X -qAt -v ON_ERROR_STOP=1 --command 'SELECT count(*) FROM daily_quotes;')"
+      holdings="$(psql -X -qAt -v ON_ERROR_STOP=1 --command 'SELECT count(*) FROM holding_entries;')"
+      set -- "$@" --tag "quotes=$quotes" --tag "holdings=$holdings"
+    fi
+    if schema_at_least "$schema_revision" 0004; then
+      for table in quant_model_versions quant_jobs quant_forecasts benchmark_observations; do
+        count="$(psql -X -qAt -v ON_ERROR_STOP=1 --command "SELECT count(*) FROM $table;")"
+        case "$count" in ''|*[!0-9]*) fail "Could not count $table for the backup manifest." ;; esac
+        set -- "$@" --tag "$table=$count"
+      done
+    fi
     restic backup --stdin-from-command --stdin-filename private-fund-manager.dump \
-      --tag pfm --tag "schema=$schema_revision" --tag "users=$users_count" \
-      --tag "accounts=$accounts_count" --tag "funds=$funds_count$extra" \
+      "$@" \
       --host "$BACKUP_HOSTNAME" -- \
       pg_dump --format=custom --no-owner --no-acl --host "$PGHOST" --port "$PGPORT" \
         --username "$PGUSER" --dbname "$PGDATABASE"
