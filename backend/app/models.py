@@ -2,7 +2,7 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 from uuid import uuid4
 
-from sqlalchemy import JSON, Boolean, CheckConstraint, Date, DateTime, ForeignKey, Numeric, String, UniqueConstraint
+from sqlalchemy import JSON, Boolean, CheckConstraint, Date, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -98,3 +98,110 @@ class HoldingEntry(Base):
     shares: Mapped[Decimal] = mapped_column(Numeric(18, 6))
     cost: Mapped[Decimal] = mapped_column(Numeric(18, 2))
     recurring: Mapped[bool] = mapped_column(Boolean)
+
+
+# --- Quant engine (Q02/Q03). Read-only forecasting; never touches holdings. ---
+
+class QuantModelVersion(Base):
+    __tablename__ = "quant_model_versions"
+    __table_args__ = (
+        UniqueConstraint("model_key", "version_label", name="uq_quant_model_version"),
+        CheckConstraint("model_key IN ('qlib_lgbm','chronos3_mini')", name="ck_quant_model_key"),
+    )
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    model_key: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    version_label: Mapped[str] = mapped_column(String(120), nullable=False)
+    params: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    artifact_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class QuantJob(Base):
+    __tablename__ = "quant_jobs"
+    __table_args__ = (
+        UniqueConstraint("owner_id", "idempotency_key", name="uq_quant_job_idempotency"),
+        CheckConstraint("job_type IN ('forecast','backtest')", name="ck_quant_job_type"),
+        CheckConstraint("model_key IN ('qlib_lgbm','chronos3_mini')", name="ck_quant_job_model"),
+        CheckConstraint("status IN ('pending','running','succeeded','failed')", name="ck_quant_job_status"),
+        CheckConstraint("horizon BETWEEN 1 AND 60", name="ck_quant_job_horizon"),
+        CheckConstraint("cadence IN ('daily','weekly','monthly')", name="ck_quant_job_cadence"),
+        CheckConstraint("attempts >= 0", name="ck_quant_job_attempts"),
+        Index("ix_quant_jobs_claim", "status", "created_at"),
+    )
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    owner_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    fund_id: Mapped[str] = mapped_column(ForeignKey("funds.id", ondelete="RESTRICT"), nullable=False, index=True)
+    share_class: Mapped[str] = mapped_column(String(24), nullable=False)
+    model_version_id: Mapped[str | None] = mapped_column(
+        ForeignKey("quant_model_versions.id", ondelete="SET NULL"), nullable=True)
+    job_type: Mapped[str] = mapped_column(String(16), nullable=False, default="forecast")
+    model_key: Mapped[str] = mapped_column(String(32), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending", index=True)
+    horizon: Mapped[int] = mapped_column(Integer, nullable=False, default=20)
+    cadence: Mapped[str] = mapped_column(String(16), nullable=False, default="daily")
+    cutoff_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    params: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    idempotency_key: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    # Authorised, cutoff-filtered input snapshot captured at creation time so a
+    # job is reproducible even if more NAV rows arrive before it runs.
+    snapshot: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    snapshot_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    evaluation: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    failure_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+
+
+class QuantForecast(Base):
+    __tablename__ = "quant_forecasts"
+    __table_args__ = (
+        UniqueConstraint("job_id", "step", name="uq_quant_forecast_step"),
+        CheckConstraint("step BETWEEN 1 AND 60", name="ck_quant_forecast_step"),
+        CheckConstraint(
+            "(q10 IS NULL OR q50 IS NULL OR q10 <= q50) AND (q50 IS NULL OR q90 IS NULL OR q50 <= q90)",
+            name="ck_quant_forecast_quantile_order"),
+        CheckConstraint(
+            "(point_value IS NULL OR point_value > 0) AND (q10 IS NULL OR q10 > 0)",
+            name="ck_quant_forecast_positive"),
+    )
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    job_id: Mapped[str] = mapped_column(ForeignKey("quant_jobs.id", ondelete="CASCADE"), nullable=False, index=True)
+    owner_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    fund_id: Mapped[str] = mapped_column(ForeignKey("funds.id", ondelete="RESTRICT"), nullable=False, index=True)
+    share_class: Mapped[str] = mapped_column(String(24), nullable=False)
+    model_version_id: Mapped[str | None] = mapped_column(
+        ForeignKey("quant_model_versions.id", ondelete="SET NULL"), nullable=True)
+    step: Mapped[int] = mapped_column(Integer, nullable=False)
+    # Calendar date is only known with a trading calendar; step counts
+    # disclosures, so target_date stays NULL until one is integrated.
+    target_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    point_value: Mapped[Decimal | None] = mapped_column(Numeric(18, 8), nullable=True)
+    q10: Mapped[Decimal | None] = mapped_column(Numeric(18, 8), nullable=True)
+    q50: Mapped[Decimal | None] = mapped_column(Numeric(18, 8), nullable=True)
+    q90: Mapped[Decimal | None] = mapped_column(Numeric(18, 8), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class BenchmarkObservation(Base):
+    """Authorised local benchmark *index* series (never an ETF price proxy)."""
+    __tablename__ = "benchmark_observations"
+    __table_args__ = (
+        UniqueConstraint("owner_id", "index_code", "observation_date", "source",
+                         name="uq_benchmark_observation"),
+        CheckConstraint("value > 0", name="ck_benchmark_positive"),
+    )
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    owner_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    index_code: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    source: Mapped[str] = mapped_column(String(64), nullable=False)
+    observation_date: Mapped[date] = mapped_column(Date, nullable=False)
+    available_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    value: Mapped[Decimal] = mapped_column(Numeric(18, 8), nullable=False)
+    quality_status: Mapped[str] = mapped_column(String(32), nullable=False, default="ok")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)

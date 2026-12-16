@@ -20,8 +20,10 @@ class Runtime(unittest.TestCase):
             thread.start()
             try:
                 url = 'http://127.0.0.1:%s' % service.server_port
-                with urllib.request.urlopen(url+'/health') as r:
-                    self.assertIn('worker', json.load(r))
+                # Unknown/unset MODEL must fail closed, not report healthy.
+                with self.assertRaises(urllib.error.HTTPError) as health_error:
+                    urllib.request.urlopen(url+'/health')
+                self.assertEqual(health_error.exception.code, 503)
                 with self.assertRaises(urllib.error.HTTPError) as e:
                     urllib.request.urlopen(url+'/infer', b'bad')
                 self.assertEqual(e.exception.code, 422)

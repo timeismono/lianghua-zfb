@@ -1,0 +1,45 @@
+Q02 evidence log · 2026-12-15 · synthetic data only, not real-fund acceptance
+Environment: VM Python 3.12.3, no Docker binary, no system PostgreSQL.
+
+[backend tests]
+$ cd backend && python -m pytest -q
+35 passed, 1 warning in 24.76s
+(baseline before Q02/Q03: 24 passed; +5 Q01 e2e data-quality, +6 quant API/migration)
+
+[quant unit tests]
+$ cd quant && python -m unittest test_baseline test_mini test_runtime
+Ran 12 tests OK
+
+[real PostgreSQL via pip pgserver, isolated temp instance, owner DB untouched]
+alembic upgrade head rc 0 (0003_holdings -> 0004_quant)
+alembic check rc 0 (no model/migration diff)
+alembic current: 0004_quant (head)
+claimed first: running attempts 1
+claimed second distinct: True running
+queue drained: True
+PG_SMOKE_OK
+
+[compose YAML parse/merge check, no Docker]
+api networks=[default, inference]; quant-scheduler profiles=[quant]
+networks=[default, inference] ports=None; workers networks=[inference] ports=None
+inference network internal=true
+COMPOSE_YAML_MERGE_OK (parse-level only)
+docker: command not found  -> image build/container integration BLOCKED
+
+[real Qlib training smoke, throwaway venv Python 3.12]
+numpy==1.26.4 pandas==2.2.3 lightgbm==4.6.0 pyqlib==0.9.7 scikit-learn==1.6.1 scipy==1.15.3
+qlib 0.9.7 lgbm 4.6.0
+Input: 260 synthetic daily NAV points, horizon 20, seed 7.
+elapsed_s 31.61
+model qlib-lgbm-v1 forecasts 20
+first/last point 1.3125178093435028 1.2522486113179128
+folds 3 mae 0.001704 baseline_mae 0.052185 rmse 0.002105 baseline_rmse 0.052777
+directional 1.0 beats_zero_mae True
+risk {"predicted_volatility_log_return": 0.0013286744499719778,
+      "forecast_max_drawdown": -0.047249223949175856,
+      "return_trend_horizon": -0.047249223949175856}
+Q02_REAL_QLIB_SYNTHETIC_SMOKE_OK
+Note: synthetic sine-trend series is highly predictable; beating the zero
+baseline here is an engineering signal only, never real-fund evidence.
+First install attempt failed with ENOSPC because /tmp is a 512MB tmpfs;
+venv was recreated under the home directory and succeeded.

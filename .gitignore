@@ -28,3 +28,6 @@ logs/
 
 .wrangler/
 .dev.vars*
+
+# Qlib/mlflow local experiment state
+mlruns/
