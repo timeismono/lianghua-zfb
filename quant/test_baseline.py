@@ -1,5 +1,9 @@
 """Q02 unit tests on synthetic series. Stubbed model = engineering only."""
 import math
+import os
+import sys
+import tempfile
+import types
 import unittest
 from datetime import date, timedelta
 from unittest.mock import patch
@@ -85,6 +89,33 @@ class BaselineLogic(unittest.TestCase):
     def test_insufficient_history_rejected(self):
         with self.assertRaises(ValueError):
             baseline.predict(request(n=60))
+
+    def test_qlib_init_pins_state_to_writable_dir(self):
+        # Regression: read-only rootfs + unwritable HOME/cwd made mlflow
+        # experiment creation raise OSError after the first fold trained.
+        fake = types.ModuleType("qlib")
+        captured = {}
+        fake.init = lambda **kwargs: captured.update(kwargs)
+        cwd = os.getcwd()
+        with tempfile.TemporaryDirectory() as state, \
+                patch.dict(os.environ, {"QUANT_STATE_DIR": state}), \
+                patch.dict(sys.modules, {"qlib": fake}):
+            baseline._qlib_ready = False
+            try:
+                baseline._ensure_qlib_init()
+                self.assertEqual(os.environ["HOME"], os.path.join(state, "home"))
+                self.assertEqual(os.environ["MLFLOW_TRACKING_URI"],
+                                 "file:" + os.path.join(state, "mlruns"))
+                self.assertEqual(os.environ["MLFLOW_ALLOW_FILE_STORE"], "true")
+                self.assertEqual(os.getcwd(), state)
+                self.assertTrue(captured["provider_uri"].startswith(state))
+                uri = captured["exp_manager"]["kwargs"]["uri"]
+                self.assertTrue(uri.startswith("file:" + state))
+                for sub in ("home", "mlruns", "cache", "mplconfig"):
+                    self.assertTrue(os.path.isdir(os.path.join(state, sub)))
+            finally:
+                baseline._qlib_ready = False
+                os.chdir(cwd)
 
     def test_missing_qlib_fails_clearly(self):
         # In environments without qlib the error must name inference_unavailable,

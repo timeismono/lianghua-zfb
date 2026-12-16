@@ -169,6 +169,34 @@ class _QlibDataset:
 _qlib_ready = False
 
 
+def _prepare_state_env():
+    """Point every writable-state lookup at the worker tmpfs.
+
+    The container root filesystem is read-only and HOME/cwd (/worker)
+    are not writable. mlflow (via qlib.workflow) resolves artifact and
+    config paths relative to cwd/HOME when it creates the experiment
+    during LGBModel.fit, which raised OSError on real data after the
+    first fold trained. Pin HOME/TMPDIR/caches and the mlflow tracking
+    URI under one state dir and chdir there so relative paths land on
+    tmpfs too. Returns (provider_uri, mlflow_uri).
+    """
+    state = os.environ.get("QUANT_STATE_DIR", "/tmp/quant-state")
+    home = os.path.join(state, "home")
+    mlruns = os.path.join(state, "mlruns")
+    provider = os.environ.get("QLIB_PROVIDER_URI", os.path.join(state, "qlib-provider"))
+    for path in (state, home, mlruns, provider,
+                 os.path.join(state, "cache"), os.path.join(state, "mplconfig")):
+        os.makedirs(path, exist_ok=True)
+    os.environ["HOME"] = home
+    os.environ["TMPDIR"] = state
+    os.environ["XDG_CACHE_HOME"] = os.path.join(state, "cache")
+    os.environ["MPLCONFIGDIR"] = os.path.join(state, "mplconfig")
+    os.environ["MLFLOW_ALLOW_FILE_STORE"] = "true"
+    os.environ["MLFLOW_TRACKING_URI"] = "file:" + mlruns
+    os.chdir(state)
+    return provider, "file:" + mlruns
+
+
 def _ensure_qlib_init():
     """LGBModel.fit logs via qlib.workflow.R, which needs qlib.init().
 
@@ -180,13 +208,11 @@ def _ensure_qlib_init():
         return
     import qlib
 
-    os.environ.setdefault("MLFLOW_ALLOW_FILE_STORE", "true")
-    provider = os.environ.get("QLIB_PROVIDER_URI", "/tmp/qlib-provider")
-    os.makedirs(provider, exist_ok=True)
+    provider, mlflow_uri = _prepare_state_env()
     qlib.init(
         provider_uri=provider, region="cn",
         exp_manager={"class": "MLflowExpManager", "module_path": "qlib.workflow.expm",
-                     "kwargs": {"uri": "file:/tmp/mlruns", "default_exp_name": "quant"}})
+                     "kwargs": {"uri": mlflow_uri, "default_exp_name": "quant"}})
     _qlib_ready = True
 
 

@@ -7,6 +7,9 @@ x-worker: &worker
   profiles: [quant]
   networks: [inference]
   read_only: true
+  environment:
+    HOME: /tmp
+    TMPDIR: /tmp
   tmpfs: [/tmp:size=512m]
   cap_drop: [ALL]
   security_opt: [no-new-privileges:true]

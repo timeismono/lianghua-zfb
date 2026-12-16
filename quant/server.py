@@ -113,10 +113,10 @@ class Handler(BaseHTTPRequestHandler):
             if str(exc).startswith("inference_unavailable"):
                 self.reply(503, {"error": "inference_unavailable", "detail": str(exc)[:200]})
             else:
-                print("worker error", type(exc).__name__, flush=True)
+                print("worker error", type(exc).__name__, str(exc)[:300].replace(chr(10), " "), flush=True)
                 self.reply(503, {"error": "inference_failed"})
         except Exception as exc:
-            print("worker error", type(exc).__name__, flush=True)
+            print("worker error", type(exc).__name__, str(exc)[:300].replace(chr(10), " "), flush=True)
             self.reply(503, {"error": "inference_failed"})
 
 
