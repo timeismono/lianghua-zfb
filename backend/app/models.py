@@ -366,3 +366,73 @@ class Quant2DataQuality(Base):
     detail: Mapped[str | None] = mapped_column(Text, nullable=True)
     source: Mapped[str | None] = mapped_column(String(40), nullable=True)
     checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+# --- Quant Lab 2.0 S02 fund screener (additive; research only) ---
+class Quant2ScreeningConfig(Base):
+    __tablename__ = "quant2_screening_configs"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    name: Mapped[str] = mapped_column(String(80), nullable=False)
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    weights: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    gates: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    category_weights: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    created_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    __table_args__ = (UniqueConstraint("name", "version", name="uq_q2_screen_config"),)
+
+
+class Quant2ScreeningRun(Base):
+    __tablename__ = "quant2_screening_runs"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="PENDING", index=True)
+    criteria: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    config_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("quant2_screening_configs.id"), nullable=True)
+    config_version: Mapped[str] = mapped_column(String(40), nullable=False, default="default-v1")
+    as_of_date: Mapped[date] = mapped_column(Date, nullable=False)
+    model_version: Mapped[str] = mapped_column(String(60), nullable=False, default="screener-v1;qlib_weight=0;chronos_weight=0")
+    total_funds: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    scored: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    excluded: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    summary: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class Quant2FundScreeningResult(Base):
+    __tablename__ = "quant2_fund_screening_results"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    run_id: Mapped[str] = mapped_column(String(36), ForeignKey("quant2_screening_runs.id", ondelete="CASCADE"), nullable=False, index=True)
+    fund_code: Mapped[str] = mapped_column(String(12), nullable=False, index=True)
+    category: Mapped[str] = mapped_column(String(24), nullable=False, default="UNKNOWN", index=True)
+    share_class: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    coverage_grade: Mapped[str] = mapped_column(String(12), nullable=False, default="UNKNOWN")
+    coverage: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    eligible: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    exclusion_reason: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    composite_score: Mapped[Decimal | None] = mapped_column(Numeric(8, 3), nullable=True)
+    return_score: Mapped[Decimal | None] = mapped_column(Numeric(8, 3), nullable=True)
+    risk_score: Mapped[Decimal | None] = mapped_column(Numeric(8, 3), nullable=True)
+    stability_score: Mapped[Decimal | None] = mapped_column(Numeric(8, 3), nullable=True)
+    cost_score: Mapped[Decimal | None] = mapped_column(Numeric(8, 3), nullable=True)
+    persistence_score: Mapped[Decimal | None] = mapped_column(Numeric(8, 3), nullable=True)
+    category_rank: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    category_size: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    confidence: Mapped[str] = mapped_column(String(16), nullable=False, default="LOW")
+    rationale: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    __table_args__ = (UniqueConstraint("run_id", "fund_code", name="uq_q2_screen_result"),
+                      Index("ix_q2_screen_run_score", "run_id", "composite_score"))
+
+
+class Quant2FundFactorSnapshot(Base):
+    __tablename__ = "quant2_fund_factor_snapshots"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    run_id: Mapped[str] = mapped_column(String(36), ForeignKey("quant2_screening_runs.id", ondelete="CASCADE"), nullable=False, index=True)
+    fund_code: Mapped[str] = mapped_column(String(12), nullable=False, index=True)
+    as_of_date: Mapped[date] = mapped_column(Date, nullable=False)
+    nav_basis: Mapped[str] = mapped_column(String(40), nullable=False, default="accumulated_nav_total_return")
+    factors: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    source: Mapped[str] = mapped_column(String(40), nullable=False, default="akshare")
+    __table_args__ = (UniqueConstraint("run_id", "fund_code", name="uq_q2_factor_snapshot"),)

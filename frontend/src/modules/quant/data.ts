@@ -20,6 +20,7 @@ export const navGroups = [
     { id: 'validation', label: '预测验证', icon: 'check' },
     { id: 'history', label: '研究记录', icon: 'clock' },
     { id: 'datacenter', label: '数据中心 2.0', icon: 'layers' },
+    { id: 'screener', label: '基金筛选 2.0', icon: 'check' },
   ] },
 ] as const
 
@@ -34,6 +35,7 @@ export const pageMeta: Record<QuantPage, [string, string, string]> = {
   validation: ['预测验证', 'VALIDATION CENTER', '用未来真实净值逐步验证历史预测，不以回测代替前瞻验证。'],
   history: ['研究记录', 'RESEARCH HISTORY', '追踪模型训练、预测任务和回测记录。'],
   datacenter: ['数据中心 2.0', 'FUND DATA CENTER', '真实基金数据采集、清洗、存储与追溯（S01）。'],
+  screener: ['基金筛选 2.0', 'FUND SCREENER', '全市场覆盖门禁、多因子评分与同类排名（S02，研究用途）。'],
 }
 
 // Visual placeholder series (prototype), labelled 示意 wherever rendered.
