@@ -195,3 +195,69 @@ def test_benchmark_import_gates_and_duplicate_409(client, db_session_factory, en
     monkeypatch.delenv("QUANT_ENABLED", raising=False)
     assert client.post("/api/v1/quant/benchmarks", headers=headers,
                        json={"observations": [_bench_obs(9)]}).status_code == 404
+
+
+def test_nav_stats_real_series_and_empty_state(client, db_session_factory, enabled, monkeypatch):
+    with db_session_factory() as db:
+        seed_fund(db, days=40)  # value grows 0.1%/day from 1.0
+        db.add(Fund(id="F2", market="CN", code="000002", share_class="A", name="Empty"))
+        db.commit()
+    login(client)
+    body = client.get("/api/v1/quant/funds/F1/nav-stats?limit=10").json()
+    assert body["stats"]["points"] == 40
+    assert body["stats"]["nav_basis"] == "total_return"
+    assert len(body["series"]) == 10
+    assert body["series"][-1]["date"] == body["stats"]["latest_date"]
+    # 30 calendar days before latest (day 39) is day 9: 1.039/1.009-1.
+    assert abs(body["stats"]["return_30d_pct"] - (1.039 / 1.009 - 1) * 100) < 0.01
+    assert body["stats"]["max_drawdown_pct"] == 0.0  # monotonic series
+    assert body["stats"]["volatility_annual_pct"] is not None
+    empty = client.get("/api/v1/quant/funds/F2/nav-stats").json()
+    assert empty["stats"]["points"] == 0 and empty["series"] == []
+    assert empty["stats"]["return_30d_pct"] is None
+    assert client.get("/api/v1/quant/funds/NOPE/nav-stats").status_code == 404
+    monkeypatch.delenv("QUANT_ENABLED", raising=False)
+    assert client.get("/api/v1/quant/funds/F1/nav-stats").status_code == 404
+    assert client.get("/api/v1/quant/validation").status_code == 404
+
+
+def test_validation_pending_then_partial_scoring(client, db_session_factory, enabled):
+    from app.models import QuantForecast
+    with db_session_factory() as db:
+        seed_fund(db, days=40)
+        owner_id = db.query(__import__("app.models", fromlist=["User"]).User.id).filter_by(username="owner").one()[0]
+        job = QuantJob(owner_id=owner_id, fund_id="F1", share_class="A",
+                       model_key="chronos3_mini", status="succeeded", horizon=3,
+                       cutoff_at=datetime(2024, 2, 10, tzinfo=timezone.utc),
+                       snapshot={"series": [{"nav_date": "2024-02-10", "nav_basis": "total_return"}]},
+                       snapshot_hash="x")
+        db.add(job)
+        db.flush()
+        for step in (1, 2, 3):
+            db.add(QuantForecast(job_id=job.id, owner_id=owner_id, fund_id="F1",
+                                 share_class="A", step=step, point_value="1.040",
+                                 q10="1.030", q50="1.040", q90="1.050"))
+        db.commit()
+        job_id = job.id
+    login(client)
+    # No disclosures after snapshot last date yet -> pending, unscored.
+    body = client.get("/api/v1/quant/validation").json()
+    assert body["jobs"][0]["state"] == "pending"
+    assert body["jobs"][0]["matured_steps"] == 0
+    assert body["jobs"][0]["scoring"] is None
+    # Add one disclosed actual after the snapshot (day 40 value 1.040).
+    with db_session_factory() as db:
+        day = START + timedelta(days=40)
+        db.add(DailyQuote(market="CN", code="000001", share_class="A", kind="nav", day=day,
+                          payload=dict(market="CN", code="000001", share_class="A", kind="nav",
+                                       date=day.isoformat(), source="fixture", value="1.040000",
+                                       accumulated_nav="1.040000",
+                                       available_at=f"{day.isoformat()}T20:00:00+08:00")))
+        db.commit()
+    body = client.get("/api/v1/quant/validation").json()
+    row = body["jobs"][0]
+    assert row["job_id"] == job_id and row["state"] == "partial"
+    assert row["matured_steps"] == 1
+    assert row["scoring"]["mae_q50"] == 0.0
+    assert row["scoring"]["coverage_q10_q90"] == 1.0
+    assert row["scoring"]["crps_approx"] > 0

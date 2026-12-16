@@ -6,7 +6,7 @@ defineProps<{ ctx: any }>()
 <template>
 <div class="validation-summary">
             <div class="validation-summary-copy"><div class="panel-kicker">FORWARD VALIDATION</div><h2>让每一次预测都有真实结果可追溯。</h2><p>系统将预测快照与未来实际披露净值匹配，逐步计算误差。尚未成熟的预测不会提前计入准确率。</p></div>
-            <div class="validation-count"><strong>20</strong><span>待观察预测步数</span><small>Chronos-3 Mini</small></div>
+            <div class="validation-count"><strong>{{ ctx.validationPendingSteps }}</strong><span>待观察预测步数</span><small>{{ ctx.validationSourceLabel }}</small></div>
           </div>
           <div class="metric-grid three">
             <article class="metric-card"><div class="metric-top"><span>前瞻验证</span><span class="metric-icon amber-icon">◷</span></div><div class="metric-value text-value">待开始评分</div><div class="metric-foot"><span>等待未来披露数据</span><span>Chronos</span></div></article>

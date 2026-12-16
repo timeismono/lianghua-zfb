@@ -7,25 +7,25 @@ defineProps<{ ctx: any }>()
 <div class="metric-grid">
             <article class="metric-card">
               <div class="metric-top"><span>模型输入快照</span><span class="metric-icon violet-icon">▦</span></div>
-              <div class="metric-value">1,275<span class="metric-unit">点</span></div>
-              <div class="metric-foot"><span class="foot-neutral">Chronos-3 Mini</span><span>数据快照</span></div>
+              <div class="metric-value">{{ ctx.overviewKpis.snapshotPoints.toLocaleString() }}<span class="metric-unit">点</span></div>
+              <div class="metric-foot"><span class="foot-neutral">{{ ctx.overviewKpis.snapshotLabel }}</span><span>{{ ctx.overviewKpis.fundCount }} 只基金 · {{ ctx.overviewKpis.succeededJobs }}/{{ ctx.overviewKpis.jobCount }} 任务成功</span></div>
               <div class="metric-spark spark-violet"><svg viewBox="0 0 120 32"><path d="M1 24 12 19 23 22 34 12 45 16 56 8 67 13 78 5 89 10 100 3 119 7"/></svg></div>
             </article>
             <article class="metric-card">
               <div class="metric-top"><span>预测步数</span><span class="metric-icon blue-icon">⌁</span></div>
-              <div class="metric-value">20<span class="metric-unit">步</span></div>
+              <div class="metric-value">{{ ctx.overviewKpis.horizonSteps }}<span class="metric-unit">步</span></div>
               <div class="metric-foot"><span class="foot-neutral">未来预测窗口</span><span>待前瞻验证</span></div>
               <div class="metric-spark spark-blue"><svg viewBox="0 0 120 32"><path d="M1 25 13 22 25 24 37 14 49 17 61 10 73 13 85 7 97 11 109 4 119 6"/></svg></div>
             </article>
             <article class="metric-card">
               <div class="metric-top"><span>预测中位趋势</span><span class="metric-icon amber-icon">↘</span></div>
-              <div class="metric-value negative">−0.44<span class="metric-unit">%</span></div>
-              <div class="metric-foot"><span class="foot-negative">轻微下行</span><span>Chronos q50</span></div>
+              <div class="metric-value" :class="ctx.overviewKpis.trendPct >= 0 ? 'positive' : 'negative'">{{ ctx.fmtPct(ctx.overviewKpis.trendPct) }}<span class="metric-unit">%</span></div>
+              <div class="metric-foot"><span class="foot-negative">{{ ctx.overviewKpis.trendPct >= 0 ? '中位上行' : '轻微下行' }}</span><span>{{ ctx.overviewKpis.trendLabel }}</span></div>
               <div class="metric-spark spark-red"><svg viewBox="0 0 120 32"><path d="M1 5 13 9 25 7 37 14 49 11 61 18 73 14 85 22 97 19 109 27 119 25"/></svg></div>
             </article>
             <article class="metric-card">
               <div class="metric-top"><span>q10 路径最大回撤</span><span class="metric-icon red-icon">⌁</span></div>
-              <div class="metric-value negative">−8.7<span class="metric-unit">%</span></div>
+              <div class="metric-value negative">{{ ctx.overviewKpis.q10DrawdownPct.toFixed(1) }}<span class="metric-unit">%</span></div>
               <div class="metric-foot"><span class="foot-warn">模型悲观情景</span><span>非 VaR</span></div>
               <div class="metric-spark spark-red"><svg viewBox="0 0 120 32"><path d="M1 4 13 9 25 8 37 15 49 13 61 19 73 17 85 25 97 22 109 29 119 27"/></svg></div>
             </article>
@@ -34,7 +34,7 @@ defineProps<{ ctx: any }>()
           <div class="content-grid overview-grid">
             <section class="panel chart-panel">
               <div class="panel-heading">
-                <div><div class="panel-kicker">FUND NAV FORECAST</div><h2>基金净值与预测趋势</h2><p>历史样本与模型预测区间 · 视觉示意</p></div>
+                <div><div class="panel-kicker">FUND NAV FORECAST</div><h2>基金净值与预测趋势</h2><p>{{ ctx.hasRealChart ? '真实净值与模型预测区间' : '历史样本与模型预测区间 · 视觉示意' }}</p></div>
                 <div class="chart-tools">
                   <div class="segmented">
                     <button v-for="r in ['1M','3M','6M']" :key="r" :class="{selected: ctx.chartRange === r}" @click="ctx.chartRange = r">{{ r }}</button>
@@ -57,7 +57,7 @@ defineProps<{ ctx: any }>()
                   <g class="chart-grid">
                     <line x1="28" y1="35" x2="875" y2="35"/><line x1="28" y1="85" x2="875" y2="85"/><line x1="28" y1="135" x2="875" y2="135"/><line x1="28" y1="185" x2="875" y2="185"/><line x1="28" y1="235" x2="875" y2="235"/>
                   </g>
-                  <g class="chart-axis-labels"><text x="0" y="39">1.32</text><text x="0" y="89">1.29</text><text x="0" y="139">1.26</text><text x="0" y="189">1.23</text><text x="0" y="239">1.20</text></g>
+                  <g class="chart-axis-labels"><text v-for="(l,i) in ctx.chartAxisLabels" :key="i" x="0" :y="39 + i * 50">{{ l }}</text></g>
                   <path :d="ctx.historyPath + ' L 618 235 L 28 235 Z'" fill="url(#historyFill)"/>
                   <path :d="ctx.bandPath" fill="url(#forecastFill)"/>
                   <path :d="ctx.lowPath" class="band-edge"/>
@@ -67,14 +67,14 @@ defineProps<{ ctx: any }>()
                   <line x1="618" y1="22" x2="618" y2="238" class="forecast-divider"/>
                   <rect x="579" y="8" width="78" height="20" rx="5" class="forecast-label-bg"/>
                   <text x="618" y="22" text-anchor="middle" class="forecast-label">预测起点</text>
-                  <circle cx="618" :cy="ctx.mapY(ctx.historyValues.at(-1))" r="4.5" class="chart-last-point"/>
-                  <text x="28" y="260" class="x-label">09.16</text><text x="220" y="260" class="x-label">10.08</text><text x="420" y="260" class="x-label">10.30</text><text x="610" y="260" class="x-label">11.22</text><text x="850" y="260" text-anchor="end" class="x-label">12.16</text>
+                  <circle cx="618" :cy="ctx.chartLastPointY" r="4.5" class="chart-last-point"/>
+                  <text v-for="(l,i) in ctx.chartXLabels" :key="i" :x="[28,220,420,610,850][i]" y="260" class="x-label" :text-anchor="i === 4 ? 'end' : 'start'">{{ l }}</text>
                 </svg>
                 <div v-if="ctx.hoveredPoint" class="chart-hover-card" :style="{ left: Math.min(ctx.hoveredPoint.x, 76) + '%'}">
                   <strong>{{ ctx.hoveredPoint.label }}</strong><span>{{ ctx.hoveredPoint.value }}</span>
                 </div>
               </div>
-              <div class="chart-footnote"><span>ⓘ</span> 曲线仅用于展示页面交互与图表样式，不代表基金真实净值或实际预测路径。</div>
+              <div class="chart-footnote"><span>ⓘ</span> {{ ctx.chartNote }}</div>
             </section>
 
             <section class="panel model-health-panel">
