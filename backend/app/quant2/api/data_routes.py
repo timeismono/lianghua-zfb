@@ -41,6 +41,12 @@ def _run_out(r: Quant2SyncRun) -> dict:
             "started_at": r.started_at.isoformat() if r.started_at else None,
             "finished_at": r.finished_at.isoformat() if r.finished_at else None}
 
+def _nav_quality_score(db: Session):
+    rows = dict(db.execute(select(Quant2FundNav.quality_status, func.count())
+                           .group_by(Quant2FundNav.quality_status)).all())
+    total = sum(rows.values())
+    return round(100 * rows.get("PASS", 0) / total, 1) if total else None
+
 @router.get("/quant2/data/status")
 def status(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     last = db.scalar(select(Quant2SyncRun).order_by(Quant2SyncRun.started_at.desc()))
@@ -60,7 +66,9 @@ def status(db: Session = Depends(get_db), user: User = Depends(get_current_user)
         "failed_runs": db.scalar(select(func.count()).select_from(Quant2SyncRun)
                                  .where(Quant2SyncRun.status == "failed")),
         "quality_counts": quality,
-        "quality_score": (round(100 * quality.get("PASS", 0) / total_q, 1) if total_q else None),
+        # Score over stored NAV rows (findings table only records anomalies,
+        # so a findings-based ratio would misleadingly read 0).
+        "quality_score": _nav_quality_score(db),
         "sources": [p.health() for p in (AkshareProvider(), TushareProvider(), OfficialProvider())],
     }
 
@@ -204,3 +212,30 @@ def quality_check(db: Session = Depends(get_db), _=Depends(require_csrf)):
             findings_total += 1
     db.commit()
     return {"funds_checked": len(codes), "findings": findings_total}
+
+# --- S01.1-04 NAV batch collection (priority queue, pause/resume) ---
+from ..services import nav_batch_service
+
+class NavBatchEnqueueIn(BaseModel):
+    items: list[dict] = Field(min_length=1, max_length=500)
+
+@router.get("/quant2/data/nav-batch/status")
+def nav_batch_status(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    return nav_batch_service.status(db)
+
+@router.post("/quant2/data/nav-batch/enqueue")
+def nav_batch_enqueue(body: NavBatchEnqueueIn, db: Session = Depends(get_db),
+                      _=Depends(require_csrf)):
+    return nav_batch_service.enqueue(db, body.items)
+
+@router.post("/quant2/data/nav-batch/run")
+def nav_batch_run(db: Session = Depends(get_db), _=Depends(require_csrf)):
+    return nav_batch_service.run_batch(db, _provider())
+
+@router.post("/quant2/data/nav-batch/pause")
+def nav_batch_pause(db: Session = Depends(get_db), _=Depends(require_csrf)):
+    return nav_batch_service.set_paused(db, True)
+
+@router.post("/quant2/data/nav-batch/resume")
+def nav_batch_resume(db: Session = Depends(get_db), _=Depends(require_csrf)):
+    return nav_batch_service.set_paused(db, False)

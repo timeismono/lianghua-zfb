@@ -24,6 +24,10 @@ class Settings(BaseSettings):
     tushare_token: str = ""
     quant2_request_interval_seconds: float = 1.0
     quant2_max_retries: int = 3
+    # S01.1-04 NAV batch collection: conservative caps (AKShare upstream is
+    # rate-limited; never fetch all ~30k funds' history at once).
+    quant2_nav_batch_size: int = 20
+    quant2_nav_daily_limit: int = 200
 
 
 settings = Settings()
