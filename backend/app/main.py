@@ -9,6 +9,7 @@ from app.api import accounts, auth, csv_quotes, daily_quotes, funds, local_quote
 from app.quant2.api import data_routes as quant2_data_routes
 from app.quant2.api import screener_routes as quant2_screener_routes
 from app.quant2.api import factor_routes as quant2_factor_routes
+from app.quant2.api import news_routes as quant2_news_routes
 from app.database import get_db
 
 
@@ -35,6 +36,7 @@ app.include_router(quant.router, prefix="/api/v1")
 app.include_router(quant2_data_routes.router, prefix="/api/v1")
 app.include_router(quant2_screener_routes.router, prefix="/api/v1")
 app.include_router(quant2_factor_routes.router, prefix="/api/v1")
+app.include_router(quant2_news_routes.router, prefix="/api/v1")
 
 
 @app.get("/health", tags=["ops"])

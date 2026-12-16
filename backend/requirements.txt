@@ -8,3 +8,5 @@ argon2-cffi==25.1.0
 psycopg[binary]==3.3.2
 # Quant Lab 2.0 S01 data center (only used when AKSHARE_ENABLED=true)
 akshare==1.20.81
+# S02.3 independent cross-check source (only used when enabled)
+baostock==0.9.4

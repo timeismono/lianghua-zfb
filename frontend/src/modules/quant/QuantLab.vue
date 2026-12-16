@@ -18,11 +18,12 @@ import HistoryView from './views/HistoryView.vue'
 import DataCenterView from './views/DataCenterView.vue'
 import ScreenerView from './views/ScreenerView.vue'
 import FactorView from './views/FactorView.vue'
+import NewsCenterView from './views/NewsCenterView.vue'
 import './quant.css'
 
 const props = defineProps<{ funds: Fund[]; username?: string }>()
 
-const PAGES: QuantPage[] = ['overview', 'forecast', 'fund', 'risk', 'models', 'validation', 'history', 'datacenter', 'screener', 'factors']
+const PAGES: QuantPage[] = ['overview', 'forecast', 'fund', 'risk', 'models', 'validation', 'history', 'datacenter', 'screener', 'factors', 'newscenter']
 function pageFromHash(): QuantPage {
   const m = location.hash.match(/^#\/quant\/(\w+)/)
   return m && PAGES.includes(m[1] as QuantPage) ? (m[1] as QuantPage) : 'overview'
@@ -415,7 +416,7 @@ const systemTitle = computed(() => quantEnabled.value ? '量化接口已启用' 
 const systemSub = computed(() => quantEnabled.value
   ? '只读接口已连接 · 不触发生产任务' : 'QUANT_ENABLED=false · 未连接生产任务调度')
 const apiState = computed(() => quantEnabled.value === null ? 'CHECKING' : quantEnabled.value ? 'CONNECTED' : 'OFFLINE')
-const isQuant2Page = computed(() => ['datacenter', 'screener', 'factors'].includes(activePage.value))
+const isQuant2Page = computed(() => ['datacenter', 'screener', 'factors', 'newscenter'].includes(activePage.value))
 const demoPill = computed(() => isQuant2Page.value ? 'QUANT2 · REAL API'
   : quantEnabled.value ? (hasRealChart.value ? 'REAL API' : 'REAL API · NO NAV DATA') : (hasRealChart.value ? 'REAL NAV · QUANT OFF' : 'DEMO DATA'))
 const noticeText = computed(() => isQuant2Page.value
@@ -599,6 +600,7 @@ const ctx = reactive({
         <DataCenterView v-else-if="activePage === 'datacenter'" />
         <ScreenerView v-else-if="activePage === 'screener'" />
         <FactorView v-else-if="activePage === 'factors'" />
+        <NewsCenterView v-else-if="activePage === 'newscenter'" />
         <HistoryView v-else :ctx="ctx" />
 
         <footer class="page-footer"><span>QUANT LAB <i>·</i> PRIVATE FUND MANAGEMENT</span><span>RESEARCH ENVIRONMENT <b>●</b> {{ ctx.quantFooterState }}</span></footer>

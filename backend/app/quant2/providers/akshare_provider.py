@@ -133,6 +133,73 @@ class AkshareProvider(DataProvider):
                          volume=_dec(r.get("成交量")), amount_cny=_dec(r.get("成交额")),
                          change_pct=_dec(r.get("涨跌幅")))
                 for _, r in df.iterrows() if _date(r["日期"])]
+    # --- S02.3 market data extensions (each verified separately; upstream
+    # eastmoney push2 may rate-limit -> ProviderUnavailable, never faked) ---
+    def get_stock_daily(self, symbol: str, start: date, end: date, adjust: str = "") -> list[DailyBar]:
+        df = self._call("stock_zh_a_hist_em", symbol=symbol.zfill(6), period="daily",
+                        start_date=start.strftime("%Y%m%d"), end_date=end.strftime("%Y%m%d"),
+                        adjust=adjust)
+        return [DailyBar(code=symbol.zfill(6), trade_date=_date(r["日期"]), open=_dec(r.get("开盘")),
+                         high=_dec(r.get("最高")), low=_dec(r.get("最低")), close=_dec(r.get("收盘")),
+                         volume=_dec(r.get("成交量")), amount_cny=_dec(r.get("成交额")),
+                         change_pct=_dec(r.get("涨跌幅")))
+                for _, r in df.iterrows() if _date(r["日期"])]
+    def get_industry_boards(self) -> list[dict]:
+        df = self._call("stock_board_industry_name_em")
+        return [{"board_code": str(r.get("板块代码") or ""), "board_name": str(r.get("板块名称") or ""),
+                 "change_pct": str(_dec(r.get("涨跌幅")) or ""), "source": "akshare"}
+                for _, r in df.iterrows()]
+    def get_concept_boards(self) -> list[dict]:
+        df = self._call("stock_board_concept_name_em")
+        return [{"board_code": str(r.get("板块代码") or ""), "board_name": str(r.get("板块名称") or ""),
+                 "change_pct": str(_dec(r.get("涨跌幅")) or ""), "source": "akshare"}
+                for _, r in df.iterrows()]
+    def get_capital_flow(self, symbol: str) -> list[dict]:
+        market = "sh" if symbol.zfill(6)[0] in "69" else "sz"
+        df = self._call("stock_fund_flow_individual_hist_em", symbol=symbol.zfill(6), market=market)
+        return [{str(k): (None if v is None else str(v)) for k, v in r.items()}
+                for _, r in df.tail(30).iterrows()]
+    def get_macro(self, indicator: str = "gdp") -> list[dict]:
+        fn = {"gdp": "macro_china_gdp", "cpi": "macro_china_cpi",
+              "pmi": "macro_china_pmi"}.get(indicator)
+        if fn is None:
+            from .base import UnsupportedCapability
+            raise UnsupportedCapability(f"akshare macro indicator {indicator} UNSUPPORTED")
+        df = self._call(fn)
+        return [{str(k): (None if v is None else str(v)) for k, v in r.items()}
+                for _, r in df.tail(40).iterrows()]
+    def get_bond_yield(self) -> list[dict]:
+        df = self._call("bond_zh_us_yield_em")
+        return [{str(k): (None if v is None else str(v)) for k, v in r.items()}
+                for _, r in df.tail(30).iterrows()]
+    def get_stock_daily_alt(self, symbol: str, start: date, end: date,
+                            source: str = "sina", adjust: str = "qfq") -> list[DailyBar]:
+        """Non-push2 fallback (probe PASS 2026-12-17): sina/tx, volume in shares."""
+        prefix = "sh" if symbol.zfill(6)[0] in "69" else "sz"
+        fn = "stock_zh_a_hist_sina" if source == "sina" else "stock_zh_a_hist_tx"
+        df = self._call(fn, symbol=prefix + symbol.zfill(6), period="daily",
+                        start_date=start.strftime("%Y%m%d"), end_date=end.strftime("%Y%m%d"),
+                        adjust=adjust) if source == "sina" else self._call(
+                        fn, symbol=prefix + symbol.zfill(6),
+                        start_date=start.strftime("%Y%m%d"), end_date=end.strftime("%Y%m%d"),
+                        adjust=adjust)
+        out = []
+        for _, r in df.iterrows():
+            d = _date(r.get("date"))
+            if d:
+                out.append(DailyBar(code=symbol.zfill(6), trade_date=d, open=_dec(r.get("open")),
+                                    high=_dec(r.get("high")), low=_dec(r.get("low")),
+                                    close=_dec(r.get("close")), volume=_dec(r.get("volume")),
+                                    amount_cny=_dec(r.get("amount"))))
+        return out
+    def get_stock_news(self, symbol: str) -> list[dict]:
+        df = self._call("stock_news_em", symbol=symbol.zfill(6))
+        return [{str(k): (None if v is None else str(v)) for k, v in r.items()}
+                for _, r in df.iterrows()]
+    def get_global_news(self) -> list[dict]:
+        df = self._call("stock_news_global_em")
+        return [{str(k): (None if v is None else str(v)) for k, v in r.items()}
+                for _, r in df.head(100).iterrows()]
     def get_fund_holdings(self, code: str, year: str) -> list[HoldingRecord]:
         df = self._call("fund_portfolio_hold_em", symbol=code, date=year)
         return [HoldingRecord(fund_code=code, report_period=str(r.get("季度") or year),

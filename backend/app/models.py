@@ -568,3 +568,176 @@ class Quant2FactorAblationRun(Base):
     result: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+# --- Quant Lab 2.0 S02.3 financial data & news center (research layer) ---
+class Quant2MarketProvider(Base):
+    """Provider registry + health merged (one row per provider)."""
+    __tablename__ = "quant2_market_data_providers"
+    provider_id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    provider_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    provider_type: Mapped[str] = mapped_column(String(32), nullable=False, default="market")
+    supported_assets: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    supported_fields: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    authentication_type: Mapped[str] = mapped_column(String(32), nullable=False, default="none")
+    api_key_status: Mapped[str] = mapped_column(String(24), nullable=False, default="not_required")
+    rate_limit: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    timeout_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=30)
+    retry_policy: Mapped[str] = mapped_column(String(120), nullable=False, default="exp_backoff")
+    availability_status: Mapped[str] = mapped_column(String(24), nullable=False, default="DISABLED", index=True)
+    data_quality: Mapped[str] = mapped_column(String(24), nullable=False, default="UNKNOWN")
+    request_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    error_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    rate_limited_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    last_success_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_failure_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_data_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    detail: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class Quant2StockDaily(Base):
+    __tablename__ = "quant2_stock_daily"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    symbol: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
+    trade_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    open: Mapped[Decimal | None] = mapped_column(Numeric(18, 6), nullable=True)
+    high: Mapped[Decimal | None] = mapped_column(Numeric(18, 6), nullable=True)
+    low: Mapped[Decimal | None] = mapped_column(Numeric(18, 6), nullable=True)
+    close: Mapped[Decimal | None] = mapped_column(Numeric(18, 6), nullable=True)
+    volume: Mapped[Decimal | None] = mapped_column(Numeric(24, 2), nullable=True)
+    amount_cny: Mapped[Decimal | None] = mapped_column(Numeric(24, 2), nullable=True)
+    adjust: Mapped[str] = mapped_column(String(16), nullable=False, default="none")
+    source: Mapped[str] = mapped_column(String(40), nullable=False)
+    event_time: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    available_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    quality_status: Mapped[str] = mapped_column(String(24), nullable=False, default="UNKNOWN")
+    __table_args__ = (UniqueConstraint("symbol", "trade_date", "source", "adjust", name="uq_q2_stock_daily"),)
+
+
+class Quant2NewsSource(Base):
+    __tablename__ = "quant2_news_sources"
+    source_id: Mapped[str] = mapped_column(String(60), primary_key=True)
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    provider_id: Mapped[str] = mapped_column(String(40), nullable=False, index=True)
+    kind: Mapped[str] = mapped_column(String(24), nullable=False, default="rss")
+    url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    language: Mapped[str] = mapped_column(String(16), nullable=False, default="zh")
+    priority: Mapped[int] = mapped_column(Integer, nullable=False, default=50)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="DISABLED")
+    license_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    last_success_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_failure_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    detail: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+
+
+class Quant2NewsFetchRun(Base):
+    __tablename__ = "quant2_news_fetch_runs"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    source_id: Mapped[str] = mapped_column(String(60), nullable=False, index=True)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="RUNNING", index=True)
+    params: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    fetched: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    inserted: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    duplicates: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    invalid: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class Quant2NewsItem(Base):
+    __tablename__ = "quant2_news_items"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    source_id: Mapped[str] = mapped_column(String(60), ForeignKey("quant2_news_sources.source_id"), nullable=False, index=True)
+    external_id: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    title: Mapped[str] = mapped_column(String(600), nullable=False)
+    summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    url: Mapped[str] = mapped_column(String(1000), nullable=False)
+    canonical_url: Mapped[str] = mapped_column(String(1000), nullable=False, index=True)
+    language: Mapped[str] = mapped_column(String(16), nullable=False, default="unknown")
+    author: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    # published_at NULL + published_at_basis='UNKNOWN' when source gives none.
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    published_at_basis: Mapped[str] = mapped_column(String(24), nullable=False, default="UNKNOWN")
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    # available_at = when research system may use it; NULL if unconfirmable.
+    available_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    content_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    source_priority: Mapped[int] = mapped_column(Integer, nullable=False, default=50)
+    ingestion_status: Mapped[str] = mapped_column(String(24), nullable=False, default="stored")
+    data_quality: Mapped[str] = mapped_column(String(24), nullable=False, default="UNKNOWN")
+    duplicate_of: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    event_cluster_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    similarity_score: Mapped[Decimal | None] = mapped_column(Numeric(6, 4), nullable=True)
+    dedup_method: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    # GDELT Tone kept separate from own sentiment (never merged).
+    gdelt_tone: Mapped[Decimal | None] = mapped_column(Numeric(10, 4), nullable=True)
+    raw: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    __table_args__ = (UniqueConstraint("source_id", "canonical_url", name="uq_q2_news_src_url"),)
+
+
+class Quant2NewsEvent(Base):
+    __tablename__ = "quant2_news_events"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    news_id: Mapped[str] = mapped_column(String(36), ForeignKey("quant2_news_items.id", ondelete="CASCADE"), nullable=False, index=True)
+    event_type: Mapped[str] = mapped_column(String(48), nullable=False, index=True)
+    event_confidence: Mapped[Decimal] = mapped_column(Numeric(6, 4), nullable=False, default=Decimal("0"))
+    classification_method: Mapped[str] = mapped_column(String(40), nullable=False, default="rule_baseline_v1")
+    model_version: Mapped[str] = mapped_column(String(40), nullable=False, default="rule-v1")
+    evidence: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    __table_args__ = (UniqueConstraint("news_id", "event_type", "model_version", name="uq_q2_news_event"),)
+
+
+class Quant2NewsSentiment(Base):
+    __tablename__ = "quant2_news_sentiment_snapshots"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    news_id: Mapped[str] = mapped_column(String(36), ForeignKey("quant2_news_items.id", ondelete="CASCADE"), nullable=False, index=True)
+    scope: Mapped[str] = mapped_column(String(24), nullable=False, default="overall", index=True)
+    entity_id: Mapped[str | None] = mapped_column(String(80), nullable=True, index=True)
+    sentiment_score: Mapped[Decimal] = mapped_column(Numeric(6, 4), nullable=False)
+    sentiment_label: Mapped[str] = mapped_column(String(24), nullable=False)
+    confidence: Mapped[Decimal] = mapped_column(Numeric(6, 4), nullable=False, default=Decimal("0"))
+    impact_direction: Mapped[str] = mapped_column(String(24), nullable=False, default="uncertain")
+    affected_entities: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    affected_industries: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    event_type: Mapped[str | None] = mapped_column(String(48), nullable=True)
+    reasoning: Mapped[str | None] = mapped_column(Text, nullable=True)
+    model_name: Mapped[str] = mapped_column(String(60), nullable=False, default="rule_baseline")
+    model_version: Mapped[str] = mapped_column(String(40), nullable=False, default="rule-v1")
+    analyzed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    __table_args__ = (
+        UniqueConstraint("news_id", "scope", "entity_id", "model_version", name="uq_q2_news_sent"),
+        CheckConstraint("sentiment_score >= -1 AND sentiment_score <= 1", name="ck_q2_sent_range"),
+    )
+
+
+class Quant2NewsEntityLink(Base):
+    """Generic evidence link: news -> industry/company/index/etf/fund.
+    Merges candidate industry/company/fund link tables (entity_type)."""
+    __tablename__ = "quant2_news_entity_links"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    news_id: Mapped[str] = mapped_column(String(36), ForeignKey("quant2_news_items.id", ondelete="CASCADE"), nullable=False, index=True)
+    entity_type: Mapped[str] = mapped_column(String(24), nullable=False, index=True)
+    entity_id: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
+    entity_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    relation_type: Mapped[str] = mapped_column(String(48), nullable=False, default="mentions")
+    confidence: Mapped[Decimal] = mapped_column(Numeric(6, 4), nullable=False, default=Decimal("0"))
+    evidence_source: Mapped[str] = mapped_column(String(120), nullable=False)
+    evidence: Mapped[str | None] = mapped_column(Text, nullable=True)
+    exposure_type: Mapped[str | None] = mapped_column(String(48), nullable=True)
+    exposure_weight: Mapped[Decimal | None] = mapped_column(Numeric(10, 4), nullable=True)
+    data_as_of: Mapped[date | None] = mapped_column(Date, nullable=True)
+    valid_from: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    valid_to: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    available_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    available_at_basis: Mapped[str] = mapped_column(String(32), nullable=False, default="UNKNOWN")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    __table_args__ = (UniqueConstraint("news_id", "entity_type", "entity_id", "relation_type",
+                                       name="uq_q2_news_link"),)

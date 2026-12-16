@@ -28,6 +28,18 @@ class Settings(BaseSettings):
     # rate-limited; never fetch all ~30k funds' history at once).
     quant2_nav_batch_size: int = 20
     quant2_nav_daily_limit: int = 200
+    # S02.3 financial data & news center: independent research layer, all
+    # default off. News sentiment never feeds formal scoring/signals.
+    news_enabled: bool = False
+    news_scheduler_enabled: bool = False
+    finnhub_enabled: bool = False
+    news_llm_enabled: bool = False
+    finnhub_api_key: str = ""
+    newsapi_api_key: str = ""
+    newsdata_api_key: str = ""
+    rsshub_base_url: str = "https://rsshub.app"
+    news_request_interval_seconds: float = 2.0
+    news_max_items_per_run: int = 200
 
 
 settings = Settings()
