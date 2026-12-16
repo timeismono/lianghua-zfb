@@ -436,3 +436,45 @@ class Quant2FundFactorSnapshot(Base):
     factors: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     source: Mapped[str] = mapped_column(String(40), nullable=False, default="akshare")
     __table_args__ = (UniqueConstraint("run_id", "fund_code", name="uq_q2_factor_snapshot"),)
+
+
+# --- Quant Lab 2.0 S02.1 confidence / stability / validation (additive) ---
+class Quant2FundConfidenceSnapshot(Base):
+    __tablename__ = "quant2_fund_confidence_snapshots"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    fund_code: Mapped[str] = mapped_column(String(12), nullable=False, index=True)
+    as_of_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    level: Mapped[str] = mapped_column(String(16), nullable=False, default="LOW", index=True)
+    entity_key: Mapped[str | None] = mapped_column(String(240), nullable=True, index=True)
+    peer_entity_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    factor_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    validation_status: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    screening_run_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("quant2_screening_runs.id", ondelete="SET NULL"), nullable=True)
+    detail: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class Quant2FactorStabilityRun(Base):
+    __tablename__ = "quant2_factor_stability_runs"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="RUNNING", index=True)
+    as_of_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    params: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    result: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class Quant2ValidationRun(Base):
+    __tablename__ = "quant2_validation_runs"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="RUNNING", index=True)
+    params: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    result: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

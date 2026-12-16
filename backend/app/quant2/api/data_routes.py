@@ -239,3 +239,20 @@ def nav_batch_pause(db: Session = Depends(get_db), _=Depends(require_csrf)):
 @router.post("/quant2/data/nav-batch/resume")
 def nav_batch_resume(db: Session = Depends(get_db), _=Depends(require_csrf)):
     return nav_batch_service.set_paused(db, False)
+
+
+# --- S02.1 coverage detail / nav-batch progress ---
+from ..services import validation_service as _vsvc
+
+@router.get("/quant2/data/coverage/detail")
+def coverage_detail(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    return _vsvc.coverage_detail(db)
+
+@router.get("/quant2/data/nav-batch/progress")
+def nav_batch_progress(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    st = nav_batch_service.status(db)
+    done, queue = st.get("done", 0), st.get("queue", 0)
+    total = done + queue
+    return {**st, "total": total,
+            "progress_pct": round(100 * done / total, 1) if total else None,
+            "note": "手动关注基金经 POST /quant2/data/nav-batch/enqueue 以 P0 入队。"}

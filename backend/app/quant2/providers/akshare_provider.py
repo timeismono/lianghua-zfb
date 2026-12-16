@@ -81,9 +81,17 @@ class AkshareProvider(DataProvider):
         df = self._call("fund_individual_basic_info_xq", symbol=code)
         items = {str(r["item"]): str(r["value"]) for _, r in df.iterrows()}
         name = items.get("基金名称") or items.get("基金简称") or code
+        # Xueqiu actually returns 成立时间 / 最新规模 (verified 2026-12-16).
+        scale = None
+        raw_scale = items.get("最新规模") or items.get("基金规模") or ""
+        m = __import__("re").search(r"([\d,.]+)\s*(亿|万)?", raw_scale)
+        if m:
+            mult = {"亿": Decimal(10) ** 8, "万": Decimal(10) ** 4}.get(m.group(2), Decimal(1))
+            scale = (_dec(m.group(1)) or Decimal(0)) * mult or None
         return FundRecord(code=code, name=name, fund_type=items.get("基金类型"),
                           company=items.get("基金公司"), manager=items.get("基金经理"),
-                          established_on=_date(items.get("成立日期") or ""),
+                          established_on=_date(items.get("成立时间") or items.get("成立日期") or ""),
+                          scale_cny=scale,
                           share_class=infer_share_class(name))
     def get_fund_nav(self, code: str, start: date | None = None) -> list[NavRecord]:
         unit = self._call("fund_open_fund_info_em", symbol=code, indicator="单位净值走势")

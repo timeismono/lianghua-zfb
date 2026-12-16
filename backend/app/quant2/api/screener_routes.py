@@ -10,10 +10,12 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user, require_csrf
 from app.config import settings
 from app.database import get_db
-from app.models import (Quant2Fund, Quant2FundFactorSnapshot,
-                        Quant2FundScreeningResult, Quant2ScreeningConfig,
-                        Quant2ScreeningRun, User)
+from app.models import (Quant2FactorStabilityRun, Quant2Fund,
+                        Quant2FundFactorSnapshot, Quant2FundScreeningResult,
+                        Quant2ScreeningConfig, Quant2ScreeningRun,
+                        Quant2ValidationRun, User)
 from ..services import screener_service as svc
+from ..services import validation_service as vsvc
 from .data_routes import require_quant2_enabled
 
 router = APIRouter(tags=["quant2-screener"], dependencies=[Depends(require_quant2_enabled)])
@@ -41,7 +43,12 @@ def _result_out(db: Session, r: Quant2FundScreeningResult) -> dict:
             "stability_score": float(r.stability_score) if r.stability_score is not None else None,
             "cost_score": float(r.cost_score) if r.cost_score is not None else None,
             "category_rank": r.category_rank, "category_size": r.category_size,
-            "confidence": r.confidence, "rationale": r.rationale}
+            "confidence": r.confidence, "rationale": r.rationale,
+            # S02.1 confidence detail (back-compat: rationale keeps everything)
+            "confidence_detail": (r.rationale or {}).get("confidence_detail"),
+            "peer_entity_count": (r.rationale or {}).get("peer_entity_count"),
+            "entity_key": (r.rationale or {}).get("entity_key"),
+            "cost_analysis": (r.rationale or {}).get("cost_analysis")}
 
 
 @router.get("/quant2/screener/status")
@@ -154,6 +161,11 @@ def analysis(code: str, db: Session = Depends(get_db),
         Quant2FundScreeningResult.fund_code == code)
         .order_by(Quant2FundScreeningResult.id.desc()))
     out["latest_screening"] = _result_out(db, last) if last else None
+    fund_obj = db.get(Quant2Fund, code)
+    out["entity_key"] = vsvc.fund_entity_key(fund_obj)
+    out["cost_analysis"] = vsvc.cost_analysis(
+        fund_obj, out.get("factors"),
+        gross_return=(out.get("factors") or {}).get("return_1y"))
     if last:
         snap = db.scalar(select(Quant2FundFactorSnapshot).where(
             Quant2FundFactorSnapshot.run_id == last.run_id,
@@ -205,6 +217,60 @@ def create_config(body: ConfigIn, db: Session = Depends(get_db),
     return {"id": cfg.id, "name": cfg.name, "version": cfg.version, "weights": cfg.weights}
 
 
+def _persisted_out(run, kind: str) -> dict:
+    if run is None:
+        return {"status": "NOT_RUN", "kind": kind,
+                "note": f"尚无持久化{kind}结果：POST /quant2/screener/{kind}/run 触发（GET 不重算）。"}
+    return {"id": run.id, "status": run.status, "params": run.params,
+            "error": run.error,
+            "started_at": run.started_at.isoformat() if run.started_at else None,
+            "finished_at": run.finished_at.isoformat() if run.finished_at else None,
+            "result": run.result}
+
+
+@router.get("/quant2/screener/confidence")
+def confidence(limit: int = Query(100, ge=1, le=500), db: Session = Depends(get_db),
+               user: User = Depends(get_current_user)):
+    return vsvc.latest_confidence(db, limit=limit)
+
+
+@router.get("/quant2/screener/stability")
+def stability(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    last = db.scalar(select(Quant2FactorStabilityRun)
+                     .order_by(Quant2FactorStabilityRun.started_at.desc()))
+    return _persisted_out(last, "stability")
+
+
+class StabilityRunIn(BaseModel):
+    as_of_date: date | None = None
+
+
+@router.post("/quant2/screener/stability/run", dependencies=[Depends(require_csrf)])
+def stability_run(body: StabilityRunIn, db: Session = Depends(get_db),
+                  user: User = Depends(get_current_user)):
+    return _persisted_out(vsvc.run_stability(db, body.as_of_date, created_by=user.id),
+                          "stability")
+
+
 @router.get("/quant2/screener/validation")
 def validation(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    return svc.walk_forward_validation(db)
+    """S02.1 v2 result, latest persisted run (GET never recomputes)."""
+    last = db.scalar(select(Quant2ValidationRun)
+                     .order_by(Quant2ValidationRun.started_at.desc()))
+    return _persisted_out(last, "validation")
+
+
+class ValidationRunIn(BaseModel):
+    horizon_days: int = Field(default=365, ge=30, le=1095)
+    lags: list[int] = Field(default=[2, 3, 5], min_length=1, max_length=5)
+    bootstrap_iterations: int = Field(default=500, ge=10, le=2000)
+    seed: int = 42
+
+
+@router.post("/quant2/screener/validation/run", dependencies=[Depends(require_csrf)])
+def validation_run(body: ValidationRunIn, db: Session = Depends(get_db),
+                   user: User = Depends(get_current_user)):
+    if any(lag < 0 or lag > 30 for lag in body.lags):
+        raise HTTPException(422, "lags must be within 0..30 days")
+    return _persisted_out(vsvc.run_validation(db, body.model_dump(), created_by=user.id),
+                          "validation")

@@ -38,6 +38,13 @@ def classify(fund: Quant2Fund) -> tuple[str, str]:
     """(category, reliability) from real archive fields only."""
     t = (fund.fund_type or "").strip()
     name = fund.name or ""
+    # Exchange-traded ETF: archive fund_type is 指数型-股票 for 51/56/58/159/158
+    # codes, so ETF must be detected from code segment + name (feeder funds
+    # ETF联接 are OTC index funds, not ETFs).
+    if "ETF" in name.upper() and "联接" not in name and fund.code[:3] in (
+            "510", "511", "512", "513", "515", "516", "517", "518", "560", "561",
+            "562", "563", "588", "589", "159", "158"):
+        return "ETF", "high"
     if not t:
         return "UNKNOWN", "low"
     rules = [("货币", "货币型"), ("QDII", "QDII"), ("FOF", "FOF"), ("ETF", "ETF"),
@@ -101,11 +108,15 @@ def compute_factors(dates: list[date], values: list[float], fund: Quant2Fund | N
     f["return_since_inception"] = values[-1] / values[0] - 1 if len(values) > 1 else None
     years = (dates[-1] - dates[0]).days / 365.25 if len(dates) > 1 else 0
     f["annualized_return"] = ((values[-1] / values[0]) ** (1 / years) - 1) if years > 0.25 else None
-    # rolling 1y returns stability
+    # rolling 1y returns stability (two-pointer, O(n); j = latest k<i with
+    # dates[i]-dates[k] >= 365d, identical semantics to the O(n^2) scan --
+    # needed for S02.1 validation over 100+ funds x many windows)
     roll = []
+    j = -1
     for i in range(len(values)):
-        j = max([k for k in range(i) if (dates[i] - dates[k]).days >= 365], default=None)
-        if j is not None:
+        while j + 1 < i and (dates[i] - dates[j + 1]).days >= 365:
+            j += 1
+        if j >= 0 and (dates[i] - dates[j]).days >= 365:
             roll.append(values[i] / values[j] - 1)
     f["rolling_1y_median"] = median(roll) if roll else None
     f["rolling_1y_positive_ratio"] = (sum(1 for r in roll if r > 0) / len(roll)) if roll else None
@@ -359,6 +370,25 @@ def run_screening(db: Session, criteria: dict | None = None, config: Quant2Scree
             it["nav_basis"] = basis
             it["latest_nav_date"] = str(dates[-1]) if dates else None
         score_peers(items, config.weights or DEFAULT_WEIGHTS, config.category_weights)
+        # S02.1: entity-normalized peer counts + confidence (A/C share classes
+        # of one underlying fund are not independent samples)
+        from . import validation_service as vsvc
+        from app.models import Quant2FundConfidenceSnapshot, Quant2ValidationRun
+        latest_val = db.scalar(select(Quant2ValidationRun).order_by(
+            Quant2ValidationRun.started_at.desc()))
+        validation_status = (latest_val.result or {}).get("status") if latest_val else None
+        entities_by_cat: dict[str, set] = defaultdict(set)
+        for it in items:
+            it["entity_key"] = vsvc.fund_entity_key(it["fund"])
+            entities_by_cat[it["category"]].add(it["entity_key"])
+        for it in items:
+            it["peer_entity_count"] = len(entities_by_cat[it["category"]])
+            it["factor_count"] = vsvc.factor_count(it["factors"])
+            it["confidence_detail"] = vsvc.confidence_for(
+                it["coverage"], it["peer_entity_count"], it["factor_count"],
+                validation_status=validation_status)
+            it["cost"] = vsvc.cost_analysis(it["fund"], it["factors"],
+                                            gross_return=it["factors"].get("return_1y"))
         # optional factor filters (applied after scoring; filtered-out keep reason)
         def passes(it):
             fc = it["factors"]
@@ -389,11 +419,21 @@ def run_screening(db: Session, criteria: dict | None = None, config: Quant2Scree
                 cost_score=Decimal(str(dims["cost"])) if "cost" in dims else None,
                 persistence_score=Decimal(str(dims["persistence"])) if "persistence" in dims else None,
                 category_rank=it.get("category_rank"), category_size=it.get("peer_count"),
-                confidence="HIGH" if cov["grade"] == "A" else "MEDIUM",
+                confidence=it["confidence_detail"]["level"],
                 rationale={"dimension_scores": dims, "weights_used": it.get("weights_used"),
                            "peer_count": it.get("peer_count"),
+                           "peer_entity_count": it.get("peer_entity_count"),
+                           "entity_key": it.get("entity_key"),
+                           "factor_count": it.get("factor_count"),
+                           "confidence_detail": it["confidence_detail"],
+                           "cost_analysis": it.get("cost"),
                            "note": "Historical descriptive score; not a future-return prediction. "
                                    "Qlib/Chronos weight=0."}))
+            db.add(Quant2FundConfidenceSnapshot(
+                fund_code=f.code, as_of_date=as_of, level=it["confidence_detail"]["level"],
+                entity_key=it.get("entity_key"), peer_entity_count=it.get("peer_entity_count"),
+                factor_count=it.get("factor_count"), validation_status=validation_status,
+                screening_run_id=run.id, detail=it["confidence_detail"]))
             if reason is None:
                 scored_by_cat[it["category"]] += 1
         for it in excluded:
@@ -402,8 +442,10 @@ def run_screening(db: Session, criteria: dict | None = None, config: Quant2Scree
                 run_id=run.id, fund_code=f.code, category=it["category"],
                 share_class=f.share_class, coverage_grade=cov["grade"], coverage=cov,
                 eligible=False, exclusion_reason="; ".join(cov["exclusion_reasons"])[:200],
-                confidence="LOW",
-                rationale={"note": "INSUFFICIENT_DATA: archive shown, never formally ranked."}))
+                confidence="INSUFFICIENT",
+                rationale={"entity_key": vsvc.fund_entity_key(f),
+                           "confidence_detail": vsvc.confidence_for(cov, 0, 0),
+                           "note": "INSUFFICIENT_DATA: archive shown, never formally ranked."}))
         run.total_funds = len(items) + len(excluded)
         run.scored = sum(scored_by_cat.values())
         run.excluded = run.total_funds - run.scored
