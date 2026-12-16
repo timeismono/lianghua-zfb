@@ -52,7 +52,16 @@ def adapt(fund, rows, cutoff, cadence):
             gap = (q.date - prev.date).days
             if gap <= 0 or gap > limit or q.available_at <= prev.available_at:
                 raise ValueError("duplicate, gap or nonchronological disclosure")
-            if abs(float(q.value / prev.value) - 1) > .5:
+            # Extreme-jump gate on total return when accumulated NAV is
+            # present on both days: a distribution day (unit drops,
+            # accumulated flat) is not a crash. Implied distribution
+            # dist = d(accumulated) - d(unit).
+            if q.accumulated_nav is not None and prev.accumulated_nav is not None:
+                dist = (q.accumulated_nav - prev.accumulated_nav) - (q.value - prev.value)
+                step = float((q.value + max(dist, 0)) / prev.value)
+            else:
+                step = float(q.value / prev.value)
+            if abs(step - 1) > .5:
                 raise ValueError("verify extreme NAV")
             gaps.append(gap)
             if gap > high:
@@ -63,6 +72,20 @@ def adapt(fund, rows, cutoff, cadence):
                            unit_nav=str(q.value), accumulated_nav=str(q.accumulated_nav) if q.accumulated_nav is not None else None,
                            source=q.source, quality_status=",".join(flags) or "ok"))
         prev = q
+    # Label the return basis honestly: total_return only when every
+    # point carries accumulated NAV with sane implied distributions.
+    basis = "unit_nav"
+    if points and all(p["accumulated_nav"] is not None for p in points):
+        sane = True
+        for a, b in zip(points, points[1:]):
+            dist = (float(b["accumulated_nav"]) - float(a["accumulated_nav"])) \
+                - (float(b["unit_nav"]) - float(a["unit_nav"]))
+            if dist < -1e-9:
+                sane = False
+                break
+        basis = "total_return" if sane else "unit_nav"
+    for point in points:
+        point["nav_basis"] = basis
     if len(points) < 32 or not low <= median(gaps) <= high:
         raise ValueError("history too short or frequency mismatch")
     if (cutoff.astimezone(CST).date() - prev.date).days > limit:

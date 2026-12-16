@@ -4,18 +4,21 @@ When QUANT_ENABLED is not true every route here answers 404, so the feature
 is indistinguishable from absent. Jobs only ever forecast from authorised,
 cutoff-filtered snapshots; there is no trading, order or ledger surface.
 """
-from datetime import datetime
+from datetime import date, datetime
+from decimal import Decimal
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import quant_service
 from app.api.deps import get_current_user, require_csrf
 from app.database import get_db
-from app.models import QuantForecast, QuantJob, QuantModelVersion, User, UserSession
+from app import quant_data
+from app.models import (BenchmarkObservation, QuantForecast, QuantJob,
+                        QuantModelVersion, User, UserSession)
 
 
 def require_quant_enabled():
@@ -43,6 +46,27 @@ class JobCreate(BaseModel):
 
 class BacktestCreate(JobCreate):
     job_type: Literal["backtest"] = "backtest"
+
+
+class BenchmarkObservationIn(BaseModel):
+    """Owner-submitted authorised index observation. No fetching, ever."""
+    model_config = ConfigDict(extra="forbid")
+    index_code: str = Field(min_length=1, max_length=32, pattern=r"^[A-Za-z0-9._-]+$")
+    name: str | None = Field(default=None, max_length=160)
+    obs_date: date
+    available_at: AwareDatetime  # disclosure time, timezone required
+    value: Decimal = Field(gt=0)
+    source: str = Field(min_length=1, max_length=64)
+
+    @field_validator("source", "name")
+    @classmethod
+    def _strip(cls, value):
+        return value.strip() if isinstance(value, str) else value
+
+
+class BenchmarkImport(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    observations: list[BenchmarkObservationIn] = Field(min_length=1, max_length=2000)
 
 
 def _job_out(job: QuantJob) -> dict:
@@ -150,3 +174,47 @@ def fund_forecasts(fund_id: str, job_id: str | None = None,
             "quantile_width": str(width) if width is not None else None,
         })
     return {"fund_id": fund_id, "job": _job_out(job), "forecasts": forecasts}
+
+
+@router.post("/quant/benchmarks", status_code=status.HTTP_201_CREATED)
+def import_benchmarks(payload: BenchmarkImport,
+                      user: User = Depends(get_current_user),
+                      _csrf: UserSession = Depends(require_csrf),
+                      db: Session = Depends(get_db)):
+    """Import owner-supplied authorised benchmark index observations.
+
+    Atomic batch: any invalid or duplicate row rejects the whole batch
+    (422 invalid, 409 duplicate on owner+index_code+obs_date+source).
+    Source must already be in the QUANT_SOURCES whitelist, matching the
+    snapshot gate, so imported rows are actually usable. Nothing is
+    fetched from any third party.
+    """
+    seen = set()
+    rows = []
+    for item in payload.observations:
+        if not item.source or not quant_data.allowed("QUANT_SOURCES", item.source):
+            raise HTTPException(status_code=422,
+                                detail="benchmark source not authorised")
+        if item.available_at.date() < item.obs_date:
+            raise HTTPException(status_code=422,
+                                detail="available_at must not precede obs_date")
+        key = (item.index_code, item.obs_date, item.source)
+        if key in seen:
+            raise HTTPException(status_code=409, detail="duplicate observation in batch")
+        seen.add(key)
+        rows.append(BenchmarkObservation(
+            owner_id=user.id, index_code=item.index_code,
+            name=item.name or item.index_code, source=item.source,
+            observation_date=item.obs_date, available_at=item.available_at,
+            value=item.value, quality_status="ok"))
+    existing = db.scalars(select(BenchmarkObservation).where(
+        BenchmarkObservation.owner_id == user.id,
+        BenchmarkObservation.index_code.in_({r.index_code for r in rows}),
+    )).all()
+    existing_keys = {(r.index_code, r.observation_date, r.source) for r in existing}
+    if seen & existing_keys:
+        raise HTTPException(status_code=409, detail="benchmark observation already exists")
+    db.add_all(rows)
+    db.commit()
+    return {"created": len(rows),
+            "index_codes": sorted({r.index_code for r in rows})}

@@ -140,3 +140,27 @@ def test_extreme_jump_and_disorder_rejected(db_session_factory, monkeypatch):
         rows = db.query(DailyQuote).order_by(DailyQuote.day).all()
         with pytest.raises(ValueError):  # disordered input to the adapter
             adapt(db.get(Fund, "A"), rows[::-1], CUTOFF, "daily")
+
+
+def test_dividend_day_total_return_basis_not_rejected(monkeypatch):
+    """Unit NAV halves on a distribution day, accumulated flat: the
+    extreme-jump gate must use total return and label the basis."""
+    from types import SimpleNamespace
+    monkeypatch.setenv("QUANT_SOURCES", "fixture")
+    fund = SimpleNamespace(id="F1", market="CN", code="000001", share_class="A")
+    rows, unit, acc = [], 1.0, 1.0
+    for i in range(40):
+        if i == 20:
+            unit *= 0.4
+        elif i:
+            unit *= 1.001
+            acc *= 1.001
+        day = START + timedelta(days=i)
+        rows.append(SimpleNamespace(day=day, payload=dict(
+            market="CN", code="000001", share_class="A", kind="nav",
+            date=day.isoformat(), source="fixture", value=f"{unit:.6f}",
+            accumulated_nav=f"{acc:.6f}",
+            available_at=f"{day.isoformat()}T20:00:00+08:00")))
+    points = adapt(fund, rows, CUTOFF, "daily")
+    assert len(points) == 40
+    assert all(p["nav_basis"] == "total_return" for p in points)

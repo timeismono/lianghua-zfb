@@ -154,3 +154,39 @@ def test_stale_claim_recovery(db_session_factory, enabled):
         db.commit()
         claimed = quant_service.claim_next_job(db)
         assert claimed is not None and claimed.id == job.id and claimed.attempts == 2
+
+
+def _bench_obs(day_offset=0, **overrides):
+    day = START + timedelta(days=day_offset)
+    obs = dict(index_code="CSI300", obs_date=day.isoformat(),
+               available_at=f"{day.isoformat()}T20:00:00+08:00",
+               value="3500.5", source="fixture")
+    obs.update(overrides)
+    return obs
+
+
+def test_benchmark_import_gates_and_duplicate_409(client, db_session_factory, enabled, monkeypatch):
+    login(client)
+    headers = _headers(client)
+    # CSRF required.
+    assert client.post("/api/v1/quant/benchmarks",
+                       json={"observations": [_bench_obs()]}).status_code == 403
+    created = client.post("/api/v1/quant/benchmarks", headers=headers,
+                          json={"observations": [_bench_obs(0), _bench_obs(1)]})
+    assert created.status_code == 201 and created.json()["created"] == 2
+    # Duplicate (same owner/index/date/source) -> 409, batch rolled back.
+    dup = client.post("/api/v1/quant/benchmarks", headers=headers,
+                      json={"observations": [_bench_obs(2), _bench_obs(0)]})
+    assert dup.status_code == 409
+    # available_at before obs_date, naive time, unauthorised source, extra field.
+    for bad in (_bench_obs(3, available_at="2024-01-04T20:00:00+08:00"),
+                _bench_obs(3, available_at="2024-01-05T20:00:00"),
+                _bench_obs(3, source="scraped"),
+                _bench_obs(3, url="http://evil.example"),
+                _bench_obs(3, value="-1")):
+        assert client.post("/api/v1/quant/benchmarks", headers=headers,
+                           json={"observations": [bad]}).status_code == 422
+    # Default-off hides the route entirely.
+    monkeypatch.delenv("QUANT_ENABLED", raising=False)
+    assert client.post("/api/v1/quant/benchmarks", headers=headers,
+                       json={"observations": [_bench_obs(9)]}).status_code == 404
