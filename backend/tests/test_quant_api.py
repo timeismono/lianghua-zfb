@@ -50,6 +50,7 @@ def test_default_off_is_404(client, db_session_factory, monkeypatch):
     assert client.post("/api/v1/quant/jobs", headers=_headers(client),
                        json=_payload()).status_code == 404
     assert client.get("/api/v1/funds/F1/forecasts").status_code == 404
+    assert client.get("/api/v1/quant/jobs").status_code == 404
 
 
 def test_auth_csrf_and_validation(client, db_session_factory, enabled):
@@ -105,6 +106,9 @@ def test_job_lifecycle_idempotency_and_owner_isolation(client, db_session_factor
         assert done.evaluation["risk"]["quantile_width_last"] == 0.25
     fetched = client.get(f"/api/v1/quant/jobs/{job['id']}").json()
     assert fetched["status"] == "succeeded"
+    listed = client.get("/api/v1/quant/jobs").json()
+    assert [row["id"] for row in listed] == [job["id"]]
+    assert listed[0]["snapshot_points"] == 40
     forecasts = client.get("/api/v1/funds/F1/forecasts").json()
     assert len(forecasts["forecasts"]) == 20
     assert forecasts["forecasts"][0]["quantile_width"] == "0.25000000"
@@ -114,6 +118,7 @@ def test_job_lifecycle_idempotency_and_owner_isolation(client, db_session_factor
     assert client.post("/api/v1/auth/login", json={
         "username": "other", "password": "OtherPassword!2026"}).status_code == 200
     assert client.get(f"/api/v1/quant/jobs/{job['id']}").status_code == 404
+    assert client.get("/api/v1/quant/jobs").json() == []
     assert client.get("/api/v1/funds/F1/forecasts").json()["forecasts"] == []
 
 

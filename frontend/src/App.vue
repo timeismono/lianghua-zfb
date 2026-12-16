@@ -2,6 +2,7 @@
 import HistoryChart from "./HistoryChart.vue"
 import Portfolio from "./Portfolio.vue"
 import CsvImport from './CsvImport.vue'
+import QuantLab from './modules/quant/QuantLab.vue'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { api, type Account, type Fund, type User } from './api'
 
@@ -12,7 +13,8 @@ const funds = ref<Fund[]>([])
 const busy = ref(false)
 const message = ref('')
 const error = ref('')
-const activeTab = ref<'accounts' | 'funds' | 'portfolio'>('accounts')
+const activeTab = ref<'accounts' | 'funds' | 'portfolio' | 'quant'>(
+  location.hash.startsWith('#/quant') ? 'quant' : 'accounts')
 const loginForm = ref({ username: '', password: '' })
 const emptyAccount = () => ({ platform: 'manual', account_label: '', currency: 'CNY', status: 'active' })
 const accountForm = ref(emptyAccount())
@@ -246,11 +248,16 @@ watch([isLoggedIn, activeTab], ([loggedIn, tab], _, cleanup) => {
 })
 
 watch(activeTab, () => { if (isLoggedIn.value) { message.value = ''; error.value = '' } })
+function openQuant() { activeTab.value = 'quant'; location.hash = '#/quant/overview' }
+function syncQuantHash() {
+  if (location.hash.startsWith('#/quant')) activeTab.value = 'quant'
+}
 onMounted(() => {
+  window.addEventListener('hashchange', syncQuantHash)
   window.addEventListener('session-expired', expired)
   void checkSession()
 })
-onUnmounted(() => window.removeEventListener('session-expired', expired))
+onUnmounted(() => { window.removeEventListener('session-expired', expired); window.removeEventListener('hashchange', syncQuantHash) })
 </script>
 
 <template>
@@ -266,9 +273,9 @@ onUnmounted(() => window.removeEventListener('session-expired', expired))
     </section>
 
     <section v-else class="workspace">
-      <div class="welcome-row"><div><p class="eyebrow">YOUR PRIVATE WORKSPACE</p><h1>资产档案</h1><p class="muted">管理账户与基金，查看历史走势、持仓收益和定投记录。</p></div><span class="local-badge">{{ remote ? 'CLOUDFLARE · 私有连接' : '本机访问' }}</span></div>
-      <div class="notice"><strong>开发阶段提示</strong><span>仅展示手工档案与本机导入数据。未连接官方行情，无交易功能。</span></div>
-      <div class="tabs"><button :class="{ selected: activeTab === 'accounts' }" @click="activeTab = 'accounts'">账户档案 <b>{{ accounts.length }}</b></button><button :class="{ selected: activeTab === 'funds' }" @click="activeTab = 'funds'">基金档案 <b>{{ funds.length }}</b></button><button :class="{ selected: activeTab === 'portfolio' }" @click="activeTab = 'portfolio'">持仓看板</button></div>
+      <div v-if="activeTab !== 'quant'" class="welcome-row"><div><p class="eyebrow">YOUR PRIVATE WORKSPACE</p><h1>资产档案</h1><p class="muted">管理账户与基金，查看历史走势、持仓收益和定投记录。</p></div><span class="local-badge">{{ remote ? 'CLOUDFLARE · 私有连接' : '本机访问' }}</span></div>
+      <div v-if="activeTab !== 'quant'" class="notice"><strong>开发阶段提示</strong><span>仅展示手工档案与本机导入数据。未连接官方行情，无交易功能。</span></div>
+      <div class="tabs"><button :class="{ selected: activeTab === 'accounts' }" @click="activeTab = 'accounts'">账户档案 <b>{{ accounts.length }}</b></button><button :class="{ selected: activeTab === 'funds' }" @click="activeTab = 'funds'">基金档案 <b>{{ funds.length }}</b></button><button :class="{ selected: activeTab === 'portfolio' }" @click="activeTab = 'portfolio'">持仓看板</button><button :class="{ selected: activeTab === 'quant' }" @click="openQuant">量化智研 Quant Lab</button></div>
       <section v-if="activeTab === 'accounts'" class="content-grid">
         <form class="form-card" @submit.prevent="saveAccount()">
           <p class="eyebrow">ACCOUNT PROFILE</p>
@@ -294,6 +301,7 @@ onUnmounted(() => window.removeEventListener('session-expired', expired))
         </div>
       </section>
       <Portfolio v-else-if="activeTab === 'portfolio'" :accounts="accounts" :funds="funds" />
+      <QuantLab v-else-if="activeTab === 'quant'" :funds="funds" :username="user?.username" />
       <section v-else class="content-grid">
         <form class="form-card" @submit.prevent="saveFund">
           <p class="eyebrow">FUND PROFILE</p>
