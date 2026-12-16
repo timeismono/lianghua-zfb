@@ -1,0 +1,18 @@
+{
+ "url": "https://finance.sina.com.cn/realstock/company/sh000300/hisdata_klc2/klc_kl.js",
+ "params": "None",
+ "status": 200,
+ "bytes": 122064,
+ "headers": {
+  "Content-Type": "application/x-javascript",
+  "Cache-Control": "max-age=120",
+  "ETag": "W/\"6b224c67-1dcd0\"",
+  "Last-Modified": "Wed, 16 Dec 2026 08:31:35 GMT",
+  "Age": "0",
+  "Date": "Wed, 16 Dec 2026 19:08:53 GMT",
+  "Server": "Tengine"
+ },
+ "sha256": "ce0b4e8a7eb448e307e2c45817e86361c5ff233eb1b5f8506e0a86b26c6316d2",
+ "excerpt_head": "var KLC_K2_sh000300=\"K2/fa9///1///3Wr91r3I8DYPCI3IC4+4b22/GsZsD1QQKFOCjanb7oiH8bP7y63VgN0KAI3R6IDU2/7ZqllrBzqABiS+D9puUISTgmKuV9CVj+ds8DTwF9HPLA/meiw7cGJuAZoDeIDQgTo6W4G8lY4ajnv0uTDEF02KkBc2Z4abQLNg3DenwAKx0l/DY88XZntIgAz36UxCgpiIN1H4Fgy7COMCER1zM0Fkg+C0feECgRiBAibQcpJ8Za0FxKy9xS4SjIj7O6u5p2NBG3adh0Bsrlmbn0WY9ANw9LQOOh42eikAKZ7lIC4CA4GUNobv/3cjvN7c3fBY0051vkpeN6tLKHBR0yfq5W68E5uzLwgzDpRQspiLxuMp7XkfUFFXHyGCRPKoYwSGJuClByfvzZDmnhJ8XgO6rK2YvgcpcDKJCptkrITPzwt9VdoEW/xxNHowwSKdNdSJhjmtJPpdnMkp2WRiVXI47oLgardOExs3ssuBPOAYp46dKx0+N0q+LQ00JVfrGw5IMIcw49GsC5LgGqthAkX3PGuBZ5PHC1uvNAR29A2LyoQSJzXlpJVAvAmop7/Kn5EmzzMKaE7GzZcVbxIK3/zuOqAu5ACfIyA4A8S1GVdLS2yRv8ZafPnI3CKB3TCUn+Q6/NtlbgjH57u9qAAc6ZwmBfheBE6hpTKLjEqg6TcjYwmpuz9AFuHi2GcDhnh2W0aBMDjGA2QuyXSU1wVC9MhcSIdDnbDNCY/lWQwR/IJcujH8MVOAuT106LEogASm0HMWEaeBsTun80ahV4GxgvgHqE+e/I0o6beHQwnOCTAsT+2yJkQPg6Gg4CQHIO07ZmSFjppW00XCr56dA0rl20nrDSnVFgxqiM34XJEuAjzXpS4ff6cH1hhM+bEDi81zEqfHIBpjVZCYZwuqdSGx7WWlsKCmLF4szxddkp47AxnjBh2+iRMNAx/02xRO5nCU+CipJsxe4CVAfMvPcA4N+uZztEAw2Xni1NEYe0DLoq2NMI0BSXsgevb1gG2xOyg3ADZgOHhvdZyCtz4zIfPwiBzhrQo5LQh+PHMeooCuv317urzm3aagguiMw1m4OsUcm3WZ3BRT/ylUOFHDg7VPuyBrunZ6zYUgojxRGyavaQgLPcEcuQLjMni3EtvAmZgzK8oEom8GsyWSxgMQoxX7+kcqZdGLfA1D4ajLwAbAgfRQ3EAkv4bQ+PYkDCR0aj9He3LnXOEKakv3gzlMSwfAY8vAi5W9RwXKWs/GcHBshH1OxDaulWkPs3A14U0R9LHE+kCDULBsAmBYMIDYo06qRmRllqbPgIH756ANyYcc6r1KzxsRQ6AxhhFkc/5GZGjrQjzStyHAjFDvnkZgrclDXqQknPzj9MaTkmQuAvGAwZFLB6A5GkBccWMnnCh0yDhq8wrPI3DQRHQ00uW2A8OGZu8vxfAFMwBPbgSeJOhHr/LB9+wAmOziui8hxzmrG+",
+ "excerpt_tail": "wgFRf7OpcF4cMaLDAAEGb9sxKPf/s4W7dOIFxeq/0YrYOt+/8HDz93zY4fm7AwT7ZJ8JMB90V+RrL4xIfGuNeZrQgxsljry38goTR7vnC0ZwFXp/dM75JOcICp745Dx8gt3MhNdhmGbFfu0buTp/AKagsajwxQCFzk7yCTzI3Mczm6scGAAgndbTuct4cEHQ75gf0XIWmMRNrx6ou5fng5dLx4\";\n\n/* zyf1jaeAPFo9CMtvtYXHFd5sugp1PMsI6nQuFUM4lbnNnKC4sRn0MCBp6w6XZUoq0LVgY/akRzW77fUSob/lXbo1iQ4YbZWS50WmKYkqcvVjmwGObU9rHdo1FEuE+Ewc0NkJw9Sb6DZTz2BPUnYwuV7VtPucIEIcNDE1v8fz7+Gi1KGYVB6UarOfqRt2D2CubAZbh0s29aVL8rgBtQQOSb9W0U2W37nrwi+/PdPnz1E4wvEgONmQOBI+OMXguPUaJXI/ggus7cE4uvvG */"
+}

@@ -1,0 +1,4828 @@
+{
+ "run_started_cst": "2026-12-17T03:07:18.871074+08:00",
+ "run_finished_cst": "2026-12-17T03:09:25.928971+08:00",
+ "method": "direct underlying endpoints (same URLs as akshare 1.20.81 sina/tx); AKShare-path spot check sh600519 done separately before this run",
+ "window_fetch": [
+  "2026-08-20",
+  "2026-12-16"
+ ],
+ "analysis": "last 60 union trading days/security, unadjusted",
+ "sleep_between_http_s": 1.2,
+ "timeout_s": [
+  5,
+  15
+ ],
+ "blocked_sources": [],
+ "http_request_count": 68,
+ "http_status_counts": {
+  "200": 68
+ },
+ "calendar_index_union_last60": [
+  "2026-09-16",
+  "2026-09-17",
+  "2026-09-18",
+  "2026-09-21",
+  "2026-09-22",
+  "2026-09-23",
+  "2026-09-24",
+  "2026-09-28",
+  "2026-09-29",
+  "2026-09-30",
+  "2026-10-08",
+  "2026-10-09",
+  "2026-10-12",
+  "2026-10-13",
+  "2026-10-14",
+  "2026-10-15",
+  "2026-10-16",
+  "2026-10-19",
+  "2026-10-20",
+  "2026-10-21",
+  "2026-10-22",
+  "2026-10-23",
+  "2026-10-26",
+  "2026-10-27",
+  "2026-10-28",
+  "2026-10-29",
+  "2026-10-30",
+  "2026-11-02",
+  "2026-11-03",
+  "2026-11-04",
+  "2026-11-05",
+  "2026-11-06",
+  "2026-11-09",
+  "2026-11-10",
+  "2026-11-11",
+  "2026-11-12",
+  "2026-11-13",
+  "2026-11-16",
+  "2026-11-17",
+  "2026-11-18",
+  "2026-11-19",
+  "2026-11-20",
+  "2026-11-23",
+  "2026-11-24",
+  "2026-11-25",
+  "2026-11-26",
+  "2026-11-27",
+  "2026-11-30",
+  "2026-12-01",
+  "2026-12-02",
+  "2026-12-03",
+  "2026-12-04",
+  "2026-12-07",
+  "2026-12-08",
+  "2026-12-09",
+  "2026-12-10",
+  "2026-12-11",
+  "2026-12-14",
+  "2026-12-15",
+  "2026-12-16"
+ ],
+ "pooled": {
+  "open": {
+   "n": 1800,
+   "exact_rate": 0.8194444444444444,
+   "mae": 0.0004938888888888889,
+   "max_abs": 0.005,
+   "median_abs": 0.0,
+   "p95_abs": 0.004,
+   "mean_rel": 1.550242788646208e-07,
+   "max_rel": 4.339015997951984e-06
+  },
+  "high": {
+   "n": 1800,
+   "exact_rate": 0.8244444444444444,
+   "mae": 0.0004716666666666667,
+   "max_abs": 0.005,
+   "median_abs": 0.0,
+   "p95_abs": 0.004,
+   "mean_rel": 1.43810642802561e-07,
+   "max_rel": 3.6320184215974343e-06
+  },
+  "low": {
+   "n": 1800,
+   "exact_rate": 0.8172222222222222,
+   "mae": 0.0004944444444444445,
+   "max_abs": 0.005,
+   "median_abs": 0.0,
+   "p95_abs": 0.004,
+   "mean_rel": 1.5934201695551347e-07,
+   "max_rel": 4.323146558991496e-06
+  },
+  "close": {
+   "n": 1800,
+   "exact_rate": 0.8227777777777778,
+   "mae": 0.00047944444444444445,
+   "max_abs": 0.005,
+   "median_abs": 0.0,
+   "p95_abs": 0.004,
+   "mean_rel": 1.5429609958934502e-07,
+   "max_rel": 3.88598519439641e-06
+  },
+  "volume": {
+   "n": 1800,
+   "exact_rate": 0.2288888888888889,
+   "mae": 260362.3,
+   "max_abs": 63372115.0,
+   "median_abs": 18.0,
+   "p95_abs": 47.0,
+   "mean_rel": 5.068687123001835e-06,
+   "max_rel": 0.0009182789127387323
+  },
+  "amount": {
+   "n": 1800,
+   "exact_rate": 0.013888888888888888,
+   "mae": 126386.38333333333,
+   "max_abs": 28660563.0,
+   "median_abs": 26.0,
+   "p95_abs": 48.0,
+   "mean_rel": 1.5568316721951672e-07,
+   "max_rel": 3.778133971174781e-05
+  }
+ },
+ "pooled_by_type": {
+  "stock": {
+   "open": {
+    "n": 1080,
+    "exact_rate": 1.0,
+    "mae": 0.0,
+    "max_abs": 0.0,
+    "median_abs": 0.0,
+    "p95_abs": 0.0,
+    "mean_rel": 0.0,
+    "max_rel": 0.0
+   },
+   "high": {
+    "n": 1080,
+    "exact_rate": 1.0,
+    "mae": 0.0,
+    "max_abs": 0.0,
+    "median_abs": 0.0,
+    "p95_abs": 0.0,
+    "mean_rel": 0.0,
+    "max_rel": 0.0
+   },
+   "low": {
+    "n": 1080,
+    "exact_rate": 1.0,
+    "mae": 0.0,
+    "max_abs": 0.0,
+    "median_abs": 0.0,
+    "p95_abs": 0.0,
+    "mean_rel": 0.0,
+    "max_rel": 0.0
+   },
+   "close": {
+    "n": 1080,
+    "exact_rate": 1.0,
+    "mae": 0.0,
+    "max_abs": 0.0,
+    "median_abs": 0.0,
+    "p95_abs": 0.0,
+    "mean_rel": 0.0,
+    "max_rel": 0.0
+   },
+   "volume": {
+    "n": 1080,
+    "exact_rate": 0.11944444444444445,
+    "mae": 21.793518518518518,
+    "max_abs": 50.0,
+    "median_abs": 21.0,
+    "p95_abs": 47.0,
+    "mean_rel": 7.728314648784937e-07,
+    "max_rel": 1.7085479448353577e-05
+   },
+   "amount": {
+    "n": 1080,
+    "exact_rate": 0.010185185185185186,
+    "mae": 25.16111111111111,
+    "max_abs": 50.0,
+    "median_abs": 26.0,
+    "p95_abs": 48.0,
+    "mean_rel": 1.1146498052978795e-08,
+    "max_rel": 7.816361160282537e-08
+   }
+  },
+  "etf": {
+   "open": {
+    "n": 360,
+    "exact_rate": 1.0,
+    "mae": 0.0,
+    "max_abs": 0.0,
+    "median_abs": 0.0,
+    "p95_abs": 0.0,
+    "mean_rel": 0.0,
+    "max_rel": 0.0
+   },
+   "high": {
+    "n": 360,
+    "exact_rate": 1.0,
+    "mae": 0.0,
+    "max_abs": 0.0,
+    "median_abs": 0.0,
+    "p95_abs": 0.0,
+    "mean_rel": 0.0,
+    "max_rel": 0.0
+   },
+   "low": {
+    "n": 360,
+    "exact_rate": 1.0,
+    "mae": 0.0,
+    "max_abs": 0.0,
+    "median_abs": 0.0,
+    "p95_abs": 0.0,
+    "mean_rel": 0.0,
+    "max_rel": 0.0
+   },
+   "close": {
+    "n": 360,
+    "exact_rate": 1.0,
+    "mae": 0.0,
+    "max_abs": 0.0,
+    "median_abs": 0.0,
+    "p95_abs": 0.0,
+    "mean_rel": 0.0,
+    "max_rel": 0.0
+   },
+   "volume": {
+    "n": 360,
+    "exact_rate": 0.11944444444444445,
+    "mae": 21.275,
+    "max_abs": 50.0,
+    "median_abs": 20.0,
+    "p95_abs": 46.0,
+    "mean_rel": 2.472399006054661e-08,
+    "max_rel": 4.224786332808866e-07
+   },
+   "amount": {
+    "n": 360,
+    "exact_rate": 0.019444444444444445,
+    "mae": 24.908333333333335,
+    "max_abs": 50.0,
+    "median_abs": 24.0,
+    "p95_abs": 47.0,
+    "mean_rel": 1.1794410714528008e-08,
+    "max_rel": 7.350958274276506e-08
+   }
+  },
+  "index": {
+   "open": {
+    "n": 360,
+    "exact_rate": 0.09722222222222222,
+    "mae": 0.0024694444444444447,
+    "max_abs": 0.005,
+    "median_abs": 0.003,
+    "p95_abs": 0.005,
+    "mean_rel": 7.75121394323104e-07,
+    "max_rel": 4.339015997951984e-06
+   },
+   "high": {
+    "n": 360,
+    "exact_rate": 0.12222222222222222,
+    "mae": 0.0023583333333333334,
+    "max_abs": 0.005,
+    "median_abs": 0.002,
+    "p95_abs": 0.005,
+    "mean_rel": 7.190532140128051e-07,
+    "max_rel": 3.6320184215974343e-06
+   },
+   "low": {
+    "n": 360,
+    "exact_rate": 0.08611111111111111,
+    "mae": 0.0024722222222222224,
+    "max_abs": 0.005,
+    "median_abs": 0.002,
+    "p95_abs": 0.005,
+    "mean_rel": 7.967100847775673e-07,
+    "max_rel": 4.323146558991496e-06
+   },
+   "close": {
+    "n": 360,
+    "exact_rate": 0.11388888888888889,
+    "mae": 0.002397222222222222,
+    "max_abs": 0.005,
+    "median_abs": 0.002,
+    "p95_abs": 0.005,
+    "mean_rel": 7.71480497946725e-07,
+    "max_rel": 3.88598519439641e-06
+   },
+   "volume": {
+    "n": 360,
+    "exact_rate": 0.6666666666666666,
+    "mae": 1301724.8444444444,
+    "max_abs": 63372115.0,
+    "median_abs": 0.0,
+    "p95_abs": 9459095.0,
+    "mean_rel": 2.3000217230313144e-05,
+    "max_rel": 0.0009182789127387323
+   },
+   "amount": {
+    "n": 360,
+    "exact_rate": 0.019444444444444445,
+    "mae": 631831.525,
+    "max_abs": 28660563.0,
+    "median_abs": 28.0,
+    "p95_abs": 4632957.0,
+    "mean_rel": 7.331819312241193e-07,
+    "max_rel": 3.778133971174781e-05
+   }
+  }
+ },
+ "price_decimal_places_raw": {
+  "sina": {
+   "0": 335,
+   "1": 837,
+   "2": 3502,
+   "3": 2526
+  },
+  "tx": {
+   "2": 5760,
+   "3": 1440
+  }
+ },
+ "amount_present_(type,sina,tx)": {
+  "('stock', True, True)": 1080,
+  "('etf', True, True)": 360,
+  "('index', True, True)": 360
+ },
+ "sina_raw_field_sets": {
+  "('amount', 'close', 'high', 'low', 'open', 'postAmt', 'postVol', 'volume')": 1891,
+  "('amount', 'close', 'high', 'low', 'open', 'postAmt', 'postVol', 'prevclose', 'volume')": 5,
+  "('amount', 'close', 'high', 'low', 'open', 'volume')": 474
+ },
+ "tx_raw_key_nfields": {
+  "('day', 11)": 19200
+ },
+ "per_security": {
+  "sh600519": {
+   "type": "stock",
+   "sina_status": 200,
+   "tx_status": 200,
+   "sina_rows_window": 79,
+   "sina_dup_dates": 0,
+   "tx_dup_dates": 0,
+   "volume_ratio_sina_over_txraw_median": 100.0001,
+   "union_days": 60,
+   "common_days": 60,
+   "sina_only": [],
+   "tx_only": [],
+   "range": [
+    "2026-09-16",
+    "2026-12-16"
+   ],
+   "fields": {
+    "open": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "high": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "low": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "close": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "volume": {
+     "n": 60,
+     "exact": 1,
+     "exact_rate": 0.016666666666666666,
+     "mae": 24.383333333333333,
+     "max_abs": 49.0,
+     "median_abs": 24.0,
+     "mean_rel": 6.775177116523601e-06,
+     "max_rel": 1.7085479448353577e-05,
+     "worst": {
+      "date": "2026-10-09",
+      "sina": "3511051",
+      "tx": "3511100.00",
+      "abs_diff": "49.00"
+     }
+    },
+    "amount": {
+     "n": 60,
+     "exact": 0,
+     "exact_rate": 0.0,
+     "mae": 26.483333333333334,
+     "max_abs": 49.0,
+     "median_abs": 29.0,
+     "mean_rel": 5.422427019046333e-09,
+     "max_rel": 1.5541393434885693e-08,
+     "worst": {
+      "date": "2026-11-10",
+      "sina": "3316078849",
+      "tx": "3316078800.00",
+      "abs_diff": "49.00"
+     }
+    }
+   },
+   "missing_vs_index_calendar_sina": [],
+   "missing_vs_index_calendar_tx": [],
+   "tx_rows_returned_total": 640,
+   "tx_rows_window": 79
+  },
+  "sh600036": {
+   "type": "stock",
+   "sina_status": 200,
+   "tx_status": 200,
+   "sina_rows_window": 79,
+   "sina_dup_dates": 0,
+   "tx_dup_dates": 0,
+   "volume_ratio_sina_over_txraw_median": 100.0,
+   "union_days": 60,
+   "common_days": 60,
+   "sina_only": [],
+   "tx_only": [],
+   "range": [
+    "2026-09-16",
+    "2026-12-16"
+   ],
+   "fields": {
+    "open": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "high": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "low": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "close": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "volume": {
+     "n": 60,
+     "exact": 0,
+     "exact_rate": 0.0,
+     "mae": 23.133333333333333,
+     "max_abs": 50.0,
+     "median_abs": 25.0,
+     "mean_rel": 3.108309437835224e-07,
+     "max_rel": 8.937019926873331e-07,
+     "worst": {
+      "date": "2026-12-09",
+      "sina": "103828550",
+      "tx": "103828600.00",
+      "abs_diff": "50.00"
+     }
+    },
+    "amount": {
+     "n": 60,
+     "exact": 1,
+     "exact_rate": 0.016666666666666666,
+     "mae": 26.083333333333332,
+     "max_abs": 50.0,
+     "median_abs": 25.0,
+     "mean_rel": 7.642057989523735e-09,
+     "max_rel": 2.218976226310317e-08,
+     "worst": {
+      "date": "2026-10-27",
+      "sina": "3702086250",
+      "tx": "3702086300.00",
+      "abs_diff": "50.00"
+     }
+    }
+   },
+   "missing_vs_index_calendar_sina": [],
+   "missing_vs_index_calendar_tx": [],
+   "tx_rows_returned_total": 640,
+   "tx_rows_window": 79
+  },
+  "sh601318": {
+   "type": "stock",
+   "sina_status": 200,
+   "tx_status": 200,
+   "sina_rows_window": 79,
+   "sina_dup_dates": 0,
+   "tx_dup_dates": 0,
+   "volume_ratio_sina_over_txraw_median": 100.0,
+   "union_days": 60,
+   "common_days": 60,
+   "sina_only": [],
+   "tx_only": [],
+   "range": [
+    "2026-09-16",
+    "2026-12-16"
+   ],
+   "fields": {
+    "open": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "high": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "low": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "close": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "volume": {
+     "n": 60,
+     "exact": 0,
+     "exact_rate": 0.0,
+     "mae": 23.166666666666668,
+     "max_abs": 47.0,
+     "median_abs": 23.0,
+     "mean_rel": 3.853138492029645e-07,
+     "max_rel": 1.1150506139267021e-06,
+     "worst": {
+      "date": "2026-10-13",
+      "sina": "115096647",
+      "tx": "115096600.00",
+      "abs_diff": "47.00"
+     }
+    },
+    "amount": {
+     "n": 60,
+     "exact": 1,
+     "exact_rate": 0.016666666666666666,
+     "mae": 23.966666666666665,
+     "max_abs": 49.0,
+     "median_abs": 24.5,
+     "mean_rel": 7.776879506500227e-09,
+     "max_rel": 2.1821344324482613e-08,
+     "worst": {
+      "date": "2026-12-16",
+      "sina": "2245507851",
+      "tx": "2245507900.00",
+      "abs_diff": "49.00"
+     }
+    }
+   },
+   "missing_vs_index_calendar_sina": [],
+   "missing_vs_index_calendar_tx": [],
+   "tx_rows_returned_total": 640,
+   "tx_rows_window": 79
+  },
+  "sh600276": {
+   "type": "stock",
+   "sina_status": 200,
+   "tx_status": 200,
+   "sina_rows_window": 79,
+   "sina_dup_dates": 0,
+   "tx_dup_dates": 0,
+   "volume_ratio_sina_over_txraw_median": 100.0,
+   "union_days": 60,
+   "common_days": 60,
+   "sina_only": [],
+   "tx_only": [],
+   "range": [
+    "2026-09-16",
+    "2026-12-16"
+   ],
+   "fields": {
+    "open": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "high": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "low": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "close": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "volume": {
+     "n": 60,
+     "exact": 0,
+     "exact_rate": 0.0,
+     "mae": 24.416666666666668,
+     "max_abs": 48.0,
+     "median_abs": 24.5,
+     "mean_rel": 5.105819736083212e-07,
+     "max_rel": 1.2351614556359679e-06,
+     "worst": {
+      "date": "2026-09-29",
+      "sina": "79983152",
+      "tx": "79983200.00",
+      "abs_diff": "48.00"
+     }
+    },
+    "amount": {
+     "n": 60,
+     "exact": 2,
+     "exact_rate": 0.03333333333333333,
+     "mae": 25.45,
+     "max_abs": 49.0,
+     "median_abs": 25.5,
+     "mean_rel": 1.088909391071032e-08,
+     "max_rel": 2.8299019552572852e-08,
+     "worst": {
+      "date": "2026-10-30",
+      "sina": "2948836651",
+      "tx": "2948836700.00",
+      "abs_diff": "49.00"
+     }
+    }
+   },
+   "missing_vs_index_calendar_sina": [],
+   "missing_vs_index_calendar_tx": [],
+   "tx_rows_returned_total": 640,
+   "tx_rows_window": 79
+  },
+  "sh600900": {
+   "type": "stock",
+   "sina_status": 200,
+   "tx_status": 200,
+   "sina_rows_window": 79,
+   "sina_dup_dates": 0,
+   "tx_dup_dates": 0,
+   "volume_ratio_sina_over_txraw_median": 100.0,
+   "union_days": 60,
+   "common_days": 60,
+   "sina_only": [],
+   "tx_only": [],
+   "range": [
+    "2026-09-16",
+    "2026-12-16"
+   ],
+   "fields": {
+    "open": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "high": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "low": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "close": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "volume": {
+     "n": 60,
+     "exact": 0,
+     "exact_rate": 0.0,
+     "mae": 24.5,
+     "max_abs": 49.0,
+     "median_abs": 26.5,
+     "mean_rel": 2.4833867872161255e-07,
+     "max_rel": 5.91059690231527e-07,
+     "worst": {
+      "date": "2026-12-04",
+      "sina": "123741749",
+      "tx": "123741700.00",
+      "abs_diff": "49.00"
+     }
+    },
+    "amount": {
+     "n": 60,
+     "exact": 1,
+     "exact_rate": 0.016666666666666666,
+     "mae": 25.283333333333335,
+     "max_abs": 49.0,
+     "median_abs": 29.0,
+     "mean_rel": 8.60656018221228e-09,
+     "max_rel": 2.6260091353862295e-08,
+     "worst": {
+      "date": "2026-12-11",
+      "sina": "4771130651",
+      "tx": "4771130700.00",
+      "abs_diff": "49.00"
+     }
+    }
+   },
+   "missing_vs_index_calendar_sina": [],
+   "missing_vs_index_calendar_tx": [],
+   "tx_rows_returned_total": 640,
+   "tx_rows_window": 79
+  },
+  "sh601012": {
+   "type": "stock",
+   "sina_status": 200,
+   "tx_status": 200,
+   "sina_rows_window": 79,
+   "sina_dup_dates": 0,
+   "tx_dup_dates": 0,
+   "volume_ratio_sina_over_txraw_median": 100.0,
+   "union_days": 60,
+   "common_days": 60,
+   "sina_only": [],
+   "tx_only": [],
+   "range": [
+    "2026-09-16",
+    "2026-12-16"
+   ],
+   "fields": {
+    "open": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "high": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "low": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "close": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "volume": {
+     "n": 60,
+     "exact": 2,
+     "exact_rate": 0.03333333333333333,
+     "mae": 28.55,
+     "max_abs": 49.0,
+     "median_abs": 31.0,
+     "mean_rel": 3.8360280293164775e-07,
+     "max_rel": 9.038634634782512e-07,
+     "worst": {
+      "date": "2026-10-08",
+      "sina": "65359649",
+      "tx": "65359600.00",
+      "abs_diff": "49.00"
+     }
+    },
+    "amount": {
+     "n": 60,
+     "exact": 1,
+     "exact_rate": 0.016666666666666666,
+     "mae": 22.783333333333335,
+     "max_abs": 48.0,
+     "median_abs": 20.5,
+     "mean_rel": 2.60613164956282e-08,
+     "max_rel": 6.622897153576491e-08,
+     "worst": {
+      "date": "2026-12-15",
+      "sina": "724758348",
+      "tx": "724758300.00",
+      "abs_diff": "48.00"
+     }
+    }
+   },
+   "missing_vs_index_calendar_sina": [],
+   "missing_vs_index_calendar_tx": [],
+   "tx_rows_returned_total": 640,
+   "tx_rows_window": 79
+  },
+  "sh688981": {
+   "type": "stock",
+   "sina_status": 200,
+   "tx_status": 200,
+   "sina_rows_window": 79,
+   "sina_dup_dates": 0,
+   "tx_dup_dates": 0,
+   "volume_ratio_sina_over_txraw_median": 1.0,
+   "union_days": 60,
+   "common_days": 60,
+   "sina_only": [],
+   "tx_only": [],
+   "range": [
+    "2026-09-16",
+    "2026-12-16"
+   ],
+   "fields": {
+    "open": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "high": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "low": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "close": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "volume": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "amount": {
+     "n": 60,
+     "exact": 1,
+     "exact_rate": 0.016666666666666666,
+     "mae": 20.966666666666665,
+     "max_abs": 47.0,
+     "median_abs": 18.0,
+     "mean_rel": 5.245623261266436e-09,
+     "max_rel": 1.857532340543596e-08,
+     "worst": {
+      "date": "2026-09-16",
+      "sina": "4675964047",
+      "tx": "4675964000.00",
+      "abs_diff": "47.00"
+     }
+    }
+   },
+   "missing_vs_index_calendar_sina": [],
+   "missing_vs_index_calendar_tx": [],
+   "tx_rows_returned_total": 640,
+   "tx_rows_window": 79
+  },
+  "sh688111": {
+   "type": "stock",
+   "sina_status": 200,
+   "tx_status": 200,
+   "sina_rows_window": 79,
+   "sina_dup_dates": 0,
+   "tx_dup_dates": 0,
+   "volume_ratio_sina_over_txraw_median": 1.0,
+   "union_days": 60,
+   "common_days": 60,
+   "sina_only": [],
+   "tx_only": [],
+   "range": [
+    "2026-09-16",
+    "2026-12-16"
+   ],
+   "fields": {
+    "open": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "high": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "low": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "close": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "volume": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "amount": {
+     "n": 60,
+     "exact": 0,
+     "exact_rate": 0.0,
+     "mae": 28.116666666666667,
+     "max_abs": 50.0,
+     "median_abs": 31.0,
+     "mean_rel": 2.8399435849339912e-08,
+     "max_rel": 7.816361160282537e-08,
+     "worst": {
+      "date": "2026-11-17",
+      "sina": "639683850",
+      "tx": "639683900.00",
+      "abs_diff": "50.00"
+     }
+    }
+   },
+   "missing_vs_index_calendar_sina": [],
+   "missing_vs_index_calendar_tx": [],
+   "tx_rows_returned_total": 640,
+   "tx_rows_window": 79
+  },
+  "sh603259": {
+   "type": "stock",
+   "sina_status": 200,
+   "tx_status": 200,
+   "sina_rows_window": 79,
+   "sina_dup_dates": 0,
+   "tx_dup_dates": 0,
+   "volume_ratio_sina_over_txraw_median": 100.0,
+   "union_days": 60,
+   "common_days": 60,
+   "sina_only": [],
+   "tx_only": [],
+   "range": [
+    "2026-09-16",
+    "2026-12-16"
+   ],
+   "fields": {
+    "open": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "high": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "low": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "close": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "volume": {
+     "n": 60,
+     "exact": 0,
+     "exact_rate": 0.0,
+     "mae": 24.916666666666668,
+     "max_abs": 50.0,
+     "median_abs": 24.5,
+     "mean_rel": 7.220616358253341e-07,
+     "max_rel": 1.6714678031657228e-06,
+     "worst": {
+      "date": "2026-11-04",
+      "sina": "56901350",
+      "tx": "56901400.00",
+      "abs_diff": "50.00"
+     }
+    },
+    "amount": {
+     "n": 60,
+     "exact": 1,
+     "exact_rate": 0.016666666666666666,
+     "mae": 26.383333333333333,
+     "max_abs": 50.0,
+     "median_abs": 25.0,
+     "mean_rel": 4.907759294442391e-09,
+     "max_rel": 1.4701053536236704e-08,
+     "worst": {
+      "date": "2026-09-22",
+      "sina": "6210666950",
+      "tx": "6210667000.00",
+      "abs_diff": "50.00"
+     }
+    }
+   },
+   "missing_vs_index_calendar_sina": [],
+   "missing_vs_index_calendar_tx": [],
+   "tx_rows_returned_total": 640,
+   "tx_rows_window": 79
+  },
+  "sz000001": {
+   "type": "stock",
+   "sina_status": 200,
+   "tx_status": 200,
+   "sina_rows_window": 79,
+   "sina_dup_dates": 0,
+   "tx_dup_dates": 0,
+   "volume_ratio_sina_over_txraw_median": 100.0,
+   "union_days": 60,
+   "common_days": 60,
+   "sina_only": [],
+   "tx_only": [],
+   "range": [
+    "2026-09-16",
+    "2026-12-16"
+   ],
+   "fields": {
+    "open": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "high": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "low": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "close": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "volume": {
+     "n": 60,
+     "exact": 1,
+     "exact_rate": 0.016666666666666666,
+     "mae": 24.733333333333334,
+     "max_abs": 49.0,
+     "median_abs": 27.5,
+     "mean_rel": 2.0546438842134246e-07,
+     "max_rel": 6.011115559181299e-07,
+     "worst": {
+      "date": "2026-12-09",
+      "sina": "131408651",
+      "tx": "131408700.00",
+      "abs_diff": "49.00"
+     }
+    },
+    "amount": {
+     "n": 60,
+     "exact": 0,
+     "exact_rate": 0.0,
+     "mae": 23.983333333333334,
+     "max_abs": 50.0,
+     "median_abs": 23.0,
+     "mean_rel": 1.7258697902997746e-08,
+     "max_rel": 5.649760605518743e-08,
+     "worst": {
+      "date": "2026-11-10",
+      "sina": "884993250",
+      "tx": "884993300.00",
+      "abs_diff": "50.00"
+     }
+    }
+   },
+   "missing_vs_index_calendar_sina": [],
+   "missing_vs_index_calendar_tx": [],
+   "tx_rows_returned_total": 640,
+   "tx_rows_window": 79
+  },
+  "sz000333": {
+   "type": "stock",
+   "sina_status": 200,
+   "tx_status": 200,
+   "sina_rows_window": 79,
+   "sina_dup_dates": 0,
+   "tx_dup_dates": 0,
+   "volume_ratio_sina_over_txraw_median": 100.0,
+   "union_days": 60,
+   "common_days": 60,
+   "sina_only": [],
+   "tx_only": [],
+   "range": [
+    "2026-09-16",
+    "2026-12-16"
+   ],
+   "fields": {
+    "open": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "high": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "low": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "close": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "volume": {
+     "n": 60,
+     "exact": 0,
+     "exact_rate": 0.0,
+     "mae": 22.783333333333335,
+     "max_abs": 49.0,
+     "median_abs": 17.0,
+     "mean_rel": 7.629188327182257e-07,
+     "max_rel": 2.525896756495975e-06,
+     "worst": {
+      "date": "2026-11-03",
+      "sina": "34657849",
+      "tx": "34657800.00",
+      "abs_diff": "49.00"
+     }
+    },
+    "amount": {
+     "n": 60,
+     "exact": 1,
+     "exact_rate": 0.016666666666666666,
+     "mae": 25.966666666666665,
+     "max_abs": 50.0,
+     "median_abs": 26.0,
+     "mean_rel": 9.952389001880456e-09,
+     "max_rel": 2.3628277724060145e-08,
+     "worst": {
+      "date": "2026-10-21",
+      "sina": "2297424750",
+      "tx": "2297424800.00",
+      "abs_diff": "50.00"
+     }
+    }
+   },
+   "missing_vs_index_calendar_sina": [],
+   "missing_vs_index_calendar_tx": [],
+   "tx_rows_returned_total": 640,
+   "tx_rows_window": 79
+  },
+  "sz000858": {
+   "type": "stock",
+   "sina_status": 200,
+   "tx_status": 200,
+   "sina_rows_window": 79,
+   "sina_dup_dates": 0,
+   "tx_dup_dates": 0,
+   "volume_ratio_sina_over_txraw_median": 100.0,
+   "union_days": 60,
+   "common_days": 60,
+   "sina_only": [],
+   "tx_only": [],
+   "range": [
+    "2026-09-16",
+    "2026-12-16"
+   ],
+   "fields": {
+    "open": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "high": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "low": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "close": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "volume": {
+     "n": 60,
+     "exact": 2,
+     "exact_rate": 0.03333333333333333,
+     "mae": 23.55,
+     "max_abs": 49.0,
+     "median_abs": 26.5,
+     "mean_rel": 1.065005129946628e-06,
+     "max_rel": 3.350305422218053e-06,
+     "worst": {
+      "date": "2026-11-19",
+      "sina": "15682051",
+      "tx": "15682100.00",
+      "abs_diff": "49.00"
+     }
+    },
+    "amount": {
+     "n": 60,
+     "exact": 0,
+     "exact_rate": 0.0,
+     "mae": 25.533333333333335,
+     "max_abs": 48.0,
+     "median_abs": 29.0,
+     "mean_rel": 1.6150101390238162e-08,
+     "max_rel": 4.424435421392865e-08,
+     "worst": {
+      "date": "2026-12-09",
+      "sina": "2174303948",
+      "tx": "2174303900.00",
+      "abs_diff": "48.00"
+     }
+    }
+   },
+   "missing_vs_index_calendar_sina": [],
+   "missing_vs_index_calendar_tx": [],
+   "tx_rows_returned_total": 640,
+   "tx_rows_window": 79
+  },
+  "sz002415": {
+   "type": "stock",
+   "sina_status": 200,
+   "tx_status": 200,
+   "sina_rows_window": 79,
+   "sina_dup_dates": 0,
+   "tx_dup_dates": 0,
+   "volume_ratio_sina_over_txraw_median": 100.0,
+   "union_days": 60,
+   "common_days": 60,
+   "sina_only": [],
+   "tx_only": [],
+   "range": [
+    "2026-09-16",
+    "2026-12-16"
+   ],
+   "fields": {
+    "open": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "high": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "low": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "close": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "volume": {
+     "n": 60,
+     "exact": 1,
+     "exact_rate": 0.016666666666666666,
+     "mae": 24.783333333333335,
+     "max_abs": 47.0,
+     "median_abs": 27.5,
+     "mean_rel": 5.28936585234913e-07,
+     "max_rel": 1.7062934358322758e-06,
+     "worst": {
+      "date": "2026-10-26",
+      "sina": "99828153",
+      "tx": "99828200.00",
+      "abs_diff": "47.00"
+     }
+    },
+    "amount": {
+     "n": 60,
+     "exact": 1,
+     "exact_rate": 0.016666666666666666,
+     "mae": 21.983333333333334,
+     "max_abs": 47.0,
+     "median_abs": 18.5,
+     "mean_rel": 1.4203858305423634e-08,
+     "max_rel": 3.593491469557062e-08,
+     "worst": {
+      "date": "2026-09-21",
+      "sina": "1883386347",
+      "tx": "1883386300.00",
+      "abs_diff": "47.00"
+     }
+    }
+   },
+   "missing_vs_index_calendar_sina": [],
+   "missing_vs_index_calendar_tx": [],
+   "tx_rows_returned_total": 640,
+   "tx_rows_window": 79
+  },
+  "sz002594": {
+   "type": "stock",
+   "sina_status": 200,
+   "tx_status": 200,
+   "sina_rows_window": 79,
+   "sina_dup_dates": 0,
+   "tx_dup_dates": 0,
+   "volume_ratio_sina_over_txraw_median": 100.0,
+   "union_days": 60,
+   "common_days": 60,
+   "sina_only": [],
+   "tx_only": [],
+   "range": [
+    "2026-09-16",
+    "2026-12-16"
+   ],
+   "fields": {
+    "open": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "high": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "low": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "close": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "volume": {
+     "n": 60,
+     "exact": 0,
+     "exact_rate": 0.0,
+     "mae": 23.633333333333333,
+     "max_abs": 48.0,
+     "median_abs": 20.0,
+     "mean_rel": 8.989942578896299e-07,
+     "max_rel": 2.664044642132932e-06,
+     "worst": {
+      "date": "2026-09-30",
+      "sina": "21667348",
+      "tx": "21667300.00",
+      "abs_diff": "48.00"
+     }
+    },
+    "amount": {
+     "n": 60,
+     "exact": 0,
+     "exact_rate": 0.0,
+     "mae": 24.216666666666665,
+     "max_abs": 46.0,
+     "median_abs": 26.0,
+     "mean_rel": 1.1639242021754738e-08,
+     "max_rel": 2.9385297431342195e-08,
+     "worst": {
+      "date": "2026-10-16",
+      "sina": "1733332846",
+      "tx": "1733332800.00",
+      "abs_diff": "46.00"
+     }
+    }
+   },
+   "missing_vs_index_calendar_sina": [],
+   "missing_vs_index_calendar_tx": [],
+   "tx_rows_returned_total": 640,
+   "tx_rows_window": 79
+  },
+  "sz000725": {
+   "type": "stock",
+   "sina_status": 200,
+   "tx_status": 200,
+   "sina_rows_window": 79,
+   "sina_dup_dates": 0,
+   "tx_dup_dates": 0,
+   "volume_ratio_sina_over_txraw_median": 100.0,
+   "union_days": 60,
+   "common_days": 60,
+   "sina_only": [],
+   "tx_only": [],
+   "range": [
+    "2026-09-16",
+    "2026-12-16"
+   ],
+   "fields": {
+    "open": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "high": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "low": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "close": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "volume": {
+     "n": 60,
+     "exact": 0,
+     "exact_rate": 0.0,
+     "mae": 26.5,
+     "max_abs": 49.0,
+     "median_abs": 28.5,
+     "mean_rel": 3.556859549798985e-08,
+     "max_rel": 1.0977054725566823e-07,
+     "worst": {
+      "date": "2026-12-07",
+      "sina": "557111849",
+      "tx": "557111800.00",
+      "abs_diff": "49.00"
+     }
+    },
+    "amount": {
+     "n": 60,
+     "exact": 0,
+     "exact_rate": 0.0,
+     "mae": 26.866666666666667,
+     "max_abs": 50.0,
+     "median_abs": 27.0,
+     "mean_rel": 7.851792043457978e-09,
+     "max_rel": 3.278844511586436e-08,
+     "worst": {
+      "date": "2026-10-09",
+      "sina": "4681105150",
+      "tx": "4681105200.00",
+      "abs_diff": "50.00"
+     }
+    }
+   },
+   "missing_vs_index_calendar_sina": [],
+   "missing_vs_index_calendar_tx": [],
+   "tx_rows_returned_total": 640,
+   "tx_rows_window": 79
+  },
+  "sz002475": {
+   "type": "stock",
+   "sina_status": 200,
+   "tx_status": 200,
+   "sina_rows_window": 79,
+   "sina_dup_dates": 0,
+   "tx_dup_dates": 0,
+   "volume_ratio_sina_over_txraw_median": 100.0,
+   "union_days": 60,
+   "common_days": 60,
+   "sina_only": [],
+   "tx_only": [],
+   "range": [
+    "2026-09-16",
+    "2026-12-16"
+   ],
+   "fields": {
+    "open": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "high": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "low": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "close": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "volume": {
+     "n": 60,
+     "exact": 0,
+     "exact_rate": 0.0,
+     "mae": 26.816666666666666,
+     "max_abs": 50.0,
+     "median_abs": 26.0,
+     "mean_rel": 3.513386716404776e-07,
+     "max_rel": 8.882696004829818e-07,
+     "worst": {
+      "date": "2026-11-27",
+      "sina": "129516250",
+      "tx": "129516300.00",
+      "abs_diff": "50.00"
+     }
+    },
+    "amount": {
+     "n": 60,
+     "exact": 1,
+     "exact_rate": 0.016666666666666666,
+     "mae": 23.466666666666665,
+     "max_abs": 49.0,
+     "median_abs": 22.5,
+     "mean_rel": 6.510183624683491e-09,
+     "max_rel": 1.5731179462815882e-08,
+     "worst": {
+      "date": "2026-09-30",
+      "sina": "3160725551",
+      "tx": "3160725600.00",
+      "abs_diff": "49.00"
+     }
+    }
+   },
+   "missing_vs_index_calendar_sina": [],
+   "missing_vs_index_calendar_tx": [],
+   "tx_rows_returned_total": 640,
+   "tx_rows_window": 79
+  },
+  "sz300750": {
+   "type": "stock",
+   "sina_status": 200,
+   "tx_status": 200,
+   "sina_rows_window": 79,
+   "sina_dup_dates": 0,
+   "tx_dup_dates": 0,
+   "volume_ratio_sina_over_txraw_median": 100.0,
+   "union_days": 60,
+   "common_days": 60,
+   "sina_only": [],
+   "tx_only": [],
+   "range": [
+    "2026-09-16",
+    "2026-12-16"
+   ],
+   "fields": {
+    "open": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "high": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "low": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "close": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "volume": {
+     "n": 60,
+     "exact": 0,
+     "exact_rate": 0.0,
+     "mae": 24.05,
+     "max_abs": 50.0,
+     "median_abs": 22.0,
+     "mean_rel": 5.866205514049522e-07,
+     "max_rel": 1.8186186540564996e-06,
+     "worst": {
+      "date": "2026-11-25",
+      "sina": "73028850",
+      "tx": "73028900.00",
+      "abs_diff": "50.00"
+     }
+    },
+    "amount": {
+     "n": 60,
+     "exact": 0,
+     "exact_rate": 0.0,
+     "mae": 27.3,
+     "max_abs": 48.0,
+     "median_abs": 28.0,
+     "mean_rel": 2.5670423421390712e-09,
+     "max_rel": 6.448516620235045e-09,
+     "worst": {
+      "date": "2026-09-18",
+      "sina": "11537664648",
+      "tx": "11537664600.00",
+      "abs_diff": "48.00"
+     }
+    }
+   },
+   "missing_vs_index_calendar_sina": [],
+   "missing_vs_index_calendar_tx": [],
+   "tx_rows_returned_total": 640,
+   "tx_rows_window": 79
+  },
+  "sz300059": {
+   "type": "stock",
+   "sina_status": 200,
+   "tx_status": 200,
+   "sina_rows_window": 79,
+   "sina_dup_dates": 0,
+   "tx_dup_dates": 0,
+   "volume_ratio_sina_over_txraw_median": 100.0,
+   "union_days": 60,
+   "common_days": 60,
+   "sina_only": [],
+   "tx_only": [],
+   "range": [
+    "2026-09-16",
+    "2026-12-16"
+   ],
+   "fields": {
+    "open": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "high": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "low": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "close": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "volume": {
+     "n": 60,
+     "exact": 2,
+     "exact_rate": 0.03333333333333333,
+     "mae": 22.366666666666667,
+     "max_abs": 48.0,
+     "median_abs": 19.0,
+     "mean_rel": 1.402123544617237e-07,
+     "max_rel": 4.634799433689307e-07,
+     "worst": {
+      "date": "2026-09-30",
+      "sina": "103564352",
+      "tx": "103564400.00",
+      "abs_diff": "48.00"
+     }
+    },
+    "amount": {
+     "n": 60,
+     "exact": 0,
+     "exact_rate": 0.0,
+     "mae": 28.066666666666666,
+     "max_abs": 50.0,
+     "median_abs": 31.5,
+     "mean_rel": 9.552504812373215e-09,
+     "max_rel": 2.8726570931921846e-08,
+     "worst": {
+      "date": "2026-12-15",
+      "sina": "1740548850",
+      "tx": "1740548900.00",
+      "abs_diff": "50.00"
+     }
+    }
+   },
+   "missing_vs_index_calendar_sina": [],
+   "missing_vs_index_calendar_tx": [],
+   "tx_rows_returned_total": 640,
+   "tx_rows_window": 79
+  },
+  "sh510300": {
+   "type": "etf",
+   "sina_status": 200,
+   "tx_status": 200,
+   "sina_rows_window": 79,
+   "sina_dup_dates": 0,
+   "tx_dup_dates": 0,
+   "volume_ratio_sina_over_txraw_median": 100.0,
+   "union_days": 60,
+   "common_days": 60,
+   "sina_only": [],
+   "tx_only": [],
+   "range": [
+    "2026-09-16",
+    "2026-12-16"
+   ],
+   "fields": {
+    "open": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "high": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "low": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "close": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "volume": {
+     "n": 60,
+     "exact": 2,
+     "exact_rate": 0.03333333333333333,
+     "mae": 21.816666666666666,
+     "max_abs": 49.0,
+     "median_abs": 19.5,
+     "mean_rel": 2.0878903943201998e-08,
+     "max_rel": 7.60176257321562e-08,
+     "worst": {
+      "date": "2026-09-22",
+      "sina": "644587351",
+      "tx": "644587400.00",
+      "abs_diff": "49.00"
+     }
+    },
+    "amount": {
+     "n": 60,
+     "exact": 0,
+     "exact_rate": 0.0,
+     "mae": 24.15,
+     "max_abs": 48.0,
+     "median_abs": 24.5,
+     "mean_rel": 4.812016805465747e-09,
+     "max_rel": 1.4943721892959496e-08,
+     "worst": {
+      "date": "2026-12-04",
+      "sina": "15892235848",
+      "tx": "15892235800.00",
+      "abs_diff": "48.00"
+     }
+    }
+   },
+   "missing_vs_index_calendar_sina": [],
+   "missing_vs_index_calendar_tx": [],
+   "tx_rows_returned_total": 640,
+   "tx_rows_window": 79
+  },
+  "sh510050": {
+   "type": "etf",
+   "sina_status": 200,
+   "tx_status": 200,
+   "sina_rows_window": 79,
+   "sina_dup_dates": 0,
+   "tx_dup_dates": 0,
+   "volume_ratio_sina_over_txraw_median": 100.0,
+   "union_days": 60,
+   "common_days": 60,
+   "sina_only": [],
+   "tx_only": [],
+   "range": [
+    "2026-09-16",
+    "2026-12-16"
+   ],
+   "fields": {
+    "open": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "high": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "low": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "close": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "volume": {
+     "n": 60,
+     "exact": 15,
+     "exact_rate": 0.25,
+     "mae": 15.566666666666666,
+     "max_abs": 50.0,
+     "median_abs": 12.0,
+     "mean_rel": 2.1211571211815366e-08,
+     "max_rel": 1.2059088084523595e-07,
+     "worst": {
+      "date": "2026-12-16",
+      "sina": "414625050",
+      "tx": "414625100.00",
+      "abs_diff": "50.00"
+     }
+    },
+    "amount": {
+     "n": 60,
+     "exact": 1,
+     "exact_rate": 0.016666666666666666,
+     "mae": 24.066666666666666,
+     "max_abs": 49.0,
+     "median_abs": 21.0,
+     "mean_rel": 1.2121334016959001e-08,
+     "max_rel": 4.675739755342893e-08,
+     "worst": {
+      "date": "2026-11-26",
+      "sina": "2502866451",
+      "tx": "2502866500.00",
+      "abs_diff": "49.00"
+     }
+    }
+   },
+   "missing_vs_index_calendar_sina": [],
+   "missing_vs_index_calendar_tx": [],
+   "tx_rows_returned_total": 640,
+   "tx_rows_window": 79
+  },
+  "sh588000": {
+   "type": "etf",
+   "sina_status": 200,
+   "tx_status": 200,
+   "sina_rows_window": 79,
+   "sina_dup_dates": 0,
+   "tx_dup_dates": 0,
+   "volume_ratio_sina_over_txraw_median": 100.0,
+   "union_days": 60,
+   "common_days": 60,
+   "sina_only": [],
+   "tx_only": [],
+   "range": [
+    "2026-09-16",
+    "2026-12-16"
+   ],
+   "fields": {
+    "open": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "high": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "low": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "close": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "volume": {
+     "n": 60,
+     "exact": 1,
+     "exact_rate": 0.016666666666666666,
+     "mae": 25.683333333333334,
+     "max_abs": 49.0,
+     "median_abs": 25.0,
+     "mean_rel": 4.269386286644657e-09,
+     "max_rel": 1.6126269724020342e-08,
+     "worst": {
+      "date": "2026-09-28",
+      "sina": "4567502449",
+      "tx": "4567502400.00",
+      "abs_diff": "49.00"
+     }
+    },
+    "amount": {
+     "n": 60,
+     "exact": 2,
+     "exact_rate": 0.03333333333333333,
+     "mae": 28.616666666666667,
+     "max_abs": 50.0,
+     "median_abs": 32.0,
+     "mean_rel": 2.9983888109243916e-09,
+     "max_rel": 7.306806391652007e-09,
+     "worst": {
+      "date": "2026-11-13",
+      "sina": "11387523250",
+      "tx": "11387523300.00",
+      "abs_diff": "50.00"
+     }
+    }
+   },
+   "missing_vs_index_calendar_sina": [],
+   "missing_vs_index_calendar_tx": [],
+   "tx_rows_returned_total": 640,
+   "tx_rows_window": 79
+  },
+  "sh512880": {
+   "type": "etf",
+   "sina_status": 200,
+   "tx_status": 200,
+   "sina_rows_window": 79,
+   "sina_dup_dates": 0,
+   "tx_dup_dates": 0,
+   "volume_ratio_sina_over_txraw_median": 100.0,
+   "union_days": 60,
+   "common_days": 60,
+   "sina_only": [],
+   "tx_only": [],
+   "range": [
+    "2026-09-16",
+    "2026-12-16"
+   ],
+   "fields": {
+    "open": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "high": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "low": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "close": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "volume": {
+     "n": 60,
+     "exact": 4,
+     "exact_rate": 0.06666666666666667,
+     "mae": 23.483333333333334,
+     "max_abs": 47.0,
+     "median_abs": 21.0,
+     "mean_rel": 1.975844083824128e-08,
+     "max_rel": 7.18394389062913e-08,
+     "worst": {
+      "date": "2026-10-13",
+      "sina": "1587549453",
+      "tx": "1587549500.00",
+      "abs_diff": "47.00"
+     }
+    },
+    "amount": {
+     "n": 60,
+     "exact": 1,
+     "exact_rate": 0.016666666666666666,
+     "mae": 24.216666666666665,
+     "max_abs": 50.0,
+     "median_abs": 22.5,
+     "mean_rel": 2.1913766992263812e-08,
+     "max_rel": 7.350958274276506e-08,
+     "worst": {
+      "date": "2026-11-18",
+      "sina": "838823150",
+      "tx": "838823200.00",
+      "abs_diff": "50.00"
+     }
+    }
+   },
+   "missing_vs_index_calendar_sina": [],
+   "missing_vs_index_calendar_tx": [],
+   "tx_rows_returned_total": 640,
+   "tx_rows_window": 79
+  },
+  "sz159915": {
+   "type": "etf",
+   "sina_status": 200,
+   "tx_status": 200,
+   "sina_rows_window": 79,
+   "sina_dup_dates": 0,
+   "tx_dup_dates": 0,
+   "volume_ratio_sina_over_txraw_median": 100.0,
+   "union_days": 60,
+   "common_days": 60,
+   "sina_only": [],
+   "tx_only": [],
+   "range": [
+    "2026-09-16",
+    "2026-12-16"
+   ],
+   "fields": {
+    "open": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "high": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "low": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "close": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "volume": {
+     "n": 60,
+     "exact": 1,
+     "exact_rate": 0.016666666666666666,
+     "mae": 23.216666666666665,
+     "max_abs": 46.0,
+     "median_abs": 23.0,
+     "mean_rel": 7.055190287048744e-09,
+     "max_rel": 2.8672046716675574e-08,
+     "worst": {
+      "date": "2026-10-29",
+      "sina": "4965265554",
+      "tx": "4965265600.00",
+      "abs_diff": "46.00"
+     }
+    },
+    "amount": {
+     "n": 60,
+     "exact": 1,
+     "exact_rate": 0.016666666666666666,
+     "mae": 22.966666666666665,
+     "max_abs": 49.0,
+     "median_abs": 22.5,
+     "mean_rel": 2.438919808352166e-09,
+     "max_rel": 9.470896723384935e-09,
+     "worst": {
+      "date": "2026-09-28",
+      "sina": "7970913451",
+      "tx": "7970913500.00",
+      "abs_diff": "49.00"
+     }
+    }
+   },
+   "missing_vs_index_calendar_sina": [],
+   "missing_vs_index_calendar_tx": [],
+   "tx_rows_returned_total": 640,
+   "tx_rows_window": 79
+  },
+  "sz159919": {
+   "type": "etf",
+   "sina_status": 200,
+   "tx_status": 200,
+   "sina_rows_window": 79,
+   "sina_dup_dates": 0,
+   "tx_dup_dates": 0,
+   "volume_ratio_sina_over_txraw_median": 100.0,
+   "union_days": 60,
+   "common_days": 60,
+   "sina_only": [],
+   "tx_only": [],
+   "range": [
+    "2026-09-16",
+    "2026-12-16"
+   ],
+   "fields": {
+    "open": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "high": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "low": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "close": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "volume": {
+     "n": 60,
+     "exact": 20,
+     "exact_rate": 0.3333333333333333,
+     "mae": 17.883333333333333,
+     "max_abs": 49.0,
+     "median_abs": 13.0,
+     "mean_rel": 7.517044779632762e-08,
+     "max_rel": 4.224786332808866e-07,
+     "worst": {
+      "date": "2026-10-26",
+      "sina": "762418149",
+      "tx": "762418100.00",
+      "abs_diff": "49.00"
+     }
+    },
+    "amount": {
+     "n": 60,
+     "exact": 2,
+     "exact_rate": 0.03333333333333333,
+     "mae": 25.433333333333334,
+     "max_abs": 49.0,
+     "median_abs": 26.0,
+     "mean_rel": 2.6482037853202934e-08,
+     "max_rel": 7.229980489108924e-08,
+     "worst": {
+      "date": "2026-10-26",
+      "sina": "3318043149",
+      "tx": "3318043100.00",
+      "abs_diff": "49.00"
+     }
+    }
+   },
+   "missing_vs_index_calendar_sina": [],
+   "missing_vs_index_calendar_tx": [],
+   "tx_rows_returned_total": 640,
+   "tx_rows_window": 79
+  },
+  "sh000001": {
+   "type": "index",
+   "sina_status": 200,
+   "tx_status": 200,
+   "sina_rows_window": 79,
+   "sina_dup_dates": 0,
+   "tx_dup_dates": 0,
+   "volume_ratio_sina_over_txraw_median": 100.0,
+   "union_days": 60,
+   "common_days": 60,
+   "sina_only": [],
+   "tx_only": [],
+   "range": [
+    "2026-09-16",
+    "2026-12-16"
+   ],
+   "fields": {
+    "open": {
+     "n": 60,
+     "exact": 4,
+     "exact_rate": 0.06666666666666667,
+     "mae": 0.0025833333333333333,
+     "max_abs": 0.005,
+     "median_abs": 0.003,
+     "mean_rel": 7.022512830331461e-07,
+     "max_rel": 1.4358017157830503e-06,
+     "worst": {
+      "date": "2026-10-15",
+      "sina": "3710.695",
+      "tx": "3710.70",
+      "abs_diff": "0.005"
+     }
+    },
+    "high": {
+     "n": 60,
+     "exact": 7,
+     "exact_rate": 0.11666666666666667,
+     "mae": 0.002266666666666667,
+     "max_abs": 0.005,
+     "median_abs": 0.002,
+     "mean_rel": 6.100185716588337e-07,
+     "max_rel": 1.3758886520831642e-06,
+     "worst": {
+      "date": "2026-10-13",
+      "sina": "3822.105",
+      "tx": "3822.11",
+      "abs_diff": "0.005"
+     }
+    },
+    "low": {
+     "n": 60,
+     "exact": 7,
+     "exact_rate": 0.11666666666666667,
+     "mae": 0.00245,
+     "max_abs": 0.005,
+     "median_abs": 0.002,
+     "mean_rel": 6.660962307335936e-07,
+     "max_rel": 1.378095719772504e-06,
+     "worst": {
+      "date": "2026-10-09",
+      "sina": "3754.135",
+      "tx": "3754.14",
+      "abs_diff": "0.005"
+     }
+    },
+    "close": {
+     "n": 60,
+     "exact": 7,
+     "exact_rate": 0.11666666666666667,
+     "mae": 0.002266666666666667,
+     "max_abs": 0.005,
+     "median_abs": 0.002,
+     "mean_rel": 6.136331073911848e-07,
+     "max_rel": 1.376430283117945e-06,
+     "worst": {
+      "date": "2026-09-30",
+      "sina": "3842.195",
+      "tx": "3842.19",
+      "abs_diff": "0.005"
+     }
+    },
+    "volume": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "amount": {
+     "n": 60,
+     "exact": 1,
+     "exact_rate": 0.016666666666666666,
+     "mae": 25.666666666666668,
+     "max_abs": 50.0,
+     "median_abs": 28.0,
+     "mean_rel": 3.370651892131556e-11,
+     "max_rel": 7.663050011181757e-11,
+     "worst": {
+      "date": "2026-09-17",
+      "sina": "868773066850",
+      "tx": "868773066900.00",
+      "abs_diff": "50.00"
+     }
+    }
+   },
+   "missing_vs_index_calendar_sina": [],
+   "missing_vs_index_calendar_tx": [],
+   "tx_rows_returned_total": 640,
+   "tx_rows_window": 79
+  },
+  "sh000300": {
+   "type": "index",
+   "sina_status": 200,
+   "tx_status": 200,
+   "sina_rows_window": 79,
+   "sina_dup_dates": 0,
+   "tx_dup_dates": 0,
+   "volume_ratio_sina_over_txraw_median": 100.0,
+   "union_days": 60,
+   "common_days": 60,
+   "sina_only": [],
+   "tx_only": [],
+   "range": [
+    "2026-09-16",
+    "2026-12-16"
+   ],
+   "fields": {
+    "open": {
+     "n": 60,
+     "exact": 7,
+     "exact_rate": 0.11666666666666667,
+     "mae": 0.0023333333333333335,
+     "max_abs": 0.005,
+     "median_abs": 0.0025,
+     "mean_rel": 5.658178665170837e-07,
+     "max_rel": 1.271790541185029e-06,
+     "worst": {
+      "date": "2026-10-12",
+      "sina": "4305.915",
+      "tx": "4305.91",
+      "abs_diff": "0.005"
+     }
+    },
+    "high": {
+     "n": 60,
+     "exact": 7,
+     "exact_rate": 0.11666666666666667,
+     "mae": 0.002616666666666667,
+     "max_abs": 0.005,
+     "median_abs": 0.003,
+     "mean_rel": 6.29507622635291e-07,
+     "max_rel": 1.2747638818599824e-06,
+     "worst": {
+      "date": "2026-09-17",
+      "sina": "4495.835",
+      "tx": "4495.83",
+      "abs_diff": "0.005"
+     }
+    },
+    "low": {
+     "n": 60,
+     "exact": 7,
+     "exact_rate": 0.11666666666666667,
+     "mae": 0.0023,
+     "max_abs": 0.005,
+     "median_abs": 0.002,
+     "mean_rel": 5.642115305629544e-07,
+     "max_rel": 1.2663052631445652e-06,
+     "worst": {
+      "date": "2026-10-20",
+      "sina": "4113.135",
+      "tx": "4113.14",
+      "abs_diff": "0.005"
+     }
+    },
+    "close": {
+     "n": 60,
+     "exact": 7,
+     "exact_rate": 0.11666666666666667,
+     "mae": 0.00255,
+     "max_abs": 0.005,
+     "median_abs": 0.0025,
+     "mean_rel": 6.18017709197287e-07,
+     "max_rel": 1.2643615669485772e-06,
+     "worst": {
+      "date": "2026-09-21",
+      "sina": "4539.565",
+      "tx": "4539.57",
+      "abs_diff": "0.005"
+     }
+    },
+    "volume": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "amount": {
+     "n": 60,
+     "exact": 0,
+     "exact_rate": 0.0,
+     "mae": 24.6,
+     "max_abs": 49.0,
+     "median_abs": 24.5,
+     "mean_rel": 5.6261182616947973e-11,
+     "max_rel": 1.2789540697364017e-10,
+     "worst": {
+      "date": "2026-10-27",
+      "sina": "383125564549",
+      "tx": "383125564500.00",
+      "abs_diff": "49.00"
+     }
+    }
+   },
+   "missing_vs_index_calendar_sina": [],
+   "missing_vs_index_calendar_tx": [],
+   "tx_rows_returned_total": 640,
+   "tx_rows_window": 79
+  },
+  "sh000905": {
+   "type": "index",
+   "sina_status": 200,
+   "tx_status": 200,
+   "sina_rows_window": 79,
+   "sina_dup_dates": 0,
+   "tx_dup_dates": 0,
+   "volume_ratio_sina_over_txraw_median": 100.0,
+   "union_days": 60,
+   "common_days": 60,
+   "sina_only": [],
+   "tx_only": [],
+   "range": [
+    "2026-09-16",
+    "2026-12-16"
+   ],
+   "fields": {
+    "open": {
+     "n": 60,
+     "exact": 5,
+     "exact_rate": 0.08333333333333333,
+     "mae": 0.0024333333333333334,
+     "max_abs": 0.005,
+     "median_abs": 0.003,
+     "mean_rel": 3.639692783182182e-07,
+     "max_rel": 8.404879873254412e-07,
+     "worst": {
+      "date": "2026-10-22",
+      "sina": "6841.535",
+      "tx": "6841.53",
+      "abs_diff": "0.005"
+     }
+    },
+    "high": {
+     "n": 60,
+     "exact": 5,
+     "exact_rate": 0.08333333333333333,
+     "mae": 0.002683333333333333,
+     "max_abs": 0.005,
+     "median_abs": 0.003,
+     "mean_rel": 3.9960948546563815e-07,
+     "max_rel": 8.114953180777623e-07,
+     "worst": {
+      "date": "2026-10-28",
+      "sina": "6694.665",
+      "tx": "6694.67",
+      "abs_diff": "0.005"
+     }
+    },
+    "low": {
+     "n": 60,
+     "exact": 5,
+     "exact_rate": 0.08333333333333333,
+     "mae": 0.0025833333333333333,
+     "max_abs": 0.005,
+     "median_abs": 0.0025,
+     "mean_rel": 3.900850110988287e-07,
+     "max_rel": 7.919042049321377e-07,
+     "worst": {
+      "date": "2026-09-28",
+      "sina": "7364.425",
+      "tx": "7364.43",
+      "abs_diff": "0.005"
+     }
+    },
+    "close": {
+     "n": 60,
+     "exact": 9,
+     "exact_rate": 0.15,
+     "mae": 0.0023333333333333335,
+     "max_abs": 0.005,
+     "median_abs": 0.0025,
+     "mean_rel": 3.4701681211037064e-07,
+     "max_rel": 8.18004608637965e-07,
+     "worst": {
+      "date": "2026-09-22",
+      "sina": "7828.945",
+      "tx": "7828.94",
+      "abs_diff": "0.005"
+     }
+    },
+    "volume": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "amount": {
+     "n": 60,
+     "exact": 2,
+     "exact_rate": 0.03333333333333333,
+     "mae": 23.083333333333332,
+     "max_abs": 48.0,
+     "median_abs": 21.0,
+     "mean_rel": 8.160583296851375e-11,
+     "max_rel": 1.9581752883684955e-10,
+     "worst": {
+      "date": "2026-09-23",
+      "sina": "273595880952",
+      "tx": "273595881000.00",
+      "abs_diff": "48.00"
+     }
+    }
+   },
+   "missing_vs_index_calendar_sina": [],
+   "missing_vs_index_calendar_tx": [],
+   "tx_rows_returned_total": 640,
+   "tx_rows_window": 79
+  },
+  "sh000688": {
+   "type": "index",
+   "sina_status": 200,
+   "tx_status": 200,
+   "sina_rows_window": 79,
+   "sina_dup_dates": 0,
+   "tx_dup_dates": 0,
+   "volume_ratio_sina_over_txraw_median": 100.0,
+   "union_days": 60,
+   "common_days": 60,
+   "sina_only": [],
+   "tx_only": [],
+   "range": [
+    "2026-09-16",
+    "2026-12-16"
+   ],
+   "fields": {
+    "open": {
+     "n": 60,
+     "exact": 5,
+     "exact_rate": 0.08333333333333333,
+     "mae": 0.0026,
+     "max_abs": 0.005,
+     "median_abs": 0.003,
+     "mean_rel": 1.9125745087192622e-06,
+     "max_rel": 4.339015997951984e-06,
+     "worst": {
+      "date": "2026-09-18",
+      "sina": "1634.635",
+      "tx": "1634.63",
+      "abs_diff": "0.005"
+     }
+    },
+    "high": {
+     "n": 60,
+     "exact": 4,
+     "exact_rate": 0.06666666666666667,
+     "mae": 0.0023666666666666667,
+     "max_abs": 0.005,
+     "median_abs": 0.002,
+     "mean_rel": 1.7093623704588405e-06,
+     "max_rel": 3.6320184215974343e-06,
+     "worst": {
+      "date": "2026-09-24",
+      "sina": "1653.385",
+      "tx": "1653.39",
+      "abs_diff": "0.005"
+     }
+    },
+    "low": {
+     "n": 60,
+     "exact": 3,
+     "exact_rate": 0.05,
+     "mae": 0.0025666666666666667,
+     "max_abs": 0.005,
+     "median_abs": 0.003,
+     "mean_rel": 1.961099554057254e-06,
+     "max_rel": 4.323146558991496e-06,
+     "worst": {
+      "date": "2026-10-09",
+      "sina": "1389.995",
+      "tx": "1390.00",
+      "abs_diff": "0.005"
+     }
+    },
+    "close": {
+     "n": 60,
+     "exact": 3,
+     "exact_rate": 0.05,
+     "mae": 0.0026333333333333334,
+     "max_abs": 0.005,
+     "median_abs": 0.003,
+     "mean_rel": 1.948202009933208e-06,
+     "max_rel": 3.88598519439641e-06,
+     "worst": {
+      "date": "2026-09-21",
+      "sina": "1657.485",
+      "tx": "1657.48",
+      "abs_diff": "0.005"
+     }
+    },
+    "volume": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "amount": {
+     "n": 60,
+     "exact": 2,
+     "exact_rate": 0.03333333333333333,
+     "mae": 22.75,
+     "max_abs": 50.0,
+     "median_abs": 22.5,
+     "mean_rel": 2.6313574517227546e-10,
+     "max_rel": 7.10487619511309e-10,
+     "worst": {
+      "date": "2026-09-17",
+      "sina": "85437721850",
+      "tx": "85437721900.00",
+      "abs_diff": "50.00"
+     }
+    }
+   },
+   "missing_vs_index_calendar_sina": [],
+   "missing_vs_index_calendar_tx": [],
+   "tx_rows_returned_total": 640,
+   "tx_rows_window": 79
+  },
+  "sz399001": {
+   "type": "index",
+   "sina_status": 200,
+   "tx_status": 200,
+   "sina_rows_window": 79,
+   "sina_dup_dates": 0,
+   "tx_dup_dates": 0,
+   "volume_ratio_sina_over_txraw_median": 100.0,
+   "union_days": 60,
+   "common_days": 60,
+   "sina_only": [],
+   "tx_only": [],
+   "range": [
+    "2026-09-16",
+    "2026-12-16"
+   ],
+   "fields": {
+    "open": {
+     "n": 60,
+     "exact": 5,
+     "exact_rate": 0.08333333333333333,
+     "mae": 0.002616666666666667,
+     "max_abs": 0.005,
+     "median_abs": 0.003,
+     "mean_rel": 2.3046553954246154e-07,
+     "max_rel": 4.682395457327223e-07,
+     "worst": {
+      "date": "2026-09-30",
+      "sina": "12958.085",
+      "tx": "12958.08",
+      "abs_diff": "0.005"
+     }
+    },
+    "high": {
+     "n": 60,
+     "exact": 10,
+     "exact_rate": 0.16666666666666666,
+     "mae": 0.0022,
+     "max_abs": 0.005,
+     "median_abs": 0.002,
+     "mean_rel": 1.902078281514618e-07,
+     "max_rel": 4.6546331986127333e-07,
+     "worst": {
+      "date": "2026-09-17",
+      "sina": "13553.595",
+      "tx": "13553.59",
+      "abs_diff": "0.005"
+     }
+    },
+    "low": {
+     "n": 60,
+     "exact": 5,
+     "exact_rate": 0.08333333333333333,
+     "mae": 0.0024833333333333335,
+     "max_abs": 0.005,
+     "median_abs": 0.003,
+     "mean_rel": 2.2060264169152456e-07,
+     "max_rel": 4.962372808181961e-07,
+     "worst": {
+      "date": "2026-09-22",
+      "sina": "13691.085",
+      "tx": "13691.09",
+      "abs_diff": "0.005"
+     }
+    },
+    "close": {
+     "n": 60,
+     "exact": 7,
+     "exact_rate": 0.11666666666666667,
+     "mae": 0.00225,
+     "max_abs": 0.005,
+     "median_abs": 0.002,
+     "mean_rel": 1.9684959257370952e-07,
+     "max_rel": 4.957192167041513e-07,
+     "worst": {
+      "date": "2026-09-22",
+      "sina": "13723.735",
+      "tx": "13723.74",
+      "abs_diff": "0.005"
+     }
+    },
+    "volume": {
+     "n": 60,
+     "exact": 0,
+     "exact_rate": 0.0,
+     "mae": 7810321.55,
+     "max_abs": 63372115.0,
+     "median_abs": 44.5,
+     "mean_rel": 0.0001379996691328096,
+     "max_rel": 0.0009182789127387323,
+     "worst": {
+      "date": "2026-10-23",
+      "sina": "69011837385",
+      "tx": "69075209500.00",
+      "abs_diff": "63372115.00"
+     }
+    },
+    "amount": {
+     "n": 60,
+     "exact": 0,
+     "exact_rate": 0.0,
+     "mae": 3790864.9833333334,
+     "max_abs": 28660563.0,
+     "median_abs": 41.5,
+     "mean_rel": 4.39858955291764e-06,
+     "max_rel": 3.778133971174781e-05,
+     "worst": {
+      "date": "2026-09-30",
+      "sina": "758590436937",
+      "tx": "758619097500.00",
+      "abs_diff": "28660563.00"
+     }
+    }
+   },
+   "missing_vs_index_calendar_sina": [],
+   "missing_vs_index_calendar_tx": [],
+   "tx_rows_returned_total": 640,
+   "tx_rows_window": 79
+  },
+  "sz399006": {
+   "type": "index",
+   "sina_status": 200,
+   "tx_status": 200,
+   "sina_rows_window": 79,
+   "sina_dup_dates": 0,
+   "tx_dup_dates": 0,
+   "volume_ratio_sina_over_txraw_median": 100.0,
+   "union_days": 60,
+   "common_days": 60,
+   "sina_only": [],
+   "tx_only": [],
+   "range": [
+    "2026-09-16",
+    "2026-12-16"
+   ],
+   "fields": {
+    "open": {
+     "n": 60,
+     "exact": 9,
+     "exact_rate": 0.15,
+     "mae": 0.00225,
+     "max_abs": 0.005,
+     "median_abs": 0.002,
+     "mean_rel": 8.75649889808452e-07,
+     "max_rel": 2.050260075490576e-06,
+     "worst": {
+      "date": "2026-11-06",
+      "sina": "2438.715",
+      "tx": "2438.72",
+      "abs_diff": "0.005"
+     }
+    },
+    "high": {
+     "n": 60,
+     "exact": 11,
+     "exact_rate": 0.18333333333333332,
+     "mae": 0.0020166666666666666,
+     "max_abs": 0.005,
+     "median_abs": 0.002,
+     "mean_rel": 7.756134057067648e-07,
+     "max_rel": 2.198599492123517e-06,
+     "worst": {
+      "date": "2026-10-08",
+      "sina": "3168.405",
+      "tx": "3168.40",
+      "abs_diff": "0.005"
+     }
+    },
+    "low": {
+     "n": 60,
+     "exact": 4,
+     "exact_rate": 0.06666666666666667,
+     "mae": 0.00245,
+     "max_abs": 0.005,
+     "median_abs": 0.002,
+     "mean_rel": 9.781655405212486e-07,
+     "max_rel": 2.1040273186907057e-06,
+     "worst": {
+      "date": "2026-10-23",
+      "sina": "2494.215",
+      "tx": "2494.22",
+      "abs_diff": "0.005"
+     }
+    },
+    "close": {
+     "n": 60,
+     "exact": 8,
+     "exact_rate": 0.13333333333333333,
+     "mae": 0.00235,
+     "max_abs": 0.005,
+     "median_abs": 0.0025,
+     "mean_rel": 9.051637564745905e-07,
+     "max_rel": 1.8318507554552516e-06,
+     "worst": {
+      "date": "2026-09-28",
+      "sina": "3139.825",
+      "tx": "3139.82",
+      "abs_diff": "0.005"
+     }
+    },
+    "volume": {
+     "n": 60,
+     "exact": 0,
+     "exact_rate": 0.0,
+     "mae": 27.516666666666666,
+     "max_abs": 49.0,
+     "median_abs": 28.0,
+     "mean_rel": 1.6342490692728915e-09,
+     "max_rel": 3.441396074305563e-09,
+     "worst": {
+      "date": "2026-12-01",
+      "sina": "20445998851",
+      "tx": "20445998900.00",
+      "abs_diff": "49.00"
+     }
+    },
+    "amount": {
+     "n": 60,
+     "exact": 2,
+     "exact_rate": 0.03333333333333333,
+     "mae": 28.066666666666666,
+     "max_abs": 50.0,
+     "median_abs": 32.0,
+     "mean_rel": 6.732514739711999e-11,
+     "max_rel": 1.5800297919343814e-10,
+     "worst": {
+      "date": "2026-11-02",
+      "sina": "466784009550",
+      "tx": "466784009600.00",
+      "abs_diff": "50.00"
+     }
+    }
+   },
+   "missing_vs_index_calendar_sina": [],
+   "missing_vs_index_calendar_tx": [],
+   "tx_rows_returned_total": 640,
+   "tx_rows_window": 79
+  }
+ },
+ "qfq_subsample": {
+  "sh600519": {
+   "union_days": 60,
+   "common_days": 60,
+   "sina_only": [],
+   "tx_only": [],
+   "range": [
+    "2026-09-16",
+    "2026-12-16"
+   ],
+   "fields": {
+    "open": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "high": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "low": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "close": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "volume": {
+     "n": 60,
+     "exact": 1,
+     "exact_rate": 0.016666666666666666,
+     "mae": 24.383333333333333,
+     "max_abs": 49.0,
+     "median_abs": 24.0,
+     "mean_rel": 6.775177116523601e-06,
+     "max_rel": 1.7085479448353577e-05,
+     "worst": {
+      "date": "2026-10-09",
+      "sina": "3511051",
+      "tx": "3511100.00",
+      "abs_diff": "49.00"
+     }
+    },
+    "amount": {
+     "n": 60,
+     "exact": 0,
+     "exact_rate": 0.0,
+     "mae": 26.483333333333334,
+     "max_abs": 49.0,
+     "median_abs": 29.0,
+     "mean_rel": 5.422427019046333e-09,
+     "max_rel": 1.5541393434885693e-08,
+     "worst": {
+      "date": "2026-11-10",
+      "sina": "3316078849",
+      "tx": "3316078800.00",
+      "abs_diff": "49.00"
+     }
+    }
+   },
+   "tx_status": 200,
+   "sina_factor_dates": 33,
+   "sina_qfq_vs_raw_close_max_abs": 0.0
+  },
+  "sh600036": {
+   "union_days": 60,
+   "common_days": 60,
+   "sina_only": [],
+   "tx_only": [],
+   "range": [
+    "2026-09-16",
+    "2026-12-16"
+   ],
+   "fields": {
+    "open": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "high": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "low": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "close": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "volume": {
+     "n": 60,
+     "exact": 0,
+     "exact_rate": 0.0,
+     "mae": 23.133333333333333,
+     "max_abs": 50.0,
+     "median_abs": 25.0,
+     "mean_rel": 3.108309437835224e-07,
+     "max_rel": 8.937019926873331e-07,
+     "worst": {
+      "date": "2026-12-09",
+      "sina": "103828550",
+      "tx": "103828600.00",
+      "abs_diff": "50.00"
+     }
+    },
+    "amount": {
+     "n": 60,
+     "exact": 1,
+     "exact_rate": 0.016666666666666666,
+     "mae": 26.083333333333332,
+     "max_abs": 50.0,
+     "median_abs": 25.0,
+     "mean_rel": 7.642057989523735e-09,
+     "max_rel": 2.218976226310317e-08,
+     "worst": {
+      "date": "2026-10-27",
+      "sina": "3702086250",
+      "tx": "3702086300.00",
+      "abs_diff": "50.00"
+     }
+    }
+   },
+   "tx_status": 200,
+   "sina_factor_dates": 32,
+   "sina_qfq_vs_raw_close_max_abs": 0.0
+  },
+  "sz000001": {
+   "union_days": 60,
+   "common_days": 60,
+   "sina_only": [],
+   "tx_only": [],
+   "range": [
+    "2026-09-16",
+    "2026-12-16"
+   ],
+   "fields": {
+    "open": {
+     "n": 60,
+     "exact": 54,
+     "exact_rate": 0.9,
+     "mae": 0.00013725574711483408,
+     "max_abs": 0.0032931034481009694,
+     "median_abs": 0.0,
+     "mean_rel": 1.196833338481702e-05,
+     "max_rel": 0.00028519849664533897,
+     "worst": {
+      "date": "2026-09-16",
+      "sina": "11.54670689655189903072428657",
+      "tx": "11.55",
+      "abs_diff": "0.00329310344810096927571343"
+     }
+    },
+    "high": {
+     "n": 60,
+     "exact": 54,
+     "exact_rate": 0.9,
+     "mae": 0.0002541810344653212,
+     "max_abs": 0.004151724137755549,
+     "median_abs": 0.0,
+     "mean_rel": 2.2042905916873987e-05,
+     "max_rel": 0.00035834442493133445,
+     "worst": {
+      "date": "2026-09-16",
+      "sina": "11.58584827586224445116741974",
+      "tx": "11.59",
+      "abs_diff": "0.00415172413775554883258026"
+     }
+    },
+    "low": {
+     "n": 60,
+     "exact": 54,
+     "exact_rate": 0.9,
+     "mae": 0.00014650862070681592,
+     "max_abs": 0.002073275862240153,
+     "median_abs": 0.0,
+     "mean_rel": 1.2940808063996619e-05,
+     "max_rel": 0.00018344208284935064,
+     "worst": {
+      "date": "2026-09-23",
+      "sina": "11.30207327586224015295470422",
+      "tx": "11.30",
+      "abs_diff": "0.00207327586224015295470422"
+     }
+    },
+    "close": {
+     "n": 60,
+     "exact": 54,
+     "exact_rate": 0.9,
+     "mae": 0.00012050287355738122,
+     "max_abs": 0.001790517241205455,
+     "median_abs": 0.0,
+     "mean_rel": 1.0538375918392877e-05,
+     "max_rel": 0.00015599273073861893,
+     "worst": {
+      "date": "2026-09-21",
+      "sina": "11.47820948275879454494880351",
+      "tx": "11.48",
+      "abs_diff": "0.00179051724120545505119649"
+     }
+    },
+    "volume": {
+     "n": 60,
+     "exact": 1,
+     "exact_rate": 0.016666666666666666,
+     "mae": 24.733333333333334,
+     "max_abs": 49.0,
+     "median_abs": 27.5,
+     "mean_rel": 2.0546438842134246e-07,
+     "max_rel": 6.011115559181299e-07,
+     "worst": {
+      "date": "2026-12-09",
+      "sina": "131408651",
+      "tx": "131408700.00",
+      "abs_diff": "49.00"
+     }
+    },
+    "amount": {
+     "n": 60,
+     "exact": 0,
+     "exact_rate": 0.0,
+     "mae": 23.983333333333334,
+     "max_abs": 50.0,
+     "median_abs": 23.0,
+     "mean_rel": 1.7258697902997746e-08,
+     "max_rel": 5.649760605518743e-08,
+     "worst": {
+      "date": "2026-11-10",
+      "sina": "884993250",
+      "tx": "884993300.00",
+      "abs_diff": "50.00"
+     }
+    }
+   },
+   "tx_status": 200,
+   "sina_factor_dates": 33,
+   "sina_qfq_vs_raw_close_max_abs": 0.25179051724120544
+  },
+  "sz300750": {
+   "union_days": 60,
+   "common_days": 60,
+   "sina_only": [],
+   "tx_only": [],
+   "range": [
+    "2026-09-16",
+    "2026-12-16"
+   ],
+   "fields": {
+    "open": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "high": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "low": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "close": {
+     "n": 60,
+     "exact": 60,
+     "exact_rate": 1.0,
+     "mae": 0.0,
+     "max_abs": 0.0,
+     "median_abs": 0.0,
+     "mean_rel": 0.0,
+     "max_rel": 0.0,
+     "worst": null
+    },
+    "volume": {
+     "n": 60,
+     "exact": 0,
+     "exact_rate": 0.0,
+     "mae": 24.05,
+     "max_abs": 50.0,
+     "median_abs": 22.0,
+     "mean_rel": 5.866205514049522e-07,
+     "max_rel": 1.8186186540564996e-06,
+     "worst": {
+      "date": "2026-11-25",
+      "sina": "73028850",
+      "tx": "73028900.00",
+      "abs_diff": "50.00"
+     }
+    },
+    "amount": {
+     "n": 60,
+     "exact": 0,
+     "exact_rate": 0.0,
+     "mae": 27.3,
+     "max_abs": 48.0,
+     "median_abs": 28.0,
+     "mean_rel": 2.5670423421390712e-09,
+     "max_rel": 6.448516620235045e-09,
+     "worst": {
+      "date": "2026-09-18",
+      "sina": "11537664648",
+      "tx": "11537664600.00",
+      "abs_diff": "48.00"
+     }
+    }
+   },
+   "tx_status": 200,
+   "sina_factor_dates": 13,
+   "sina_qfq_vs_raw_close_max_abs": 0.0
+  }
+ },
+ "http_log": [
+  {
+   "source": "sina",
+   "url": "https://finance.sina.com.cn/realstock/company/sh600519/hisdata_klc2/klc_kl.js",
+   "params": "None",
+   "status": 200,
+   "bytes": 94506,
+   "elapsed_s": 0.725,
+   "headers": {
+    "Content-Type": "application/x-javascript",
+    "Cache-Control": "max-age=120",
+    "ETag": "W/\"6b224cca-1712a\"",
+    "Last-Modified": "Wed, 16 Dec 2026 08:33:14 GMT",
+    "Age": "116",
+    "Date": "Wed, 16 Dec 2026 19:05:25 GMT",
+    "Server": "Tengine"
+   }
+  },
+  {
+   "source": "tencent",
+   "url": "https://proxy.finance.qq.com/ifzqgtimg/appstock/app/newfqkline/get",
+   "params": "{'_var': 'kline_day', 'param': 'sh600519,day,2026-08-20,2026-12-16,640,', 'r': '0.8205512681390605'}",
+   "status": 200,
+   "bytes": 67505,
+   "elapsed_s": 1.492,
+   "headers": {
+    "Content-Type": "text/html; charset=UTF-8",
+    "Date": "Wed, 16 Dec 2026 19:07:24 GMT",
+    "Server": "TAPISIX"
+   }
+  },
+  {
+   "source": "sina",
+   "url": "https://finance.sina.com.cn/realstock/company/sh600036/hisdata_klc2/klc_kl.js",
+   "params": "None",
+   "status": 200,
+   "bytes": 81919,
+   "elapsed_s": 0.562,
+   "headers": {
+    "Content-Type": "application/x-javascript",
+    "Cache-Control": "max-age=120",
+    "ETag": "W/\"6b224c7a-13fff\"",
+    "Last-Modified": "Wed, 16 Dec 2026 08:31:54 GMT",
+    "Age": "100",
+    "Date": "Wed, 16 Dec 2026 19:05:46 GMT",
+    "Server": "Tengine"
+   }
+  },
+  {
+   "source": "tencent",
+   "url": "https://proxy.finance.qq.com/ifzqgtimg/appstock/app/newfqkline/get",
+   "params": "{'_var': 'kline_day', 'param': 'sh600036,day,2026-08-20,2026-12-16,640,', 'r': '0.8205512681390605'}",
+   "status": 200,
+   "bytes": 62941,
+   "elapsed_s": 0.56,
+   "headers": {
+    "Content-Type": "text/html; charset=UTF-8",
+    "Date": "Wed, 16 Dec 2026 19:07:27 GMT",
+    "Server": "TAPISIX"
+   }
+  },
+  {
+   "source": "sina",
+   "url": "https://finance.sina.com.cn/realstock/company/sh601318/hisdata_klc2/klc_kl.js",
+   "params": "None",
+   "status": 200,
+   "bytes": 71199,
+   "elapsed_s": 0.622,
+   "headers": {
+    "Content-Type": "application/x-javascript",
+    "Cache-Control": "max-age=120",
+    "ETag": "W/\"6b224d35-1161f\"",
+    "Last-Modified": "Wed, 16 Dec 2026 08:35:01 GMT",
+    "Age": "100",
+    "Date": "Wed, 16 Dec 2026 19:05:49 GMT",
+    "Server": "Tengine"
+   }
+  },
+  {
+   "source": "tencent",
+   "url": "https://proxy.finance.qq.com/ifzqgtimg/appstock/app/newfqkline/get",
+   "params": "{'_var': 'kline_day', 'param': 'sh601318,day,2026-08-20,2026-12-16,640,', 'r': '0.8205512681390605'}",
+   "status": 200,
+   "bytes": 63140,
+   "elapsed_s": 0.554,
+   "headers": {
+    "Content-Type": "text/html; charset=UTF-8",
+    "Date": "Wed, 16 Dec 2026 19:07:31 GMT",
+    "Server": "TAPISIX"
+   }
+  },
+  {
+   "source": "sina",
+   "url": "https://finance.sina.com.cn/realstock/company/sh600276/hisdata_klc2/klc_kl.js",
+   "params": "None",
+   "status": 200,
+   "bytes": 86438,
+   "elapsed_s": 0.698,
+   "headers": {
+    "Content-Type": "application/x-javascript",
+    "Cache-Control": "max-age=120",
+    "ETag": "W/\"6b224ca6-151a6\"",
+    "Last-Modified": "Wed, 16 Dec 2026 08:32:38 GMT",
+    "Age": "0",
+    "Date": "Wed, 16 Dec 2026 19:07:33 GMT",
+    "Server": "Tengine"
+   }
+  },
+  {
+   "source": "tencent",
+   "url": "https://proxy.finance.qq.com/ifzqgtimg/appstock/app/newfqkline/get",
+   "params": "{'_var': 'kline_day', 'param': 'sh600276,day,2026-08-20,2026-12-16,640,', 'r': '0.8205512681390605'}",
+   "status": 200,
+   "bytes": 62717,
+   "elapsed_s": 0.548,
+   "headers": {
+    "Content-Type": "text/html; charset=UTF-8",
+    "Date": "Wed, 16 Dec 2026 19:07:35 GMT",
+    "Server": "TAPISIX"
+   }
+  },
+  {
+   "source": "sina",
+   "url": "https://finance.sina.com.cn/realstock/company/sh600900/hisdata_klc2/klc_kl.js",
+   "params": "None",
+   "status": 200,
+   "bytes": 66436,
+   "elapsed_s": 0.985,
+   "headers": {
+    "Content-Type": "application/x-javascript",
+    "Cache-Control": "max-age=120",
+    "ETag": "W/\"6b224d1e-10384\"",
+    "Last-Modified": "Wed, 16 Dec 2026 08:34:38 GMT",
+    "Age": "118",
+    "Date": "Wed, 16 Dec 2026 19:05:39 GMT",
+    "Server": "Tengine"
+   }
+  },
+  {
+   "source": "tencent",
+   "url": "https://proxy.finance.qq.com/ifzqgtimg/appstock/app/newfqkline/get",
+   "params": "{'_var': 'kline_day', 'param': 'sh600900,day,2026-08-20,2026-12-16,640,', 'r': '0.8205512681390605'}",
+   "status": 200,
+   "bytes": 63163,
+   "elapsed_s": 0.54,
+   "headers": {
+    "Content-Type": "text/html; charset=UTF-8",
+    "Date": "Wed, 16 Dec 2026 19:07:39 GMT",
+    "Server": "TAPISIX"
+   }
+  },
+  {
+   "source": "sina",
+   "url": "https://finance.sina.com.cn/realstock/company/sh601012/hisdata_klc2/klc_kl.js",
+   "params": "None",
+   "status": 200,
+   "bytes": 50876,
+   "elapsed_s": 0.443,
+   "headers": {
+    "Content-Type": "application/x-javascript",
+    "Cache-Control": "max-age=120",
+    "ETag": "W/\"6b224d29-c6bc\"",
+    "Last-Modified": "Wed, 16 Dec 2026 08:34:49 GMT",
+    "Age": "29",
+    "Date": "Wed, 16 Dec 2026 19:07:12 GMT",
+    "Server": "Tengine"
+   }
+  },
+  {
+   "source": "tencent",
+   "url": "https://proxy.finance.qq.com/ifzqgtimg/appstock/app/newfqkline/get",
+   "params": "{'_var': 'kline_day', 'param': 'sh601012,day,2026-08-20,2026-12-16,640,', 'r': '0.8205512681390605'}",
+   "status": 200,
+   "bytes": 62754,
+   "elapsed_s": 0.546,
+   "headers": {
+    "Content-Type": "text/html; charset=UTF-8",
+    "Date": "Wed, 16 Dec 2026 19:07:42 GMT",
+    "Server": "TAPISIX"
+   }
+  },
+  {
+   "source": "sina",
+   "url": "https://finance.sina.com.cn/realstock/company/sh688981/hisdata_klc2/klc_kl.js",
+   "params": "None",
+   "status": 200,
+   "bytes": 27790,
+   "elapsed_s": 0.538,
+   "headers": {
+    "Content-Type": "application/x-javascript",
+    "Cache-Control": "max-age=120",
+    "ETag": "W/\"6b224de7-6c8e\"",
+    "Last-Modified": "Wed, 16 Dec 2026 08:37:59 GMT",
+    "Age": "52",
+    "Date": "Wed, 16 Dec 2026 19:06:52 GMT",
+    "Server": "Tengine"
+   }
+  },
+  {
+   "source": "tencent",
+   "url": "https://proxy.finance.qq.com/ifzqgtimg/appstock/app/newfqkline/get",
+   "params": "{'_var': 'kline_day', 'param': 'sh688981,day,2026-08-20,2026-12-16,640,', 'r': '0.8205512681390605'}",
+   "status": 200,
+   "bytes": 65252,
+   "elapsed_s": 0.551,
+   "headers": {
+    "Content-Type": "text/html; charset=UTF-8",
+    "Date": "Wed, 16 Dec 2026 19:07:46 GMT",
+    "Server": "TAPISIX"
+   }
+  },
+  {
+   "source": "sina",
+   "url": "https://finance.sina.com.cn/realstock/company/sh688111/hisdata_klc2/klc_kl.js",
+   "params": "None",
+   "status": 200,
+   "bytes": 30189,
+   "elapsed_s": 0.268,
+   "headers": {
+    "Content-Type": "application/x-javascript",
+    "Cache-Control": "max-age=120",
+    "ETag": "W/\"6b224dac-75ed\"",
+    "Last-Modified": "Wed, 16 Dec 2026 08:37:00 GMT",
+    "Age": "87",
+    "Date": "Wed, 16 Dec 2026 19:06:21 GMT",
+    "Server": "Tengine"
+   }
+  },
+  {
+   "source": "tencent",
+   "url": "https://proxy.finance.qq.com/ifzqgtimg/appstock/app/newfqkline/get",
+   "params": "{'_var': 'kline_day', 'param': 'sh688111,day,2026-08-20,2026-12-16,640,', 'r': '0.8205512681390605'}",
+   "status": 200,
+   "bytes": 65950,
+   "elapsed_s": 0.558,
+   "headers": {
+    "Content-Type": "text/html; charset=UTF-8",
+    "Date": "Wed, 16 Dec 2026 19:07:49 GMT",
+    "Server": "TAPISIX"
+   }
+  },
+  {
+   "source": "sina",
+   "url": "https://finance.sina.com.cn/realstock/company/sh603259/hisdata_klc2/klc_kl.js",
+   "params": "None",
+   "status": 200,
+   "bytes": 33263,
+   "elapsed_s": 0.498,
+   "headers": {
+    "Content-Type": "application/x-javascript",
+    "Cache-Control": "max-age=120",
+    "ETag": "W/\"6b224d61-81ef\"",
+    "Last-Modified": "Wed, 16 Dec 2026 08:35:45 GMT",
+    "Age": "106",
+    "Date": "Wed, 16 Dec 2026 19:06:05 GMT",
+    "Server": "Tengine"
+   }
+  },
+  {
+   "source": "tencent",
+   "url": "https://proxy.finance.qq.com/ifzqgtimg/appstock/app/newfqkline/get",
+   "params": "{'_var': 'kline_day', 'param': 'sh603259,day,2026-08-20,2026-12-16,640,', 'r': '0.8205512681390605'}",
+   "status": 200,
+   "bytes": 63868,
+   "elapsed_s": 0.56,
+   "headers": {
+    "Content-Type": "text/html; charset=UTF-8",
+    "Date": "Wed, 16 Dec 2026 19:07:53 GMT",
+    "Server": "TAPISIX"
+   }
+  },
+  {
+   "source": "sina",
+   "url": "https://finance.sina.com.cn/realstock/company/sz000001/hisdata_klc2/klc_kl.js",
+   "params": "None",
+   "status": 200,
+   "bytes": 105651,
+   "elapsed_s": 0.557,
+   "headers": {
+    "Content-Type": "application/x-javascript",
+    "Cache-Control": "max-age=120",
+    "ETag": "W/\"6b224e4e-19cb3\"",
+    "Last-Modified": "Wed, 16 Dec 2026 08:39:42 GMT",
+    "Age": "46",
+    "Date": "Wed, 16 Dec 2026 19:07:09 GMT",
+    "Server": "Tengine"
+   }
+  },
+  {
+   "source": "tencent",
+   "url": "https://proxy.finance.qq.com/ifzqgtimg/appstock/app/newfqkline/get",
+   "params": "{'_var': 'kline_day', 'param': 'sz000001,day,2026-08-20,2026-12-16,640,', 'r': '0.8205512681390605'}",
+   "status": 200,
+   "bytes": 63068,
+   "elapsed_s": 0.552,
+   "headers": {
+    "Content-Type": "text/html; charset=UTF-8",
+    "Date": "Wed, 16 Dec 2026 19:07:56 GMT",
+    "Server": "TAPISIX"
+   }
+  },
+  {
+   "source": "sina",
+   "url": "https://finance.sina.com.cn/realstock/company/sz000333/hisdata_klc2/klc_kl.js",
+   "params": "None",
+   "status": 200,
+   "bytes": 46977,
+   "elapsed_s": 0.623,
+   "headers": {
+    "Content-Type": "application/x-javascript",
+    "Cache-Control": "max-age=120",
+    "ETag": "W/\"6b224e5d-b781\"",
+    "Last-Modified": "Wed, 16 Dec 2026 08:39:57 GMT",
+    "Age": "53",
+    "Date": "Wed, 16 Dec 2026 19:07:05 GMT",
+    "Server": "Tengine"
+   }
+  },
+  {
+   "source": "tencent",
+   "url": "https://proxy.finance.qq.com/ifzqgtimg/appstock/app/newfqkline/get",
+   "params": "{'_var': 'kline_day', 'param': 'sz000333,day,2026-08-20,2026-12-16,640,', 'r': '0.8205512681390605'}",
+   "status": 200,
+   "bytes": 62887,
+   "elapsed_s": 0.55,
+   "headers": {
+    "Content-Type": "text/html; charset=UTF-8",
+    "Date": "Wed, 16 Dec 2026 19:08:00 GMT",
+    "Server": "TAPISIX"
+   }
+  },
+  {
+   "source": "sina",
+   "url": "https://finance.sina.com.cn/realstock/company/sz000858/hisdata_klc2/klc_kl.js",
+   "params": "None",
+   "status": 200,
+   "bytes": 96034,
+   "elapsed_s": 0.57,
+   "headers": {
+    "Content-Type": "application/x-javascript",
+    "Cache-Control": "max-age=120",
+    "ETag": "W/\"6b224ea9-17722\"",
+    "Last-Modified": "Wed, 16 Dec 2026 08:41:13 GMT",
+    "Age": "75",
+    "Date": "Wed, 16 Dec 2026 19:06:47 GMT",
+    "Server": "Tengine"
+   }
+  },
+  {
+   "source": "tencent",
+   "url": "https://proxy.finance.qq.com/ifzqgtimg/appstock/app/newfqkline/get",
+   "params": "{'_var': 'kline_day', 'param': 'sz000858,day,2026-08-20,2026-12-16,640,', 'r': '0.8205512681390605'}",
+   "status": 200,
+   "bytes": 64835,
+   "elapsed_s": 0.565,
+   "headers": {
+    "Content-Type": "text/html; charset=UTF-8",
+    "Date": "Wed, 16 Dec 2026 19:08:04 GMT",
+    "Server": "TAPISIX"
+   }
+  },
+  {
+   "source": "sina",
+   "url": "https://finance.sina.com.cn/realstock/company/sz002415/hisdata_klc2/klc_kl.js",
+   "params": "None",
+   "status": 200,
+   "bytes": 57296,
+   "elapsed_s": 0.771,
+   "headers": {
+    "Content-Type": "application/x-javascript",
+    "Cache-Control": "max-age=120",
+    "ETag": "W/\"6b224f0e-dfd0\"",
+    "Last-Modified": "Wed, 16 Dec 2026 08:42:54 GMT",
+    "Age": "0",
+    "Date": "Wed, 16 Dec 2026 19:08:06 GMT",
+    "Server": "Tengine"
+   }
+  },
+  {
+   "source": "tencent",
+   "url": "https://proxy.finance.qq.com/ifzqgtimg/appstock/app/newfqkline/get",
+   "params": "{'_var': 'kline_day', 'param': 'sz002415,day,2026-08-20,2026-12-16,640,', 'r': '0.8205512681390605'}",
+   "status": 200,
+   "bytes": 62747,
+   "elapsed_s": 0.545,
+   "headers": {
+    "Content-Type": "text/html; charset=UTF-8",
+    "Date": "Wed, 16 Dec 2026 19:08:07 GMT",
+    "Server": "TAPISIX"
+   }
+  },
+  {
+   "source": "sina",
+   "url": "https://finance.sina.com.cn/realstock/company/sz002594/hisdata_klc2/klc_kl.js",
+   "params": "None",
+   "status": 200,
+   "bytes": 57244,
+   "elapsed_s": 0.602,
+   "headers": {
+    "Content-Type": "application/x-javascript",
+    "Cache-Control": "max-age=120",
+    "ETag": "W/\"6b224f27-df9c\"",
+    "Last-Modified": "Wed, 16 Dec 2026 08:43:19 GMT",
+    "Age": "42",
+    "Date": "Wed, 16 Dec 2026 19:07:27 GMT",
+    "Server": "Tengine"
+   }
+  },
+  {
+   "source": "tencent",
+   "url": "https://proxy.finance.qq.com/ifzqgtimg/appstock/app/newfqkline/get",
+   "params": "{'_var': 'kline_day', 'param': 'sz002594,day,2026-08-20,2026-12-16,640,', 'r': '0.8205512681390605'}",
+   "status": 200,
+   "bytes": 64314,
+   "elapsed_s": 0.555,
+   "headers": {
+    "Content-Type": "text/html; charset=UTF-8",
+    "Date": "Wed, 16 Dec 2026 19:08:11 GMT",
+    "Server": "TAPISIX"
+   }
+  },
+  {
+   "source": "sina",
+   "url": "https://finance.sina.com.cn/realstock/company/sz000725/hisdata_klc2/klc_kl.js",
+   "params": "None",
+   "status": 200,
+   "bytes": 77040,
+   "elapsed_s": 0.664,
+   "headers": {
+    "Content-Type": "application/x-javascript",
+    "Cache-Control": "max-age=120",
+    "ETag": "W/\"6b224e94-12cf0\"",
+    "Last-Modified": "Wed, 16 Dec 2026 08:40:52 GMT",
+    "Age": "0",
+    "Date": "Wed, 16 Dec 2026 19:08:13 GMT",
+    "Server": "Tengine"
+   }
+  },
+  {
+   "source": "tencent",
+   "url": "https://proxy.finance.qq.com/ifzqgtimg/appstock/app/newfqkline/get",
+   "params": "{'_var': 'kline_day', 'param': 'sz000725,day,2026-08-20,2026-12-16,640,', 'r': '0.8205512681390605'}",
+   "status": 200,
+   "bytes": 60959,
+   "elapsed_s": 0.548,
+   "headers": {
+    "Content-Type": "text/html; charset=UTF-8",
+    "Date": "Wed, 16 Dec 2026 19:08:15 GMT",
+    "Server": "TAPISIX"
+   }
+  },
+  {
+   "source": "sina",
+   "url": "https://finance.sina.com.cn/realstock/company/sz002475/hisdata_klc2/klc_kl.js",
+   "params": "None",
+   "status": 200,
+   "bytes": 57311,
+   "elapsed_s": 0.313,
+   "headers": {
+    "Content-Type": "application/x-javascript",
+    "Cache-Control": "max-age=120",
+    "ETag": "W/\"6b224f17-dfdf\"",
+    "Last-Modified": "Wed, 16 Dec 2026 08:43:03 GMT",
+    "Age": "82",
+    "Date": "Wed, 16 Dec 2026 19:06:55 GMT",
+    "Server": "Tengine"
+   }
+  },
+  {
+   "source": "tencent",
+   "url": "https://proxy.finance.qq.com/ifzqgtimg/appstock/app/newfqkline/get",
+   "params": "{'_var': 'kline_day', 'param': 'sz002475,day,2026-08-20,2026-12-16,640,', 'r': '0.8205512681390605'}",
+   "status": 200,
+   "bytes": 63356,
+   "elapsed_s": 0.552,
+   "headers": {
+    "Content-Type": "text/html; charset=UTF-8",
+    "Date": "Wed, 16 Dec 2026 19:08:18 GMT",
+    "Server": "TAPISIX"
+   }
+  },
+  {
+   "source": "sina",
+   "url": "https://finance.sina.com.cn/realstock/company/sz300750/hisdata_klc2/klc_kl.js",
+   "params": "None",
+   "status": 200,
+   "bytes": 37564,
+   "elapsed_s": 0.252,
+   "headers": {
+    "Content-Type": "application/x-javascript",
+    "Cache-Control": "max-age=120",
+    "ETag": "W/\"6b224fd4-92bc\"",
+    "Last-Modified": "Wed, 16 Dec 2026 08:46:12 GMT",
+    "Age": "57",
+    "Date": "Wed, 16 Dec 2026 19:07:23 GMT",
+    "Server": "Tengine"
+   }
+  },
+  {
+   "source": "tencent",
+   "url": "https://proxy.finance.qq.com/ifzqgtimg/appstock/app/newfqkline/get",
+   "params": "{'_var': 'kline_day', 'param': 'sz300750,day,2026-08-20,2026-12-16,640,', 'r': '0.8205512681390605'}",
+   "status": 200,
+   "bytes": 66080,
+   "elapsed_s": 0.55,
+   "headers": {
+    "Content-Type": "text/html; charset=UTF-8",
+    "Date": "Wed, 16 Dec 2026 19:08:21 GMT",
+    "Server": "TAPISIX"
+   }
+  },
+  {
+   "source": "sina",
+   "url": "https://finance.sina.com.cn/realstock/company/sz300059/hisdata_klc2/klc_kl.js",
+   "params": "None",
+   "status": 200,
+   "bytes": 61878,
+   "elapsed_s": 0.527,
+   "headers": {
+    "Content-Type": "application/x-javascript",
+    "Cache-Control": "max-age=120",
+    "ETag": "W/\"6b224f76-f1b6\"",
+    "Last-Modified": "Wed, 16 Dec 2026 08:44:38 GMT",
+    "Age": "73",
+    "Date": "Wed, 16 Dec 2026 19:07:10 GMT",
+    "Server": "Tengine"
+   }
+  },
+  {
+   "source": "tencent",
+   "url": "https://proxy.finance.qq.com/ifzqgtimg/appstock/app/newfqkline/get",
+   "params": "{'_var': 'kline_day', 'param': 'sz300059,day,2026-08-20,2026-12-16,640,', 'r': '0.8205512681390605'}",
+   "status": 200,
+   "bytes": 63580,
+   "elapsed_s": 0.552,
+   "headers": {
+    "Content-Type": "text/html; charset=UTF-8",
+    "Date": "Wed, 16 Dec 2026 19:08:25 GMT",
+    "Server": "TAPISIX"
+   }
+  },
+  {
+   "source": "sina",
+   "url": "https://finance.sina.com.cn/realstock/company/sh510300/hisdata_klc2/klc_kl.js",
+   "params": "None",
+   "status": 200,
+   "bytes": 50993,
+   "elapsed_s": 0.364,
+   "headers": {
+    "Content-Type": "application/x-javascript",
+    "Cache-Control": "max-age=120",
+    "ETag": "W/\"6b22857d-c731\"",
+    "Last-Modified": "Wed, 16 Dec 2026 12:35:09 GMT",
+    "Age": "16",
+    "Date": "Wed, 16 Dec 2026 19:08:11 GMT",
+    "Server": "Tengine"
+   }
+  },
+  {
+   "source": "tencent",
+   "url": "https://proxy.finance.qq.com/ifzqgtimg/appstock/app/newfqkline/get",
+   "params": "{'_var': 'kline_day', 'param': 'sh510300,day,2026-08-20,2026-12-16,640,', 'r': '0.8205512681390605'}",
+   "status": 200,
+   "bytes": 64749,
+   "elapsed_s": 0.553,
+   "headers": {
+    "Content-Type": "text/html; charset=UTF-8",
+    "Date": "Wed, 16 Dec 2026 19:08:28 GMT",
+    "Server": "TAPISIX"
+   }
+  },
+  {
+   "source": "sina",
+   "url": "https://finance.sina.com.cn/realstock/company/sh510050/hisdata_klc2/klc_kl.js",
+   "params": "None",
+   "status": 200,
+   "bytes": 73762,
+   "elapsed_s": 0.898,
+   "headers": {
+    "Content-Type": "application/x-javascript",
+    "Cache-Control": "max-age=120",
+    "ETag": "\"6b22857a-12022\"",
+    "Last-Modified": "Wed, 16 Dec 2026 12:35:06 GMT",
+    "Age": "17",
+    "Date": "Wed, 16 Dec 2026 19:08:14 GMT",
+    "Server": "Tengine"
+   }
+  },
+  {
+   "source": "tencent",
+   "url": "https://proxy.finance.qq.com/ifzqgtimg/appstock/app/newfqkline/get",
+   "params": "{'_var': 'kline_day', 'param': 'sh510050,day,2026-08-20,2026-12-16,640,', 'r': '0.8205512681390605'}",
+   "status": 200,
+   "bytes": 64594,
+   "elapsed_s": 0.553,
+   "headers": {
+    "Content-Type": "text/html; charset=UTF-8",
+    "Date": "Wed, 16 Dec 2026 19:08:32 GMT",
+    "Server": "TAPISIX"
+   }
+  },
+  {
+   "source": "sina",
+   "url": "https://finance.sina.com.cn/realstock/company/sh588000/hisdata_klc2/klc_kl.js",
+   "params": "None",
+   "status": 200,
+   "bytes": 21593,
+   "elapsed_s": 1.19,
+   "headers": {
+    "Content-Type": "application/x-javascript",
+    "Cache-Control": "max-age=120",
+    "ETag": "W/\"6b2285de-5459\"",
+    "Last-Modified": "Wed, 16 Dec 2026 12:36:46 GMT",
+    "Age": "7",
+    "Date": "Wed, 16 Dec 2026 19:08:28 GMT",
+    "Server": "Tengine"
+   }
+  },
+  {
+   "source": "tencent",
+   "url": "https://proxy.finance.qq.com/ifzqgtimg/appstock/app/newfqkline/get",
+   "params": "{'_var': 'kline_day', 'param': 'sh588000,day,2026-08-20,2026-12-16,640,', 'r': '0.8205512681390605'}",
+   "status": 200,
+   "bytes": 65214,
+   "elapsed_s": 0.55,
+   "headers": {
+    "Content-Type": "text/html; charset=UTF-8",
+    "Date": "Wed, 16 Dec 2026 19:08:37 GMT",
+    "Server": "TAPISIX"
+   }
+  },
+  {
+   "source": "sina",
+   "url": "https://finance.sina.com.cn/realstock/company/sh512880/hisdata_klc2/klc_kl.js",
+   "params": "None",
+   "status": 200,
+   "bytes": 34304,
+   "elapsed_s": 0.275,
+   "headers": {
+    "Content-Type": "application/x-javascript",
+    "Cache-Control": "max-age=120",
+    "ETag": "W/\"6b228594-8600\"",
+    "Last-Modified": "Wed, 16 Dec 2026 12:35:32 GMT",
+    "Age": "92",
+    "Date": "Wed, 16 Dec 2026 19:07:06 GMT",
+    "Server": "Tengine"
+   }
+  },
+  {
+   "source": "tencent",
+   "url": "https://proxy.finance.qq.com/ifzqgtimg/appstock/app/newfqkline/get",
+   "params": "{'_var': 'kline_day', 'param': 'sh512880,day,2026-08-20,2026-12-16,640,', 'r': '0.8205512681390605'}",
+   "status": 200,
+   "bytes": 64815,
+   "elapsed_s": 0.547,
+   "headers": {
+    "Content-Type": "text/html; charset=UTF-8",
+    "Date": "Wed, 16 Dec 2026 19:08:40 GMT",
+    "Server": "TAPISIX"
+   }
+  },
+  {
+   "source": "sina",
+   "url": "https://finance.sina.com.cn/realstock/company/sz159915/hisdata_klc2/klc_kl.js",
+   "params": "None",
+   "status": 200,
+   "bytes": 51047,
+   "elapsed_s": 0.412,
+   "headers": {
+    "Content-Type": "application/x-javascript",
+    "Cache-Control": "max-age=120",
+    "ETag": "W/\"6b228bf3-c767\"",
+    "Last-Modified": "Wed, 16 Dec 2026 13:02:43 GMT",
+    "Age": "115",
+    "Date": "Wed, 16 Dec 2026 19:06:47 GMT",
+    "Server": "Tengine"
+   }
+  },
+  {
+   "source": "tencent",
+   "url": "https://proxy.finance.qq.com/ifzqgtimg/appstock/app/newfqkline/get",
+   "params": "{'_var': 'kline_day', 'param': 'sz159915,day,2026-08-20,2026-12-16,640,', 'r': '0.8205512681390605'}",
+   "status": 200,
+   "bytes": 65035,
+   "elapsed_s": 0.554,
+   "headers": {
+    "Content-Type": "text/html; charset=UTF-8",
+    "Date": "Wed, 16 Dec 2026 19:08:43 GMT",
+    "Server": "TAPISIX"
+   }
+  },
+  {
+   "source": "sina",
+   "url": "https://finance.sina.com.cn/realstock/company/sz159919/hisdata_klc2/klc_kl.js",
+   "params": "None",
+   "status": 200,
+   "bytes": 48215,
+   "elapsed_s": 0.278,
+   "headers": {
+    "Content-Type": "application/x-javascript",
+    "Cache-Control": "max-age=120",
+    "ETag": "W/\"6b228bf3-bc57\"",
+    "Last-Modified": "Wed, 16 Dec 2026 13:02:43 GMT",
+    "Age": "56",
+    "Date": "Wed, 16 Dec 2026 19:07:49 GMT",
+    "Server": "Tengine"
+   }
+  },
+  {
+   "source": "tencent",
+   "url": "https://proxy.finance.qq.com/ifzqgtimg/appstock/app/newfqkline/get",
+   "params": "{'_var': 'kline_day', 'param': 'sz159919,day,2026-08-20,2026-12-16,640,', 'r': '0.8205512681390605'}",
+   "status": 200,
+   "bytes": 63979,
+   "elapsed_s": 0.548,
+   "headers": {
+    "Content-Type": "text/html; charset=UTF-8",
+    "Date": "Wed, 16 Dec 2026 19:08:47 GMT",
+    "Server": "TAPISIX"
+   }
+  },
+  {
+   "source": "sina",
+   "url": "https://finance.sina.com.cn/realstock/company/sh000001/hisdata_klc2/klc_kl.js",
+   "params": "None",
+   "status": 200,
+   "bytes": 180191,
+   "elapsed_s": 0.714,
+   "headers": {
+    "Content-Type": "application/x-javascript",
+    "Cache-Control": "max-age=120",
+    "ETag": "\"6b224c4c-2bfdf\"",
+    "Last-Modified": "Wed, 16 Dec 2026 08:31:08 GMT",
+    "Age": "0",
+    "Date": "Wed, 16 Dec 2026 19:08:49 GMT",
+    "Server": "Tengine"
+   }
+  },
+  {
+   "source": "tencent",
+   "url": "https://proxy.finance.qq.com/ifzqgtimg/appstock/app/newfqkline/get",
+   "params": "{'_var': 'kline_day', 'param': 'sh000001,day,2026-08-20,2026-12-16,640,', 'r': '0.8205512681390605'}",
+   "status": 200,
+   "bytes": 71276,
+   "elapsed_s": 0.556,
+   "headers": {
+    "Content-Type": "text/html; charset=UTF-8",
+    "Date": "Wed, 16 Dec 2026 19:08:51 GMT",
+    "Server": "TAPISIX"
+   }
+  },
+  {
+   "source": "sina",
+   "url": "https://finance.sina.com.cn/realstock/company/sh000300/hisdata_klc2/klc_kl.js",
+   "params": "None",
+   "status": 200,
+   "bytes": 122064,
+   "elapsed_s": 0.555,
+   "headers": {
+    "Content-Type": "application/x-javascript",
+    "Cache-Control": "max-age=120",
+    "ETag": "W/\"6b224c67-1dcd0\"",
+    "Last-Modified": "Wed, 16 Dec 2026 08:31:35 GMT",
+    "Age": "0",
+    "Date": "Wed, 16 Dec 2026 19:08:53 GMT",
+    "Server": "Tengine"
+   }
+  },
+  {
+   "source": "tencent",
+   "url": "https://proxy.finance.qq.com/ifzqgtimg/appstock/app/newfqkline/get",
+   "params": "{'_var': 'kline_day', 'param': 'sh000300,day,2026-08-20,2026-12-16,640,', 'r': '0.8205512681390605'}",
+   "status": 200,
+   "bytes": 71136,
+   "elapsed_s": 0.556,
+   "headers": {
+    "Content-Type": "text/html; charset=UTF-8",
+    "Date": "Wed, 16 Dec 2026 19:08:54 GMT",
+    "Server": "TAPISIX"
+   }
+  },
+  {
+   "source": "sina",
+   "url": "https://finance.sina.com.cn/realstock/company/sh000905/hisdata_klc2/klc_kl.js",
+   "params": "None",
+   "status": 200,
+   "bytes": 120474,
+   "elapsed_s": 0.864,
+   "headers": {
+    "Content-Type": "application/x-javascript",
+    "Cache-Control": "max-age=120",
+    "ETag": "\"6b224c6e-1d69a\"",
+    "Last-Modified": "Wed, 16 Dec 2026 08:31:42 GMT",
+    "Age": "1",
+    "Date": "Wed, 16 Dec 2026 19:08:56 GMT",
+    "Server": "Tengine"
+   }
+  },
+  {
+   "source": "tencent",
+   "url": "https://proxy.finance.qq.com/ifzqgtimg/appstock/app/newfqkline/get",
+   "params": "{'_var': 'kline_day', 'param': 'sh000905,day,2026-08-20,2026-12-16,640,', 'r': '0.8205512681390605'}",
+   "status": 200,
+   "bytes": 70890,
+   "elapsed_s": 0.57,
+   "headers": {
+    "Content-Type": "text/html; charset=UTF-8",
+    "Date": "Wed, 16 Dec 2026 19:08:58 GMT",
+    "Server": "TAPISIX"
+   }
+  },
+  {
+   "source": "sina",
+   "url": "https://finance.sina.com.cn/realstock/company/sh000688/hisdata_klc2/klc_kl.js",
+   "params": "None",
+   "status": 200,
+   "bytes": 36661,
+   "elapsed_s": 1.487,
+   "headers": {
+    "Content-Type": "application/x-javascript",
+    "Cache-Control": "max-age=120",
+    "ETag": "W/\"6b224c67-8f35\"",
+    "Last-Modified": "Wed, 16 Dec 2026 08:31:35 GMT",
+    "Age": "0",
+    "Date": "Wed, 16 Dec 2026 19:09:01 GMT",
+    "Server": "Tengine"
+   }
+  },
+  {
+   "source": "tencent",
+   "url": "https://proxy.finance.qq.com/ifzqgtimg/appstock/app/newfqkline/get",
+   "params": "{'_var': 'kline_day', 'param': 'sh000688,day,2026-08-20,2026-12-16,640,', 'r': '0.8205512681390605'}",
+   "status": 200,
+   "bytes": 68726,
+   "elapsed_s": 0.563,
+   "headers": {
+    "Content-Type": "text/html; charset=UTF-8",
+    "Date": "Wed, 16 Dec 2026 19:09:03 GMT",
+    "Server": "TAPISIX"
+   }
+  },
+  {
+   "source": "sina",
+   "url": "https://finance.sina.com.cn/realstock/company/sz399001/hisdata_klc2/klc_kl.js",
+   "params": "None",
+   "status": 200,
+   "bytes": 195539,
+   "elapsed_s": 0.594,
+   "headers": {
+    "Content-Type": "application/x-javascript",
+    "Cache-Control": "max-age=120",
+    "ETag": "W/\"6b225022-2fbd3\"",
+    "Last-Modified": "Wed, 16 Dec 2026 08:47:30 GMT",
+    "Age": "115",
+    "Date": "Wed, 16 Dec 2026 19:07:10 GMT",
+    "Server": "Tengine"
+   }
+  },
+  {
+   "source": "tencent",
+   "url": "https://proxy.finance.qq.com/ifzqgtimg/appstock/app/newfqkline/get",
+   "params": "{'_var': 'kline_day', 'param': 'sz399001,day,2026-08-20,2026-12-16,640,', 'r': '0.8205512681390605'}",
+   "status": 200,
+   "bytes": 73505,
+   "elapsed_s": 0.547,
+   "headers": {
+    "Content-Type": "text/html; charset=UTF-8",
+    "Date": "Wed, 16 Dec 2026 19:09:07 GMT",
+    "Server": "TAPISIX"
+   }
+  },
+  {
+   "source": "sina",
+   "url": "https://finance.sina.com.cn/realstock/company/sz399006/hisdata_klc2/klc_kl.js",
+   "params": "None",
+   "status": 200,
+   "bytes": 91826,
+   "elapsed_s": 1.606,
+   "headers": {
+    "Content-Type": "application/x-javascript",
+    "Cache-Control": "max-age=120",
+    "ETag": "\"6b225021-166b2\"",
+    "Last-Modified": "Wed, 16 Dec 2026 08:47:29 GMT",
+    "Age": "0",
+    "Date": "Wed, 16 Dec 2026 19:09:10 GMT",
+    "Server": "Tengine"
+   }
+  },
+  {
+   "source": "tencent",
+   "url": "https://proxy.finance.qq.com/ifzqgtimg/appstock/app/newfqkline/get",
+   "params": "{'_var': 'kline_day', 'param': 'sz399006,day,2026-08-20,2026-12-16,640,', 'r': '0.8205512681390605'}",
+   "status": 200,
+   "bytes": 71020,
+   "elapsed_s": 0.57,
+   "headers": {
+    "Content-Type": "text/html; charset=UTF-8",
+    "Date": "Wed, 16 Dec 2026 19:09:11 GMT",
+    "Server": "TAPISIX"
+   }
+  },
+  {
+   "source": "sina",
+   "url": "https://finance.sina.com.cn/realstock/company/sh600519/qfq.js",
+   "params": "None",
+   "status": 200,
+   "bytes": 1801,
+   "elapsed_s": 0.952,
+   "headers": {
+    "Content-Type": "application/x-javascript",
+    "Cache-Control": "max-age=120",
+    "ETag": "\"6a3d7df9-709\"",
+    "Last-Modified": "Thu, 25 Jun 2026 19:14:01 GMT",
+    "Age": "94",
+    "Date": "Wed, 16 Dec 2026 19:07:40 GMT",
+    "Server": "Tengine"
+   }
+  },
+  {
+   "source": "tencent",
+   "url": "https://proxy.finance.qq.com/ifzqgtimg/appstock/app/newfqkline/get",
+   "params": "{'_var': 'kline_dayqfq', 'param': 'sh600519,day,2026-08-20,2026-12-16,640,qfq', 'r': '0.8205512681390605'}",
+   "status": 200,
+   "bytes": 60503,
+   "elapsed_s": 0.559,
+   "headers": {
+    "Content-Type": "text/html; charset=UTF-8",
+    "Date": "Wed, 16 Dec 2026 19:09:15 GMT",
+    "Server": "TAPISIX"
+   }
+  },
+  {
+   "source": "sina",
+   "url": "https://finance.sina.com.cn/realstock/company/sh600036/qfq.js",
+   "params": "None",
+   "status": 200,
+   "bytes": 1756,
+   "elapsed_s": 0.823,
+   "headers": {
+    "Content-Type": "application/x-javascript",
+    "Cache-Control": "max-age=120",
+    "ETag": "\"6a4ff270-6dc\"",
+    "Last-Modified": "Thu, 09 Jul 2026 19:11:44 GMT",
+    "Age": "70",
+    "Date": "Wed, 16 Dec 2026 19:08:08 GMT",
+    "Server": "Tengine"
+   }
+  },
+  {
+   "source": "tencent",
+   "url": "https://proxy.finance.qq.com/ifzqgtimg/appstock/app/newfqkline/get",
+   "params": "{'_var': 'kline_dayqfq', 'param': 'sh600036,day,2026-08-20,2026-12-16,640,qfq', 'r': '0.8205512681390605'}",
+   "status": 200,
+   "bytes": 55939,
+   "elapsed_s": 0.547,
+   "headers": {
+    "Content-Type": "text/html; charset=UTF-8",
+    "Date": "Wed, 16 Dec 2026 19:09:19 GMT",
+    "Server": "TAPISIX"
+   }
+  },
+  {
+   "source": "sina",
+   "url": "https://finance.sina.com.cn/realstock/company/sz000001/qfq.js",
+   "params": "None",
+   "status": 200,
+   "bytes": 1812,
+   "elapsed_s": 0.417,
+   "headers": {
+    "Content-Type": "application/x-javascript",
+    "Cache-Control": "max-age=120",
+    "ETag": "\"6ab421b2-714\"",
+    "Last-Modified": "Wed, 23 Sep 2026 19:00:02 GMT",
+    "Age": "7",
+    "Date": "Wed, 16 Dec 2026 19:09:14 GMT",
+    "Server": "Tengine"
+   }
+  },
+  {
+   "source": "tencent",
+   "url": "https://proxy.finance.qq.com/ifzqgtimg/appstock/app/newfqkline/get",
+   "params": "{'_var': 'kline_dayqfq', 'param': 'sz000001,day,2026-08-20,2026-12-16,640,qfq', 'r': '0.8205512681390605'}",
+   "status": 200,
+   "bytes": 55594,
+   "elapsed_s": 0.549,
+   "headers": {
+    "Content-Type": "text/html; charset=UTF-8",
+    "Date": "Wed, 16 Dec 2026 19:09:22 GMT",
+    "Server": "TAPISIX"
+   }
+  },
+  {
+   "source": "sina",
+   "url": "https://finance.sina.com.cn/realstock/company/sz300750/qfq.js",
+   "params": "None",
+   "status": 200,
+   "bytes": 901,
+   "elapsed_s": 0.512,
+   "headers": {
+    "Content-Type": "application/x-javascript",
+    "Cache-Control": "max-age=120",
+    "ETag": "\"6a78d093-385\"",
+    "Last-Modified": "Sun, 09 Aug 2026 19:10:11 GMT",
+    "Age": "0",
+    "Date": "Wed, 16 Dec 2026 19:09:24 GMT",
+    "Server": "Tengine"
+   }
+  },
+  {
+   "source": "tencent",
+   "url": "https://proxy.finance.qq.com/ifzqgtimg/appstock/app/newfqkline/get",
+   "params": "{'_var': 'kline_dayqfq', 'param': 'sz300750,day,2026-08-20,2026-12-16,640,qfq', 'r': '0.8205512681390605'}",
+   "status": 200,
+   "bytes": 59078,
+   "elapsed_s": 0.554,
+   "headers": {
+    "Content-Type": "text/html; charset=UTF-8",
+    "Date": "Wed, 16 Dec 2026 19:09:26 GMT",
+    "Server": "TAPISIX"
+   }
+  }
+ ],
+ "note_tx_rows": "Tencent endpoint ignored start_date and returned latest 640 rows ending 2026-12-16; analysis used last 60 union days. series.json trimmed to fetch window 2026-08-20..2026-12-16 (79 trading days)."
+}

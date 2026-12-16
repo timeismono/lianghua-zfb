@@ -51,3 +51,63 @@ S02.2 结论不变：704 尝试 FDR 无显著、封存 IC -0.189/-0.122、新评
 - ETF 指数成分关联、公司别名库扩充、情绪人工评估、定时调度（默认关，生产独立授权）未做。
 - 费率缺失、幸存者偏差、Docker PG 补验为跨阶段遗留。
 - 生产未启用任何开关；不合并 main；停等验收，不进 S03。
+
+## S02.3 收尾封版（2026-12-17，FINAL ACCEPTANCE & ENGINEERING CLOSEOUT）
+
+### Git 交付凭证
+- Branch: feature/quant-lab-2-s02-3-financial-news-center
+- Base Commit SHA: ce117ac96e61b891feb64c238bcfcfd927d0bceb（S02.2）
+- S02.3 首版 Commit: ecfc6074307c69d054a4525c3a48eb121c29e1fa（30 文件 +2135/-2，远程核对一致）
+- Final Commit SHA: 本收尾提交（见 HANDOFF 与远程 HEAD 核对记录）
+- Remote HEAD: 推送后 ls-remote 核对（main 仍 a0da1a2，未合并、未强推、历史分支保留）
+- Working Tree: 收尾开始时干净，无未提交用户修改被覆盖
+- 敏感扫描: 无 .env/API Key/真实密码入 Git（仅 .env.example 与 .secrets/.gitkeep）
+
+### 任务二 Docker PostgreSQL：BLOCKED（待所有者 PC）
+开发 VM 无 Docker，无法访问所有者 Windows Docker；嵌入式 PG 16.2 升/降/升不替代。
+可执行 PowerShell 验收步骤（A 环境检查 B 隔离启动 C 迁移 D 测试 E 输出，含 compose
+未透传 QUANT2/NEWS/AKSHARE 开关的 override 补丁、独立 Project/独立卷/回滚仅隔离库）
+见 DOCKER-PG-ACCEPTANCE.md。所有者回报真实结果前不得标 PASS。
+
+### 任务三 授权矩阵
+DATA-SOURCE-LICENSE-MATRIX.md（11 源，查询日期 2026-12-17）：GDELT ALLOWED（附署名）；
+AKShare/RSSHub CONDITIONAL；新浪/腾讯/Google News RSS RESTRICTED（非开放 API/个人非商业
+阅读器条款，落库+情绪+展示超出授权，个人研究须自担风险、不得商业/分发）；
+Finnhub/Tushare/NewsAPI/NewsData KEY_REQUIRED（未采购，付费档亦多为个人许可）；
+Baostock UNKNOWN。开源许可证不等于数据商业授权。
+
+### 任务四 新浪腾讯交叉复核
+CROSS-CHECK-REVIEW.md：扩至 30 证券（股票18/ETF6/指数6）×60 交易日=1800 证券日，
+日期匹配 100%、价格 MAE≈0.0005（指数/ETF 精度差）、原始响应留存 cross-check-raw/。
+结论 INSUFFICIENT_EVIDENCE（独立性）：一致性强但无法排除共同上游/交易所行情再分发，
+不得把两源当两份独立证据。此前 33 日收盘差 0.0 仅证明单样本一致性。
+
+### 任务五 情绪人工评估：样本就绪，准确率 NOT_TESTED
+NEWS-ANNOTATION-SAMPLE.csv 260 条真实新闻分层抽样（真实池 747 去重后抽样，
+google_news_rss 171/akshare_news 89，标注列全空、无 AI 分数列）+ GUIDE（盲标、
+≥20% 双人复核、仲裁）+ EVALUATION（指标定义）+ backend/scripts/eval_news_sentiment.py
+（自测 PASS，空标注退出码 2 报 NOT_TESTED）。人工标签 0/260，未虚构；等所有者标注。
+
+### 任务六 基金关联质量
+33 条全查口径：总量 33、证据完整 33（holds 贵州茅台 600519 weight=8.78%
+period=2025年1季度股票投资明细）、证据缺失 0、时间假设 33（全部
+ASSUMED_AVAILABLE_AT，真实披露时间未知）、关联错误 0（代码/名称/权重/披露期与
+110011 持仓披露 123 条一致）、置信度分布单一值 0.75。无当前持仓回填历史、
+无基金名推测。仅单基金验证，全市场基金关联能力未完成验证。
+
+### 任务七 安全门禁复核
+九开关代码默认全 False（config.py 核对）；QUANT2 关时 API 404、NEWS 关时采集 409；
+Key 仅环境变量不入 Git/日志；SSRF 白名单+私网拦截、HTML 清洗、新闻不可信输入
+防注入、登录+CSRF 由 backend 87 测试覆盖。情绪不入评分、无信号、不改持仓账本、
+不接交易、不启生产调度。
+
+### 回归（2026-12-17 收尾重跑）
+backend 87 passed、quant 22 passed、frontend build PASS（真实命令与环境见上；
+PG 集成/Alembic 升降为嵌入式真实 PG 证据，Docker 项 BLOCKED 单列）。
+
+### 三维度判定
+- A 工程交付: CONDITIONAL_PASS（Git/迁移/安全/回归/文档齐；Docker PG BLOCKED 待所有者）
+- B 数据质量: CONDITIONAL_PASS（授权矩阵/交叉复核/基金关联/时间字段/去重/降级完成；
+  新浪腾讯独立性 INSUFFICIENT_EVIDENCE、Google News 等源授权 RESTRICTED）
+- C 研究质量: PARTIAL（260 样本与评估体系就绪；人工标签 0，准确率 NOT_TESTED，不 PASS）
+- 总体维持 CONDITIONAL_PASS，不美化；停等所有者正式验收，不进 S02.4/S03、不合并 main。
