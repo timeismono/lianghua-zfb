@@ -135,6 +135,16 @@ def create_backtest(payload: BacktestCreate, response: Response,
     return _create(payload, user, db, response)
 
 
+@router.get("/quant/jobs")
+def list_jobs(limit: int = 50, user: User = Depends(get_current_user),
+              db: Session = Depends(get_db)):
+    """Read-only research history for the Quant Lab UI (owner-isolated)."""
+    limit = max(1, min(limit, 200))
+    jobs = db.scalars(select(QuantJob).where(QuantJob.owner_id == user.id)
+                      .order_by(QuantJob.created_at.desc()).limit(limit)).all()
+    return [_job_out(job) for job in jobs]
+
+
 @router.get("/quant/jobs/{job_id}")
 def get_job(job_id: str, user: User = Depends(get_current_user),
             db: Session = Depends(get_db)):
