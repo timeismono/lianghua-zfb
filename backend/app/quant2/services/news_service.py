@@ -15,7 +15,8 @@ from app.models import (Quant2Etf, Quant2Fund, Quant2FundHolding, Quant2NewsEnti
                         Quant2NewsEvent, Quant2NewsFetchRun, Quant2NewsItem,
                         Quant2NewsSentiment, Quant2NewsSource)
 from ..providers.news_providers import NewsRecord
-from ..security_identity import extract_code_mentions, normalize_security
+from ..security_identity import (extract_code_mentions, identity_from_stored,
+                                 normalize_security)
 
 MODEL_NAME, MODEL_VERSION = "rule_baseline", "rule-v1"
 
@@ -338,27 +339,30 @@ def holding_freshness(h: Quant2FundHolding, as_of: date | None) -> tuple[str, in
 
 
 def _link_entities(db: Session, item: Quant2NewsItem, text: str, ind_names: list[str]):
-    """Entity linking (S02.3-B, identity-hardened in S02.3-C). Every link is
-    validated against a real DB profile/holding; nothing is inferred from
-    keywords, fund-company names, or industry names (industry-only news
-    yields industry links only). Company links carry the qualified security
-    identity (market:code, e.g. SH:688041 / HK:00700) as entity_id - a bare
-    6-digit number is never the unique identifier. Historical names from
-    different report periods of the SAME security are aliases of one entity
-    (e.g. 603501 韦尔股份/豪威集团), evidenced by the holdings themselves."""
+    """Entity linking (S02.3-B/C, identity-standardized in S02.3-D).
+    Every link is validated against a real DB profile/holding; nothing
+    is inferred from keywords, fund-company names, or industry names
+    (industry-only news yields industry links only). Company links carry
+    security_id (MARKET:CODE, e.g. CN_SH:688041 / HK:00175) as entity_id.
+    Stored market/security_id are authoritative: UNKNOWN-market holdings
+    (legacy, possibly zfill-polluted) never get high-confidence code
+    matches and are not reinterpreted. Same-name securities in different
+    markets stay separate entities; a name-only match hitting several
+    markets is downgraded as ambiguous. Historical names of the SAME
+    security are aliases (603501 韦尔股份/豪威集团)."""
     basis = content_basis(item.title, item.summary)
     mentions = extract_code_mentions(text)
     codes = sorted({m.identity.code for m in mentions if len(m.identity.code) == 6})
 
     holdings = list(db.scalars(select(Quant2FundHolding).where(
         Quant2FundHolding.security_name.is_not(None)).limit(20000)))
-    # Group by qualified security identity; collect alias names per security.
+    # Group by security_id; collect alias names per security.
     securities: dict[str, dict] = {}
     for h in holdings:
-        ident = normalize_security(h.security_code)
+        ident = identity_from_stored(h.market, h.security_code, h.security_id)
         if ident is None:
             continue
-        sec = securities.setdefault(ident.qualified_id, {
+        sec = securities.setdefault(ident.security_id, {
             "identity": ident, "holdings": [], "names": {}})
         sec["holdings"].append(h)
         nm = (h.security_name or "").strip()
@@ -372,27 +376,52 @@ def _link_entities(db: Session, item: Quant2NewsItem, text: str, ind_names: list
             if sec["names"] else sec["identity"].code
         sec["aliases"] = sorted(sec["names"], key=lambda n: sec["names"][n])
 
-    matched: dict[str, tuple[dict, str]] = {}  # qualified_id -> (sec, how)
+    # security_id -> (sec, how, confidence). Code matches require a
+    # confirmed market on both sides; UNKNOWN holdings match by name
+    # only, at low confidence, until re-sync repairs their identity.
+    matched: dict[str, tuple[dict, str, float]] = {}
     for m in mentions:
-        sec = securities.get(m.identity.qualified_id)
+        sec = securities.get(m.identity.security_id)
         if sec is not None:
-            matched[m.identity.qualified_id] = (
-                sec, f"security code '{m.matched_text}' ({m.identity.qualified_id}) in news text")
+            matched[m.identity.security_id] = (
+                sec, f"security code '{m.matched_text}' "
+                     f"({m.identity.security_id}) in news text",
+                0.9 if m.explicit_market else 0.85)
+    # name -> securities, for same-name cross-market disambiguation
+    name_hits: dict[str, list[str]] = {}
     for qid, sec in securities.items():
         for alias in sec["aliases"]:
             if len(alias) >= 3 and alias in text:
-                how = f"company name '{alias}' in news text"
-                if alias != sec["canonical_name"]:
-                    how += f" (historical name of {qid}, current disclosure name '{sec['canonical_name']}')"
-                matched.setdefault(qid, (sec, how))
-                break
+                name_hits.setdefault(alias, []).append(qid)
+    for alias, qids in name_hits.items():
+        if any(qid in matched for qid in qids):
+            continue  # explicit code already disambiguated this name
+        ambiguous = len(qids) > 1
+        for qid in qids:
+            if qid in matched:
+                continue  # code evidence already stronger
+            sec = securities[qid]
+            how = f"company name '{alias}' in news text"
+            if alias != sec["canonical_name"]:
+                how += (f" (historical name of {qid}, current disclosure "
+                        f"name '{sec['canonical_name']}')")
+            if ambiguous:
+                how += (f"; AMBIGUOUS same name across markets {sorted(qids)}"
+                        " - not merged, confidence downgraded")
+            if sec["identity"].market == "UNKNOWN":
+                how += ("; holding market UNKNOWN (legacy identity pending "
+                        "re-sync repair) - no code match, low confidence")
+                conf = 0.5
+            else:
+                conf = 0.6 if ambiguous else 0.85
+            matched[qid] = (sec, how, conf)
 
     # Direct fund / ETF mentions: code or exact name, validated by profile.
     funds = {f.code: f for f in db.scalars(select(Quant2Fund)).all()
              if _valid_name(f.code, f.name)}
     etfs = {e.code: e for e in db.scalars(select(Quant2Etf)).all()
             if _valid_name(e.code, e.name)}
-    company_codes = {sec["identity"].code for sec, _ in matched.values()}
+    company_codes = {sec["identity"].code for sec, _, _ in matched.values()}
     for code in codes:
         ambiguous = code in company_codes
         if code in funds:
@@ -420,10 +449,11 @@ def _link_entities(db: Session, item: Quant2NewsItem, text: str, ind_names: list
     # LATEST time-valid report period (not an arbitrary quarter's weight).
     as_of = (item.published_at or item.fetched_at)
     as_of = as_of.date() if as_of else None
-    for qid, (sec, how) in list(matched.items())[:10]:
-        _link(db, item, "company", qid, sec["canonical_name"], "mentions", 0.85,
-              "holding_disclosure_match",
-              f"{how}; market={sec['identity'].market} code={sec['identity'].code}; "
+    for qid, (sec, how, match_conf) in list(matched.items())[:10]:
+        _link(db, item, "company", qid, sec["canonical_name"], "mentions",
+              match_conf, "holding_disclosure_match",
+              f"{how}; security_id={qid} market={sec['identity'].market} "
+              f"exchange={sec['identity'].exchange} code={sec['identity'].code}; "
               f"aliases={sec['aliases']}; present in {len(sec['holdings'])} real "
               f"fund-holding disclosure(s); content_basis={basis}")
         by_fund: dict[str, list[Quant2FundHolding]] = {}
@@ -444,6 +474,7 @@ def _link_entities(db: Session, item: Quant2NewsItem, text: str, ind_names: list
             _, h, hbasis, avail, note = max(valid, key=lambda v: v[0])
             fresh, age = holding_freshness(h, as_of)
             conf = 0.75 if hbasis == "disclosed_on" else 0.6
+            conf = min(conf, match_conf)  # identity uncertainty propagates
             if fresh == "expired":
                 conf = min(conf, 0.5)
             _link(db, item, "fund", fund_code, fund.name,

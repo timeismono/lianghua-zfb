@@ -34,9 +34,14 @@ def _seed(db, etf_name="半导体设备ETF招商", etf_quality="PASS"):
                        ("603986", "兆易创新"), ("688012", "中微公司"),
                        ("688981", "中芯国际"), ("002371", "北方华创"),
                        ("603160", "汇顶科技")]:
+        # post-S02.3-D standardized identity (raw upstream form preserved)
+        market = "CN_SZ" if code.startswith("0") else "CN_SH"
         db.add(Quant2FundHolding(
             fund_code="012650", report_period="2025年4季度", disclosed_on=None,
-            security_code=code, security_name=name, weight_pct=Decimal("5.0"),
+            raw_security_code=code, security_code=code, market=market,
+            exchange="SZSE" if market == "CN_SZ" else "SSE",
+            security_id=f"{market}:{code}",
+            security_name=name, weight_pct=Decimal("5.0"),
             source="akshare", quality_status="WARNING"))
     db.commit()
 
@@ -63,14 +68,14 @@ def _links(db, item):
 
 # --- security identity unit rules ---
 def test_security_identity_markets_and_hk_padding():
-    assert normalize_security("688041").qualified_id == "SH:688041"
-    assert normalize_security("002371").qualified_id == "SZ:002371"
-    assert normalize_security("830799").qualified_id == "BJ:830799"
+    assert normalize_security("688041").qualified_id == "CN_SH:688041"
+    assert normalize_security("002371").qualified_id == "CN_SZ:002371"
+    assert normalize_security("830799").qualified_id == "CN_BJ:830799"
     assert normalize_security("00700").qualified_id == "HK:00700"
     assert normalize_security("700").qualified_id == "HK:00700"
     assert normalize_security("HK:00700").qualified_id == "HK:00700"
-    assert normalize_security("688041.SH").qualified_id == "SH:688041"
-    assert normalize_security("sh688041").qualified_id == "SH:688041"
+    assert normalize_security("688041.SH").qualified_id == "CN_SH:688041"
+    assert normalize_security("sh688041").qualified_id == "CN_SH:688041"
     # A+H same issuer = two distinct securities, never merged
     assert normalize_security("601398").qualified_id != normalize_security("01398").qualified_id
     # storage canonicalisation never corrupts HK codes (old zfill(6) bug)
@@ -81,7 +86,7 @@ def test_security_identity_markets_and_hk_padding():
     # bare <=5-digit numbers in text are NOT extracted (dates/amounts)
     assert extract_code_mentions("成交额00700万元 2026年") == []
     ms = extract_code_mentions("海光信息(688041.SH)与腾讯控股(00700.HK)")
-    assert {m.identity.qualified_id for m in ms} == {"SH:688041", "HK:00700"}
+    assert {m.identity.qualified_id for m in ms} == {"CN_SH:688041", "HK:00700"}
     assert all(m.explicit_market for m in ms)
 
 
@@ -91,17 +96,17 @@ def test_stock_code_and_name_matching(db_session_factory):
         _seed(db)
         by_code = _news(db, "688041主力资金净卖出2.25亿元")
         links = _links(db, by_code)
-        assert ("company", "SH:688041", "mentions") in links
-        assert links[("company", "SH:688041", "mentions")].entity_name == "海光信息"
+        assert ("company", "CN_SH:688041", "mentions") in links
+        assert links[("company", "CN_SH:688041", "mentions")].entity_name == "海光信息"
         fund = links[("fund", "012650", "holds_mentioned_company")]
-        assert "SH:688041" in fund.evidence and "holding_freshness=recent" in fund.evidence
+        assert "CN_SH:688041" in fund.evidence and "holding_freshness=recent" in fund.evidence
         by_name = _news(db, "海光信息发布新一代DCU产品")
         links2 = _links(db, by_name)
-        assert ("company", "SH:688041", "mentions") in links2
+        assert ("company", "CN_SH:688041", "mentions") in links2
         assert ("fund", "012650", "holds_mentioned_company") in links2
         # SZ market distinguished by prefix
         sz = _news(db, "北方华创(002371)盘中涨停")
-        assert ("company", "SZ:002371", "mentions") in _links(db, sz)
+        assert ("company", "CN_SZ:002371", "mentions") in _links(db, sz)
 
 
 # --- C: historical name / alias = one entity ---
@@ -120,7 +125,7 @@ def test_historical_name_alias_single_entity(db_session_factory):
         for title in ("韦尔股份发布年报", "豪威集团发布年报", "603501异动"):
             item = _news(db, title)
             companies = [k for k in _links(db, item) if k[0] == "company"]
-            assert companies == [("company", "SH:603501", "mentions")], title
+            assert companies == [("company", "CN_SH:603501", "mentions")], title
             link = _links(db, item)[companies[0]]
             assert link.entity_name == "豪威集团"  # latest-period canonical name
             assert "韦尔股份" in link.evidence and "豪威集团" in link.evidence
@@ -191,7 +196,7 @@ def test_same_name_two_markets_not_merged(db_session_factory):
         db.commit()
         item = _news(db, "工商银行发布业绩")
         companies = {k[1] for k in _links(db, item) if k[0] == "company"}
-        assert companies == {"SH:601398", "HK:01398"}
+        assert companies == {"CN_SH:601398", "HK:01398"}
 
 
 # --- fund code matching ---
@@ -230,7 +235,7 @@ def test_ingest_idempotent_and_metadata_only(db_session_factory):
             Quant2NewsSentiment.scope == "overall"))
         assert "content_basis=metadata_only" in sent.reasoning
         links = _links(db, item)
-        assert ("company", "SH:688041", "mentions") in links
+        assert ("company", "CN_SH:688041", "mentions") in links
         n = len(links)
         news_service.analyze_and_link(db, item); db.commit()
         assert len(_links(db, item)) == n  # re-analysis idempotent
@@ -267,11 +272,13 @@ def test_company_api_qualified_symbol(client, db_session_factory, monkeypatch):
         _seed(db)
         _news(db, "海光信息(688041)发布新产品")
     login(client)
-    for sym in ("688041", "SH:688041", "688041.SH"):
+    for sym in ("688041", "CN_SH:688041", "SH:688041", "688041.SH"):
         r = client.get(f"/api/v1/quant2/news/company/{sym}")
         assert r.status_code == 200, sym
         body = r.json()
-        assert body["qualified_id"] == "SH:688041" and len(body["news"]) == 1
+        assert body["qualified_id"] == "CN_SH:688041" and len(body["news"]) == 1
         assert body["news"][0]["content_basis"] == "metadata_only"
         assert body["news"][0]["has_full_text"] is False
-    assert client.get("/api/v1/quant2/news/company/abc").status_code == 422
+    # bare US ticker is a valid identity now; true garbage still 422
+    assert client.get("/api/v1/quant2/news/company/AAPL").json()["security_id"] == "US:AAPL"
+    assert client.get("/api/v1/quant2/news/company/12ab34").status_code == 422

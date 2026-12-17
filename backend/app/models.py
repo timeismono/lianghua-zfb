@@ -315,7 +315,14 @@ class Quant2FundHolding(Base):
     report_period: Mapped[str] = mapped_column(String(40), nullable=False)
     disclosed_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     asset_type: Mapped[str] = mapped_column(String(24), nullable=False, default="stock")
+    # S02.3-D security identity: raw upstream code preserved verbatim;
+    # security_code canonical per market (mainland 6 / HK 5 / US ticker);
+    # market CN_SH/CN_SZ/CN_BJ/HK/US/UNKNOWN; security_id "MARKET:CODE".
+    raw_security_code: Mapped[str | None] = mapped_column(String(32), nullable=True)
     security_code: Mapped[str | None] = mapped_column(String(12), nullable=True)
+    market: Mapped[str] = mapped_column(String(16), nullable=False, default="UNKNOWN", index=True)
+    exchange: Mapped[str] = mapped_column(String(16), nullable=False, default="UNKNOWN")
+    security_id: Mapped[str | None] = mapped_column(String(48), nullable=True, index=True)
     security_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
     weight_pct: Mapped[Decimal | None] = mapped_column(Numeric(10, 4), nullable=True)
     shares: Mapped[Decimal | None] = mapped_column(Numeric(24, 4), nullable=True)
@@ -323,7 +330,8 @@ class Quant2FundHolding(Base):
     source: Mapped[str] = mapped_column(String(40), nullable=False)
     fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
     quality_status: Mapped[str] = mapped_column(String(16), nullable=False, default="UNKNOWN")
-    __table_args__ = (UniqueConstraint("fund_code", "report_period", "asset_type", "security_code", "source", name="uq_q2_holding"),)
+    __table_args__ = (UniqueConstraint("fund_code", "report_period", "asset_type", "market",
+                                       "security_code", "source", name="uq_q2_holding"),)
 
 
 class Quant2DataSource(Base):

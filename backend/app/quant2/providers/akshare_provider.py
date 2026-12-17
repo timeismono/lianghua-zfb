@@ -15,7 +15,7 @@ from decimal import Decimal, InvalidOperation
 from app.config import settings
 from .base import (DailyBar, DataProvider, EtfRecord, FundRecord, HoldingRecord,
                    NavRecord, ProviderUnavailable, infer_share_class)
-from ..security_identity import canonical_storage_code
+from ..security_identity import normalize_security
 
 def _dec(v) -> Decimal | None:
     try:
@@ -216,11 +216,21 @@ class AkshareProvider(DataProvider):
                 if col in df.columns:
                     disclosed = _date(r.get(col))
                     if disclosed: break
+            # S02.3-D: preserve the RAW upstream code verbatim. Probed
+            # 2026-12-17 (012650/2025, 183 rows): eastmoney returns HK
+            # codes as 5-digit strings ('00981'/'00175'/'00425') and
+            # mainland codes as 6-digit strings, so raw length is market
+            # metadata. Never zfill across markets (pre-S02.3-C bug:
+            # HK 00175 -> '000175', indistinguishable from Shenzhen).
+            raw_code = str(r["股票代码"]).strip()
+            ident = normalize_security(raw_code)
             out.append(HoldingRecord(
                 fund_code=code, report_period=str(r.get("季度") or year),
-                # S02.3-C: never zfill(6) - HK 00700 would corrupt to 000700
-                # (looks like SZ A-share). A-share 6 digits, HK 5 zero-padded.
-                security_code=canonical_storage_code(str(r["股票代码"])),
+                raw_security_code=raw_code or None,
+                security_code=ident.code if ident else None,
+                market=ident.market if ident else "UNKNOWN",
+                exchange=ident.exchange if ident else "UNKNOWN",
+                security_id=ident.security_id if ident else None,
                 security_name=str(r["股票名称"]),
                 weight_pct=_dec(r.get("占净值比例")), shares=_dec(r.get("持股数")),
                 market_value_cny=_dec(r.get("持仓市值")), disclosed_on=disclosed))

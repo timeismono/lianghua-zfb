@@ -42,6 +42,9 @@ class HoldingRecord:
     security_code: str | None = None; security_name: str | None = None
     weight_pct: Decimal | None = None; shares: Decimal | None = None
     market_value_cny: Decimal | None = None; disclosed_on: date | None = None
+    # S02.3-D identity: raw upstream code + standardized market identity
+    raw_security_code: str | None = None; market: str = "UNKNOWN"
+    exchange: str = "UNKNOWN"; security_id: str | None = None
 
 def infer_share_class(name: str) -> str | None:
     m = re.search(r"([A-Za-z])\s*$", name.strip())

@@ -291,27 +291,42 @@ def news_industry_impact(db: Session = Depends(get_db), user: User = Depends(get
 @router.get("/quant2/news/company/{symbol}")
 def news_company(symbol: str, db: Session = Depends(get_db),
                  user: User = Depends(get_current_user)):
-    # S02.3-C: accept 688041 / SH:688041 / 688041.SH / 00700 / HK:00700.
-    # Company links store qualified market:code; legacy bare-code links
-    # (pre-C) are still matched for backward compatibility.
+    # S02.3-D: accept 688041 / CN_SH:688041 / SH:688041 / 688041.SH /
+    # 00175 / HK:00175 / AAPL / US:AAPL. Company links store security_id
+    # (MARKET:CODE); pre-D spellings (SH:688041, bare code) still match.
     ident = normalize_security(symbol)
     if ident is None:
         raise HTTPException(422, f"unrecognised security code: {symbol}")
     ids = select(Quant2NewsEntityLink.news_id).where(
         Quant2NewsEntityLink.entity_type == "company",
-        Quant2NewsEntityLink.entity_id.in_([ident.qualified_id, ident.code]))
+        Quant2NewsEntityLink.entity_id.in_(ident.legacy_ids()))
     rows = list(db.scalars(select(Quant2NewsItem).where(Quant2NewsItem.id.in_(ids))
                            .order_by(Quant2NewsItem.fetched_at.desc()).limit(100)))
+    # Holdings evidence by confirmed identity; legacy UNKNOWN rows whose
+    # stored code could be this security (incl. zfill-polluted HK form)
+    # are included but flagged market=UNKNOWN, never silently claimed.
+    legacy_codes = {ident.code}
+    if ident.market == "HK":
+        legacy_codes.add("0" + ident.code)
     holdings = list(db.scalars(select(Quant2FundHolding).where(
-        Quant2FundHolding.security_code == ident.code).limit(50)))
+        (Quant2FundHolding.security_id == ident.security_id)
+        | ((Quant2FundHolding.market == "UNKNOWN")
+           & Quant2FundHolding.security_code.in_(sorted(legacy_codes)))
+    ).limit(50)))
     return {"symbol": ident.code, "market": ident.market,
-            "qualified_id": ident.qualified_id,
+            "exchange": ident.exchange, "security_id": ident.security_id,
+            "qualified_id": ident.security_id,
             "news": [_item_out(db, r) for r in rows],
-            "fund_holdings_evidence": [{"fund_code": h.fund_code, "security_name": h.security_name,
-                                        "weight_pct": dec(h.weight_pct),
-                                        "report_period": h.report_period,
-                                        "disclosed_on": h.disclosed_on.isoformat() if h.disclosed_on else None}
-                                       for h in holdings]}
+            "fund_holdings_evidence": [
+                {"fund_code": h.fund_code, "security_name": h.security_name,
+                 "raw_security_code": h.raw_security_code,
+                 "security_code": h.security_code, "market": h.market,
+                 "exchange": h.exchange, "security_id": h.security_id,
+                 "weight_pct": dec(h.weight_pct),
+                 "report_period": h.report_period,
+                 "disclosed_on": h.disclosed_on.isoformat() if h.disclosed_on else None,
+                 "quality_status": h.quality_status}
+                for h in holdings]}
 
 @router.get("/quant2/news/fund/{fund_code}")
 def news_fund(fund_code: str, db: Session = Depends(get_db),
@@ -337,9 +352,13 @@ def _fund_intelligence(db: Session, fund_code: str) -> dict:
             "fund": ({"name": fund.name, "fund_type": fund.fund_type, "company": fund.company}
                      if fund else None),
             "news": [_item_out(db, r) for r in rows],
-            "holdings": [{"security_code": h.security_code, "security_name": h.security_name,
+            "holdings": [{"raw_security_code": h.raw_security_code,
+                          "security_code": h.security_code, "market": h.market,
+                          "exchange": h.exchange, "security_id": h.security_id,
+                          "security_name": h.security_name,
                           "weight_pct": dec(h.weight_pct), "report_period": h.report_period,
                           "disclosed_on": h.disclosed_on.isoformat() if h.disclosed_on else None,
+                          "quality_status": h.quality_status,
                           "source": h.source} for h in holdings],
             "note": "links require holding-disclosure evidence; fund name alone never implies holdings"}
 

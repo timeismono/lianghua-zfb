@@ -9,6 +9,7 @@ from app.models import (Quant2DataQuality, Quant2DataSource, Quant2Etf, Quant2Et
                         Quant2Fund, Quant2FundHolding, Quant2FundNav, Quant2Index,
                         Quant2IndexDaily, Quant2SyncRun)
 from ..providers.base import DataProvider, ProviderUnavailable, UnsupportedCapability
+from ..security_identity import classify_legacy_stored_code, normalize_security
 from .quality_service import INVALID, check_nav_series, row_status
 
 def _now(): return datetime.now(timezone.utc)
@@ -253,11 +254,37 @@ def sync_market(db: Session, provider: DataProvider, etf_codes: list[str],
         return _finish(db, run, "failed", "; ".join(errors))
     return _finish(db, run, "partial" if errors else "succeeded", "; ".join(errors) or None)
 
-def holding_quality_status(disclosed_on) -> str:
-    """PASS only with a real disclosure date. Unknown disclosed_on is WARNING:
-    the row is a current research clue, never historical-backtest usable, and
-    report_period/fetched_at must not impersonate the disclosure date."""
-    return "PASS" if disclosed_on is not None else "WARNING"
+def holding_quality_status(disclosed_on, market: str = "UNKNOWN") -> str:
+    """PASS only with a real disclosure date AND a confirmed market.
+    Unknown disclosed_on is WARNING: the row is a current research clue,
+    never historical-backtest usable, and report_period/fetched_at must
+    not impersonate the disclosure date (S02.3-B/D)."""
+    if disclosed_on is None or market == "UNKNOWN":
+        return "WARNING"
+    return "PASS"
+
+def _legacy_repair_candidate(db, code, r, provider_name):
+    """Pre-S02.3-D row (market UNKNOWN) that this fresh upstream row
+    proves: same fund/period/asset/source, stored code is either the
+    canonical code (e.g. SZ '000021' awaiting market) or the zfill(6)
+    pollution of an HK code ('000175' for HK:00175), AND the security
+    name matches. Market comes from the raw upstream code form, name is
+    corroboration only. Repaired in place: history preserved, no dup."""
+    codes = {r.security_code}
+    if r.market == "HK" and r.security_code:
+        codes.add("0" + r.security_code)
+    cands = list(db.scalars(select(Quant2FundHolding).where(
+        Quant2FundHolding.fund_code == code,
+        Quant2FundHolding.report_period == r.report_period,
+        Quant2FundHolding.asset_type == r.asset_type,
+        Quant2FundHolding.market == "UNKNOWN",
+        Quant2FundHolding.security_code.in_(sorted(codes)),
+        Quant2FundHolding.source == provider_name)))
+    for c in cands:
+        if (c.security_name or "").strip() == (r.security_name or "").strip() \
+                and (r.security_name or "").strip():
+            return c
+    return None
 
 def sync_holdings(db: Session, provider: DataProvider, code: str, year: str) -> Quant2SyncRun:
     run = _start_run(db, "sync_holdings", provider.name, {"code": code, "year": year})
@@ -267,29 +294,92 @@ def sync_holdings(db: Session, provider: DataProvider, code: str, year: str) -> 
         for r in rows:
             if not r.security_code or not r.report_period:
                 run.invalid += 1; continue
+            if r.market == "UNKNOWN":
+                # Provider did not standardize: derive only from raw form
+                # (length is metadata) or unambiguous stored form.
+                ident = (normalize_security(r.raw_security_code)
+                         if r.raw_security_code
+                         else classify_legacy_stored_code(r.security_code))
+                if ident is not None and ident.market != "UNKNOWN":
+                    r.market, r.exchange = ident.market, ident.exchange
+                    r.security_code, r.security_id = ident.code, ident.security_id
             exists = db.scalar(select(Quant2FundHolding).where(
                 Quant2FundHolding.fund_code == code, Quant2FundHolding.report_period == r.report_period,
                 Quant2FundHolding.asset_type == r.asset_type,
+                Quant2FundHolding.market == r.market,
                 Quant2FundHolding.security_code == r.security_code,
                 Quant2FundHolding.source == provider.name))
+            repaired = False
+            if exists is None and r.market != "UNKNOWN":
+                exists = _legacy_repair_candidate(db, code, r, provider.name)
+                repaired = exists is not None
             if exists is None:
-                db.add(Quant2FundHolding(fund_code=code, report_period=r.report_period,
-                                         disclosed_on=r.disclosed_on, asset_type=r.asset_type,
-                                         security_code=r.security_code, security_name=r.security_name,
-                                         weight_pct=r.weight_pct, shares=r.shares,
-                                         market_value_cny=r.market_value_cny, source=provider.name,
-                                         fetched_at=_now(),
-                                         quality_status=holding_quality_status(r.disclosed_on)))
+                db.add(Quant2FundHolding(
+                    fund_code=code, report_period=r.report_period,
+                    disclosed_on=r.disclosed_on, asset_type=r.asset_type,
+                    raw_security_code=r.raw_security_code,
+                    security_code=r.security_code, market=r.market,
+                    exchange=r.exchange, security_id=r.security_id,
+                    security_name=r.security_name,
+                    weight_pct=r.weight_pct, shares=r.shares,
+                    market_value_cny=r.market_value_cny, source=provider.name,
+                    fetched_at=_now(),
+                    quality_status=holding_quality_status(r.disclosed_on, r.market)))
+                db.flush()
                 run.inserted += 1
+            elif repaired:
+                # Standardize identity in place; keep row id and history.
+                exists.raw_security_code = r.raw_security_code
+                exists.security_code = r.security_code
+                exists.market = r.market
+                exists.exchange = r.exchange
+                exists.security_id = r.security_id
+                exists.weight_pct = r.weight_pct
+                exists.shares = r.shares
+                exists.market_value_cny = r.market_value_cny
+                if exists.disclosed_on is None:
+                    exists.disclosed_on = r.disclosed_on
+                exists.quality_status = holding_quality_status(
+                    exists.disclosed_on, exists.market)
+                exists.fetched_at = _now(); run.updated += 1
             elif exists.disclosed_on is None and r.disclosed_on is not None:
                 exists.disclosed_on = r.disclosed_on
-                exists.quality_status = holding_quality_status(r.disclosed_on)
+                if exists.raw_security_code is None:
+                    exists.raw_security_code = r.raw_security_code
+                exists.quality_status = holding_quality_status(
+                    r.disclosed_on, exists.market)
                 exists.fetched_at = _now(); run.updated += 1
-            else: run.skipped += 1
+            else:
+                if exists.raw_security_code is None and r.raw_security_code:
+                    exists.raw_security_code = r.raw_security_code
+                run.skipped += 1
         db.commit()
         return _finish(db, run, "succeeded")
     except Exception as e:
         db.rollback(); return _finish(db, run, "failed", f"{type(e).__name__}: {e}")
+
+def holdings_quality_stats(db: Session, fund_code: str | None = None) -> dict:
+    """S02.3-D data-quality statistics: disclosure-date completeness and
+    market-identity distribution. disclosed_on NULL is reported, never
+    backfilled from report_period/fetched_at."""
+    stmt = select(Quant2FundHolding)
+    if fund_code:
+        stmt = stmt.where(Quant2FundHolding.fund_code == fund_code)
+    rows = list(db.scalars(stmt))
+    by_market: dict[str, int] = {}
+    for h in rows:
+        by_market[h.market] = by_market.get(h.market, 0) + 1
+    missing = sum(1 for h in rows if h.disclosed_on is None)
+    return {
+        "fund_code": fund_code, "total": len(rows),
+        "disclosed_on_known": len(rows) - missing,
+        "disclosed_on_missing": missing,
+        "by_market": by_market,
+        "unknown_market": by_market.get("UNKNOWN", 0),
+        "quality_warning": sum(1 for h in rows if h.quality_status == "WARNING"),
+        "note": "disclosed_on unknown stays NULL/WARNING; report_period and "
+                "fetched_at never impersonate the disclosure date",
+    }
 
 def record_source_health(db: Session, provider: DataProvider, enabled: bool) -> Quant2DataSource:
     h = provider.health()
