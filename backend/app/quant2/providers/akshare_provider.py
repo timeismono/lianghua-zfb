@@ -15,6 +15,7 @@ from decimal import Decimal, InvalidOperation
 from app.config import settings
 from .base import (DailyBar, DataProvider, EtfRecord, FundRecord, HoldingRecord,
                    NavRecord, ProviderUnavailable, infer_share_class)
+from ..security_identity import canonical_storage_code
 
 def _dec(v) -> Decimal | None:
     try:
@@ -217,7 +218,10 @@ class AkshareProvider(DataProvider):
                     if disclosed: break
             out.append(HoldingRecord(
                 fund_code=code, report_period=str(r.get("季度") or year),
-                security_code=str(r["股票代码"]).zfill(6), security_name=str(r["股票名称"]),
+                # S02.3-C: never zfill(6) - HK 00700 would corrupt to 000700
+                # (looks like SZ A-share). A-share 6 digits, HK 5 zero-padded.
+                security_code=canonical_storage_code(str(r["股票代码"])),
+                security_name=str(r["股票名称"]),
                 weight_pct=_dec(r.get("占净值比例")), shares=_dec(r.get("持股数")),
                 market_value_cny=_dec(r.get("持仓市值")), disclosed_on=disclosed))
         return out

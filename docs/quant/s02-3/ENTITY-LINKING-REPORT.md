@@ -103,3 +103,5 @@
 5. AKShare 限流状态随时变化；本次单次成功不代表持续可用。
 
 未修改 main、未部署生产、未合并、未删除现有数据、未开启定时任务、未升级核心依赖。等待项目所有者验收。
+
+> S02.3-C 补强见 [ENTITY-LINKING-C-REPORT.md](ENTITY-LINKING-C-REPORT.md)（证券身份/别名/时效/metadata-only）。

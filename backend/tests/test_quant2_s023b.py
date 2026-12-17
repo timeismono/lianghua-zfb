@@ -207,7 +207,7 @@ def test_entity_linking_code_name_company_holding(db_session_factory):
                           published=datetime(2026, 2, 1, tzinfo=timezone.utc))
         news_service.analyze_and_link(db, item); db.commit()
         links = _links(db, item)
-        assert ("company", "600519", "mentions") in links
+        assert ("company", "SH:600519", "mentions") in links
         assert ("fund", "012650", "mentions_code") in links
         assert ("etf", "510300", "mentions_code") in links
         assert ("fund", "110011", "mentions_name") in links
@@ -237,7 +237,7 @@ def test_entity_linking_time_validity(db_session_factory):
         old = _seed_news(db, "贵州茅台旧闻", published=datetime(2025, 6, 1, tzinfo=timezone.utc))
         news_service.analyze_and_link(db, old); db.commit()
         links = _links(db, old)
-        assert ("company", "600519", "mentions") in links
+        assert ("company", "SH:600519", "mentions") in links
         assert ("fund", "012650", "holds_mentioned_company") not in links
         # news after period end, disclosure unknown -> clue-only link
         new = _seed_news(db, "贵州茅台新闻", published=datetime(2026, 2, 1, tzinfo=timezone.utc))

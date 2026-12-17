@@ -23,6 +23,7 @@ from ..providers.base import ProviderUnavailable, UnsupportedCapability
 from ..providers.news_providers import (FinnhubNewsProvider, GdeltProvider,
                                         GoogleNewsRssProvider, RssHubProvider)
 from ..providers.registry import provider_out, record_result, sync_registry
+from ..security_identity import normalize_security
 from ..services import news_service
 
 def require_quant2_enabled():
@@ -179,6 +180,11 @@ def _item_out(db: Session, r: Quant2NewsItem) -> dict:
             "published_at": iso(r.published_at), "published_at_basis": r.published_at_basis,
             "fetched_at": iso(r.fetched_at), "available_at": iso(r.available_at),
             "content_hash": r.content_hash, "data_quality": r.data_quality,
+            # S02.3-C: no provider fetches full text; metadata_only means
+            # analysis is title/summary-level, never full-text.
+            "content_basis": (r.raw or {}).get("content_basis")
+                             or news_service.content_basis(r.title, r.summary),
+            "has_full_text": False,
             "duplicate_of": r.duplicate_of, "event_cluster_id": r.event_cluster_id,
             "similarity_score": dec(r.similarity_score), "dedup_method": r.dedup_method,
             "gdelt_tone": dec(r.gdelt_tone),
@@ -285,14 +291,22 @@ def news_industry_impact(db: Session = Depends(get_db), user: User = Depends(get
 @router.get("/quant2/news/company/{symbol}")
 def news_company(symbol: str, db: Session = Depends(get_db),
                  user: User = Depends(get_current_user)):
+    # S02.3-C: accept 688041 / SH:688041 / 688041.SH / 00700 / HK:00700.
+    # Company links store qualified market:code; legacy bare-code links
+    # (pre-C) are still matched for backward compatibility.
+    ident = normalize_security(symbol)
+    if ident is None:
+        raise HTTPException(422, f"unrecognised security code: {symbol}")
     ids = select(Quant2NewsEntityLink.news_id).where(
         Quant2NewsEntityLink.entity_type == "company",
-        Quant2NewsEntityLink.entity_id == symbol.zfill(6))
+        Quant2NewsEntityLink.entity_id.in_([ident.qualified_id, ident.code]))
     rows = list(db.scalars(select(Quant2NewsItem).where(Quant2NewsItem.id.in_(ids))
                            .order_by(Quant2NewsItem.fetched_at.desc()).limit(100)))
     holdings = list(db.scalars(select(Quant2FundHolding).where(
-        Quant2FundHolding.security_code == symbol.zfill(6)).limit(50)))
-    return {"symbol": symbol.zfill(6), "news": [_item_out(db, r) for r in rows],
+        Quant2FundHolding.security_code == ident.code).limit(50)))
+    return {"symbol": ident.code, "market": ident.market,
+            "qualified_id": ident.qualified_id,
+            "news": [_item_out(db, r) for r in rows],
             "fund_holdings_evidence": [{"fund_code": h.fund_code, "security_name": h.security_name,
                                         "weight_pct": dec(h.weight_pct),
                                         "report_period": h.report_period,
