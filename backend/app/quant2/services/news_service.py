@@ -6,12 +6,12 @@ News text is untrusted: HTML stripped, length capped, never executed.
 """
 from __future__ import annotations
 import hashlib, html, re, urllib.parse
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from difflib import SequenceMatcher
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-from app.models import (Quant2Fund, Quant2FundHolding, Quant2NewsEntityLink,
+from app.models import (Quant2Etf, Quant2Fund, Quant2FundHolding, Quant2NewsEntityLink,
                         Quant2NewsEvent, Quant2NewsFetchRun, Quant2NewsItem,
                         Quant2NewsSentiment, Quant2NewsSource)
 from ..providers.news_providers import NewsRecord
@@ -197,6 +197,12 @@ def ingest(db: Session, records: list[NewsRecord], run: Quant2NewsFetchRun) -> d
 
 def analyze_and_link(db: Session, item: Quant2NewsItem):
     text = f"{item.title} {item.summary or ''}"
+    already = db.scalar(select(Quant2NewsSentiment).where(
+        Quant2NewsSentiment.news_id == item.id,
+        Quant2NewsSentiment.scope == "overall")) is not None
+    if already:  # idempotent re-run: only entity linking (itself deduped)
+        _link_entities(db, item, text, [i for i, _ in match_industries(text)])
+        return
     score, conf, pos, neg = sentiment_of(text)
     industries = match_industries(text)
     events = classify_events(text)
@@ -227,7 +233,7 @@ def analyze_and_link(db: Session, item: Quant2NewsItem):
     for etype, econf, evidence in events:
         db.add(Quant2NewsEvent(news_id=item.id, event_type=etype,
                                event_confidence=Decimal(str(econf)), evidence=evidence))
-    _link_companies_and_funds(db, item, text, ind_names)
+    _link_entities(db, item, text, ind_names)
 
 def _link(db, item, etype, eid, ename, relation, conf, ev_source, evidence,
           exposure_type=None, exposure_weight=None, data_as_of=None,
@@ -249,28 +255,115 @@ def _link(db, item, etype, eid, ename, relation, conf, ev_source, evidence,
     db.add(row); db.flush()
     return row
 
-def _link_companies_and_funds(db: Session, item: Quant2NewsItem, text: str, ind_names: list[str]):
-    """Company evidence = security name/code appearing in text AND present in
-    real fund-holding disclosures. Fund link via that holding (disclosure
-    period kept; current holdings never backfilled to past news: link only
-    when news published_at >= disclosure period end approx, else basis
-    flagged and confidence lowered)."""
+CODE_RE = re.compile(r"(?<!\d)(\d{6})(?!\d)")
+
+def _valid_name(code: str, name: str | None) -> bool:
+    return bool(name and name.strip() and name.strip() != code)
+
+def parse_report_period_end(period: str | None) -> date | None:
+    """Best-effort report-period END date for time-validity checks only.
+    Never used as a disclosure date."""
+    if not period: return None
+    t = str(period).strip()
+    m = re.search(r"(\d{4})\s*[-/年]?\s*(?:Q|第)?\s*([1-4])\s*(?:季度|季)?", t, re.I)
+    if m and ("Q" in t.upper() or "季" in t):
+        y, q = int(m.group(1)), int(m.group(2))
+        return [date(y, 3, 31), date(y, 6, 30), date(y, 9, 30), date(y, 12, 31)][q - 1]
+    m = re.search(r"(\d{4})[-/](\d{1,2})[-/](\d{1,2})", t)
+    if m:
+        try: return date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+        except ValueError: return None
+    m = re.fullmatch(r"(\d{4})", t)
+    if m: return date(int(m.group(1)), 12, 31)
+    return None
+
+def _holding_time_validity(item: Quant2NewsItem, h: Quant2FundHolding):
+    """Returns (allowed, basis, available_at, note). Historical validity:
+    - known disclosed_on: news before disclosure -> NOT allowed (leakage);
+      news at/after -> allowed, basis disclosed_on.
+    - unknown disclosed_on: allowed only as a current research clue
+      (basis UNKNOWN_DISCLOSED_ON, available_at None, never backtest-usable),
+      and not even then if news predates the report-period end (backfill)."""
+    pub = item.published_at.date() if item.published_at else None
+    if h.disclosed_on is not None:
+        if pub is not None and pub < h.disclosed_on:
+            return False, "disclosed_on", None, "news predates disclosure; link withheld (no leakage)"
+        return True, "disclosed_on", datetime(h.disclosed_on.year, h.disclosed_on.month,
+                                               h.disclosed_on.day, tzinfo=timezone.utc), "disclosed_on known"
+    end = parse_report_period_end(h.report_period)
+    if pub is not None and end is not None and pub < end:
+        return False, "UNKNOWN_DISCLOSED_ON", None, "news predates report-period end; link withheld (no backfill)"
+    return True, "UNKNOWN_DISCLOSED_ON", None, "disclosed_on unknown: research clue only, NOT backtest-usable"
+
+def _link_entities(db: Session, item: Quant2NewsItem, text: str, ind_names: list[str]):
+    """S02.3-B entity linking. Every link is validated against a real DB
+    profile/holding; nothing is inferred from keywords, fund-company names,
+    or industry names. Entity types: industry (elsewhere) / company / fund / etf.
+    Paths: code mention, exact name mention, news->company->holding->fund."""
+    codes = sorted(set(CODE_RE.findall(text)))
     holdings = list(db.scalars(select(Quant2FundHolding).where(
-        Quant2FundHolding.security_name.is_not(None)).limit(5000)))
-    seen_company: dict[str, Quant2FundHolding] = {}
+        Quant2FundHolding.security_name.is_not(None)).limit(20000)))
+    by_security_code: dict[str, list[Quant2FundHolding]] = {}
+    by_security_name: dict[str, list[Quant2FundHolding]] = {}
     for h in holdings:
-        name = (h.security_name or "").strip()
-        if len(name) >= 3 and name in text:
-            seen_company.setdefault(h.security_code or name, h)
-    for code, h in list(seen_company.items())[:10]:
-        _link(db, item, "company", code, h.security_name, "mentions", 0.85,
-              "holding_disclosure_name_match",
-              f"name '{h.security_name}' in news text; in fund {h.fund_code} holdings {h.report_period}")
-        fund = db.get(Quant2Fund, h.fund_code)
-        basis = "ASSUMED_AVAILABLE_AT" if h.disclosed_on is None else "disclosed_on"
-        _link(db, item, "fund", h.fund_code, fund.name if fund else None,
-              "holds_mentioned_company", 0.75, "quant2_fund_holdings",
-              f"holds {h.security_name}({code}) weight={h.weight_pct}% period={h.report_period}",
-              exposure_type="holding", exposure_weight=h.weight_pct,
-              data_as_of=h.disclosed_on, basis=basis)
+        if h.security_code: by_security_code.setdefault(h.security_code, []).append(h)
+        nm = (h.security_name or "").strip()
+        if len(nm) >= 3: by_security_name.setdefault(nm, []).append(h)
+
+    matched_companies: dict[str, tuple[str, list[Quant2FundHolding], str]] = {}
+    for code in codes:
+        hs = by_security_code.get(code)
+        if hs:
+            matched_companies[code] = (hs[0].security_name, hs, f"security code {code} in news text")
+    for nm, hs in by_security_name.items():
+        if nm in text:
+            code = hs[0].security_code or nm
+            matched_companies.setdefault(code, (nm, hs, f"company name '{nm}' in news text"))
+
+    # Direct fund / ETF mentions: code or exact name, validated by profile.
+    funds = {f.code: f for f in db.scalars(select(Quant2Fund)).all()
+             if _valid_name(f.code, f.name)}
+    etfs = {e.code: e for e in db.scalars(select(Quant2Etf)).all()
+            if _valid_name(e.code, e.name)}
+    for code in codes:
+        ambiguous = code in matched_companies
+        if code in funds:
+            _link(db, item, "fund", code, funds[code].name, "mentions_code",
+                  0.7 if ambiguous else 0.9, "quant2_funds",
+                  f"fund code {code} in news text; validated against fund profile"
+                  + ("; code also matches a listed company (ambiguous)" if ambiguous else ""))
+        if code in etfs:
+            _link(db, item, "etf", code, etfs[code].name, "mentions_code",
+                  0.7 if ambiguous else 0.9, "quant2_etfs",
+                  f"ETF code {code} in news text; validated against ETF profile"
+                  + ("; code also matches a listed company (ambiguous)" if ambiguous else ""))
+    for f in funds.values():
+        if len(f.name) >= 5 and f.name in text:
+            _link(db, item, "fund", f.code, f.name, "mentions_name", 0.9,
+                  "quant2_funds", f"exact fund name '{f.name}' in news text")
+    for e in etfs.values():
+        if len(e.name) >= 5 and e.name in text:
+            _link(db, item, "etf", e.code, e.name, "mentions_name", 0.9,
+                  "quant2_etfs", f"exact ETF name '{e.name}' in news text")
+
+    # News -> company -> real holding -> fund (all holding funds, not just first).
+    for code, (cname, hs, how) in list(matched_companies.items())[:10]:
+        _link(db, item, "company", code, cname, "mentions", 0.85,
+              "holding_disclosure_match",
+              f"{how}; present in {len(hs)} real fund-holding disclosure(s)")
+        for h in hs:
+            allowed, basis, avail, note = _holding_time_validity(item, h)
+            if not allowed:
+                continue
+            fund = funds.get(h.fund_code)
+            if fund is None:
+                continue  # no valid fund profile -> no valid link
+            conf = 0.75 if basis == "disclosed_on" else 0.6
+            _link(db, item, "fund", h.fund_code, fund.name,
+                  "holds_mentioned_company", conf, "quant2_fund_holdings",
+                  f"holds {cname}({code}) weight={h.weight_pct}% "
+                  f"report_period={h.report_period} disclosed_on={h.disclosed_on} "
+                  f"source={h.source} quality={h.quality_status}; {note}",
+                  exposure_type="holding", exposure_weight=h.weight_pct,
+                  data_as_of=h.disclosed_on, available_at=avail, basis=basis)
     # Industry -> fund via fund_type/name is NOT evidence; skip (no guessing).
