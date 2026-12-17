@@ -80,7 +80,9 @@ class AkshareProvider(DataProvider):
         # xueqiu basic info; fields vary, only map what is actually returned.
         df = self._call("fund_individual_basic_info_xq", symbol=code)
         items = {str(r["item"]): str(r["value"]) for _, r in df.iterrows()}
-        name = items.get("基金名称") or items.get("基金简称") or code
+        name = items.get("基金名称") or items.get("基金简称")
+        if not name or name.strip() == code:
+            raise ProviderUnavailable(f"fund {code}: upstream returned no real fund name")
         # Xueqiu actually returns 成立时间 / 最新规模 (verified 2026-12-16).
         scale = None
         raw_scale = items.get("最新规模") or items.get("基金规模") or ""
@@ -201,9 +203,21 @@ class AkshareProvider(DataProvider):
         return [{str(k): (None if v is None else str(v)) for k, v in r.items()}
                 for _, r in df.head(100).iterrows()]
     def get_fund_holdings(self, code: str, year: str) -> list[HoldingRecord]:
+        # fund_portfolio_hold_em columns (verified S01): 序号/股票代码/股票名称/
+        # 占净值比例/持股数/持仓市值/季度. It carries NO disclosure-date column,
+        # so disclosed_on stays None (never report_period/fetched_at) unless a
+        # future upstream version actually returns one of the columns below.
         df = self._call("fund_portfolio_hold_em", symbol=code, date=year)
-        return [HoldingRecord(fund_code=code, report_period=str(r.get("季度") or year),
-                              security_code=str(r["股票代码"]).zfill(6), security_name=str(r["股票名称"]),
-                              weight_pct=_dec(r.get("占净值比例")), shares=_dec(r.get("持股数")),
-                              market_value_cny=_dec(r.get("持仓市值")))
-                for _, r in df.iterrows()]
+        out = []
+        for _, r in df.iterrows():
+            disclosed = None
+            for col in ("披露日期", "公告日期", "披露时间"):
+                if col in df.columns:
+                    disclosed = _date(r.get(col))
+                    if disclosed: break
+            out.append(HoldingRecord(
+                fund_code=code, report_period=str(r.get("季度") or year),
+                security_code=str(r["股票代码"]).zfill(6), security_name=str(r["股票名称"]),
+                weight_pct=_dec(r.get("占净值比例")), shares=_dec(r.get("持股数")),
+                market_value_cny=_dec(r.get("持仓市值")), disclosed_on=disclosed))
+        return out

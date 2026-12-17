@@ -1,6 +1,6 @@
 """Quant Lab 2.0 data-center API under existing /api/v1 prefix:
 GET  /api/v1/quant2/data/status|funds|funds/{code}|funds/{code}/nav|etfs|indices|sources|sync/history|quality
-POST /api/v1/quant2/data/sync/funds|sync/nav|sync/market|quality/check
+POST /api/v1/quant2/data/sync/funds|sync/nav|sync/market|sync/holdings|quality/check
 QUANT2_ENABLED=false (default) -> every route 404, mirroring QUANT_ENABLED.
 Reads require login; sync/quality POSTs additionally require CSRF.
 """
@@ -196,6 +196,24 @@ def sync_market(body: SyncMarketIn, db: Session = Depends(get_db), _=Depends(req
     end = date.today(); start = end - timedelta(days=body.days)
     try: return _run_out(sync_service.sync_market(db, _provider(), body.etf_codes, body.index_codes, start, end))
     except sync_service.SyncLocked as e: raise HTTPException(409, str(e)) from e
+
+class SyncHoldingsIn(BaseModel):
+    code: str
+    year: int = Field(ge=2000, le=2100)
+
+@router.post("/quant2/data/sync/holdings")
+def sync_holdings(body: SyncHoldingsIn, db: Session = Depends(get_db), _=Depends(require_csrf)):
+    """Single-fund holdings sync only (S02.3-B): no full-market traversal.
+    QUANT2_ENABLED via router dependency (404 when off); AKSHARE_ENABLED via
+    _provider() (409 when off); login+CSRF via require_csrf. Upstream
+    timeout/rate-limit surfaces as a failed sync run, not a 500."""
+    _guard_codes([body.code])
+    if db.get(Quant2Fund, body.code) is None:
+        raise HTTPException(404, f"Fund {body.code} not in data center; sync fund profile first")
+    try:
+        return _run_out(sync_service.sync_holdings(db, _provider(), body.code, str(body.year)))
+    except sync_service.SyncLocked as e:
+        raise HTTPException(409, str(e)) from e
 
 @router.post("/quant2/data/quality/check")
 def quality_check(db: Session = Depends(get_db), _=Depends(require_csrf)):
