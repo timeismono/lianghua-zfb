@@ -359,3 +359,22 @@ def test_legacy_link_backfill_rule(db_session_factory):
             db)["repaired_first_observed"] == 0
         q = time_engine.time_quality_stats(db)
         assert q["entity_links_available_at_null"] == 1
+def test_status_reentrant_provider_lock_does_not_deadlock():
+    import threading
+    clock = FakeClock()
+    q = _queue(clock)
+    q.execute("google_news_rss", lambda: "ok")
+    result = {}
+    errors = []
+    def read_status():
+        try:
+            result.update(q.status("google_news_rss"))
+        except Exception as exc:
+            errors.append(exc)
+    worker = threading.Thread(target=read_status, daemon=True)
+    worker.start()
+    worker.join(timeout=2.0)
+    assert not worker.is_alive(), "Provider status deadlocked"
+    assert not errors
+    assert result["provider_id"] == "google_news_rss"
+    assert "cooldown_remaining_seconds" in result

@@ -381,14 +381,6 @@ def intelligence_industry(industry_code: str, db: Session = Depends(get_db),
     return {"industry": industry_code, "avg_sentiment": float(avg) if avg is not None else None,
             "news": [_item_out(db, r) for r in rows]}
 
-@router.get("/quant2/news/{news_id}")
-def news_detail(news_id: str, db: Session = Depends(get_db),
-                user: User = Depends(get_current_user)):
-    row = db.get(Quant2NewsItem, news_id)
-    if row is None:
-        raise HTTPException(404, "news not found")
-    return _item_out(db, row)
-
 # ---------------- E02/E04 time quality & fund impact ----------------
 @router.get("/quant2/news/time-quality")
 def news_time_quality(db: Session = Depends(get_db),
@@ -406,6 +398,14 @@ def news_backfill_legacy_links(db: Session = Depends(get_db),
     """Repair legacy NULL available_at links by the credible rule only
     (mentions -> fetched_at; UNKNOWN_DISCLOSED_ON stays NULL)."""
     return time_engine.backfill_legacy_link_availability(db)
+
+@router.get("/quant2/news/{news_id}")
+def news_detail(news_id: str, db: Session = Depends(get_db),
+                user: User = Depends(get_current_user)):
+    row = db.get(Quant2NewsItem, news_id)
+    if row is None:
+        raise HTTPException(404, "news not found")
+    return _item_out(db, row)
 
 @router.get("/quant2/news/fund-impact/{fund_code}")
 def news_fund_impact(fund_code: str, limit: int = Query(50, ge=1, le=200),

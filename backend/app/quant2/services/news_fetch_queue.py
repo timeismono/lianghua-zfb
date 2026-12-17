@@ -74,7 +74,7 @@ class FetchOutcome:
 class _ProviderState:
     def __init__(self, concurrency: int):
         self.semaphore = threading.Semaphore(max(1, concurrency))
-        self.lock = threading.Lock()
+        self.lock = threading.RLock()
         self.last_request_monotonic: float | None = None
         self.cooldown_until_monotonic: float | None = None
         self.cooldown_until: datetime | None = None
