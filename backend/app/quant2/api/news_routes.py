@@ -16,7 +16,8 @@ from app.database import get_db
 from app.models import (Quant2Etf, Quant2Fund, Quant2FundHolding, Quant2Index,
                         Quant2MarketProvider, Quant2NewsEntityLink,
                         Quant2NewsEvent, Quant2NewsFetchRun, Quant2NewsItem,
-                        Quant2NewsSentiment, Quant2NewsSource, Quant2StockDaily, User)
+                        Quant2NewsFundImpact, Quant2NewsSentiment, Quant2NewsSource,
+                        Quant2StockDaily, User)
 from ..providers.akshare_provider import AkshareProvider
 from ..providers.baostock_provider import BaostockProvider
 from ..providers.base import ProviderUnavailable, UnsupportedCapability
@@ -24,7 +25,8 @@ from ..providers.news_providers import (FinnhubNewsProvider, GdeltProvider,
                                         GoogleNewsRssProvider, RssHubProvider)
 from ..providers.registry import provider_out, record_result, sync_registry
 from ..security_identity import normalize_security
-from ..services import news_service
+from ..services import news_service, time_engine
+from ..services.news_fetch_queue import GLOBAL_QUEUE
 
 def require_quant2_enabled():
     if not settings.quant2_enabled:
@@ -179,6 +181,8 @@ def _item_out(db: Session, r: Quant2NewsItem) -> dict:
             "canonical_url": r.canonical_url, "language": r.language, "author": r.author,
             "published_at": iso(r.published_at), "published_at_basis": r.published_at_basis,
             "fetched_at": iso(r.fetched_at), "available_at": iso(r.available_at),
+            "available_at_basis": r.available_at_basis,
+            "ingestion_mode": r.ingestion_mode,
             "content_hash": r.content_hash, "data_quality": r.data_quality,
             # S02.3-C: no provider fetches full text; metadata_only means
             # analysis is title/summary-level, never full-text.
@@ -199,6 +203,7 @@ def _item_out(db: Session, r: Quant2NewsItem) -> dict:
                        "evidence": l.evidence, "exposure_type": l.exposure_type,
                        "exposure_weight": dec(l.exposure_weight),
                        "data_as_of": l.data_as_of.isoformat() if l.data_as_of else None,
+                       "available_at": iso(l.available_at),
                        "available_at_basis": l.available_at_basis} for l in links]}
 
 @router.get("/quant2/news")
@@ -384,6 +389,47 @@ def news_detail(news_id: str, db: Session = Depends(get_db),
         raise HTTPException(404, "news not found")
     return _item_out(db, row)
 
+# ---------------- E02/E04 time quality & fund impact ----------------
+@router.get("/quant2/news/time-quality")
+def news_time_quality(db: Session = Depends(get_db),
+                      user: User = Depends(get_current_user)):
+    return {**time_engine.time_quality_stats(db),
+            "calendar_basis": "weekday_only_holidays_not_configured",
+            "note": "available_at = first system observation; backfill "
+                    "never fabricates historical availability; "
+                    "UNKNOWN_DISCLOSED_ON links stay NULL"}
+
+@router.post("/quant2/news/time-quality/backfill-legacy-links")
+def news_backfill_legacy_links(db: Session = Depends(get_db),
+                               user: User = Depends(get_current_user),
+                               _=Depends(require_csrf)):
+    """Repair legacy NULL available_at links by the credible rule only
+    (mentions -> fetched_at; UNKNOWN_DISCLOSED_ON stays NULL)."""
+    return time_engine.backfill_legacy_link_availability(db)
+
+@router.get("/quant2/news/fund-impact/{fund_code}")
+def news_fund_impact(fund_code: str, limit: int = Query(50, ge=1, le=200),
+                     db: Session = Depends(get_db),
+                     user: User = Depends(get_current_user)):
+    rows = list(db.scalars(select(Quant2NewsFundImpact).where(
+        Quant2NewsFundImpact.fund_code == fund_code).order_by(
+        Quant2NewsFundImpact.created_at.desc()).limit(limit)))
+    return {"fund_code": fund_code, "research_only": True,
+            "disclaimer": "research impact score; not formal scoring, "
+                          "not a trading signal",
+            "items": [{"news_id": r.news_id, "security_id": r.security_id,
+                       "industry": r.industry, "direction": r.direction,
+                       "impact_score": dec(r.impact_score),
+                       "confidence": dec(r.confidence),
+                       "signal_eligible": r.signal_eligible,
+                       "components": r.components,
+                       "signal_created_at": iso(r.signal_created_at),
+                       "available_at": iso(r.available_at),
+                       "available_at_basis": r.available_at_basis,
+                       "execution_date": r.execution_date.isoformat() if r.execution_date else None,
+                       "confirm_date": r.confirm_date.isoformat() if r.confirm_date else None,
+                       "calendar_basis": r.calendar_basis} for r in rows]}
+
 # ---------------- collection ----------------
 @router.get("/quant2/news/collection/status")
 def collection_status(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
@@ -395,9 +441,12 @@ def collection_status(db: Session = Depends(get_db), user: User = Depends(get_cu
                          "enabled": s.enabled, "last_success_at": iso(s.last_success_at),
                          "last_failure_at": iso(s.last_failure_at), "last_error": s.last_error}
                         for s in db.scalars(select(Quant2NewsSource))],
+            "queue": {src: GLOBAL_QUEUE.status(src) for src in
+                      ("gdelt", "google_news_rss", "rsshub", "finnhub", "akshare_news")},
             "runs": [{"id": r.id, "source_id": r.source_id, "status": r.status,
                       "fetched": r.fetched, "inserted": r.inserted, "duplicates": r.duplicates,
                       "invalid": r.invalid, "error": r.error,
+                      "retry_count": r.retry_count, "failure_reason": r.failure_reason,
                       "started_at": iso(r.started_at), "finished_at": iso(r.finished_at)}
                      for r in runs]}
 
@@ -427,7 +476,16 @@ def collection_run(body: CollectIn, db: Session = Depends(get_db),
     run = Quant2NewsFetchRun(source_id=body.source, status="RUNNING",
                              params={"query": body.query, "route": body.route})
     db.add(run); db.commit()
-    try:
+    # E01: restore persisted 429 cooldown, then run through the global
+    # queue (per-provider concurrency/pacing/bounded retry/cooldown).
+    detail = src.detail or {}
+    if detail.get("cooldown_until"):
+        try:
+            GLOBAL_QUEUE.seed_cooldown(
+                body.source, datetime.fromisoformat(detail["cooldown_until"]))
+        except ValueError:
+            pass
+    def _fetch_records():
         if body.source == "gdelt":
             records = GdeltProvider().fetch(body.query, body.max_items)
         elif body.source == "google_news_rss":
@@ -461,21 +519,38 @@ def collection_run(body: CollectIn, db: Session = Depends(get_db),
                     published_at=pub, raw={"keys": list(r.keys())}))
         else:
             records = FinnhubNewsProvider().fetch()
+        return records
+    try:
+        outcome = GLOBAL_QUEUE.execute(body.source, _fetch_records)
+        records = outcome.value
+        run.retry_count = outcome.retries
         stats = news_service.ingest(db, records, run)
         run.status = "COMPLETED"; run.finished_at = datetime.now(timezone.utc)
         src.status = "ACTIVE"; src.last_success_at = run.finished_at; src.last_error = None
+        src.detail = {**(src.detail or {}), "cooldown_until": None}
         db.commit(); record_result(db, body.source, True)
         return {"run_id": run.id, "status": run.status, **stats}
     except (ProviderUnavailable, UnsupportedCapability) as e:
         db.rollback()
         run = db.get(Quant2NewsFetchRun, run.id)
         src = db.get(Quant2NewsSource, body.source)
-        run.status = "FAILED"; run.error = str(e)[:2000]
+        outcome = getattr(e, "outcome", None)
+        run.retry_count = outcome.retries if outcome else 0
+        run.failure_reason = ("; ".join(outcome.failures)[:2000]
+                              if outcome and outcome.failures else str(e)[:2000])
+        # 429/cooldown failures are recoverable after cooldown, not dead.
+        run.status = "FAILED_RECOVERABLE" if (outcome and outcome.rate_limited) else "FAILED"
+        run.error = str(e)[:2000]
         run.finished_at = datetime.now(timezone.utc)
         src.status = "BLOCKED"; src.last_failure_at = run.finished_at; src.last_error = run.error
+        if outcome and outcome.cooldown_until:
+            src.detail = {**(src.detail or {}),
+                          "cooldown_until": outcome.cooldown_until.isoformat()}
         db.commit(); record_result(db, body.source, False, str(e),
                                    rate_limited="429" in str(e) or "rate" in str(e).lower())
-        return {"run_id": run.id, "status": "FAILED", "error": run.error}
+        return {"run_id": run.id, "status": run.status, "error": run.error,
+                "retry_count": run.retry_count,
+                "cooldown_until": (src.detail or {}).get("cooldown_until")}
 
 @router.post("/quant2/news/collection/pause")
 def collection_pause(db: Session = Depends(get_db), user: User = Depends(get_current_user),

@@ -4,7 +4,7 @@ untrusted input (never executed, HTML stripped downstream).
 Only title/summary/source/url/timestamps are stored - no full-text copy.
 """
 from __future__ import annotations
-import json, re, socket, urllib.parse, urllib.request, xml.etree.ElementTree as ET
+import json, re, socket, urllib.error, urllib.parse, urllib.request, xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
@@ -52,6 +52,15 @@ def _get(url: str, timeout: int = 30) -> bytes:
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return r.read(2_000_000)
+    except urllib.error.HTTPError as e:
+        # Preserve status + Retry-After so the fetch queue can cool down
+        # on 429 instead of retrying blindly (S02.3-E01).
+        from ..services.news_fetch_queue import parse_retry_after
+        retry_after = parse_retry_after(
+            e.headers.get("Retry-After") if e.headers else None)
+        raise ProviderUnavailable(
+            f"GET {url[:120]} failed: HTTP {e.code} {e.reason}",
+            status_code=e.code, retry_after_seconds=retry_after) from e
     except Exception as e:
         raise ProviderUnavailable(f"GET {url[:120]} failed: {e}") from e
 

@@ -61,7 +61,12 @@ def test_ingest_dedup_linking_times(db_session_factory):
         assert len(dup) == 1 and dup[0].event_cluster_id
         unknown = [i for i in items if i.title == "未知时间新闻"][0]
         assert unknown.published_at is None and unknown.published_at_basis == "UNKNOWN"
-        assert unknown.available_at is None
+        # S02.3-E02: first system observation is the conservative
+        # available_at even when published_at is unknown (labelled basis,
+        # lower credibility) - never claimed at a fabricated publish time.
+        assert unknown.available_at == unknown.fetched_at
+        assert unknown.available_at_basis == "FIRST_OBSERVED_PUBLISHED_UNKNOWN"
+        assert unknown.ingestion_mode == "published_unknown"
         # idempotent re-ingest
         run2 = Quant2NewsFetchRun(source_id="google_news_rss", status="RUNNING")
         db.add(run2); db.commit()

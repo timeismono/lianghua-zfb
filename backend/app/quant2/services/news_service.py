@@ -17,6 +17,7 @@ from app.models import (Quant2Etf, Quant2Fund, Quant2FundHolding, Quant2NewsEnti
 from ..providers.news_providers import NewsRecord
 from ..security_identity import (extract_code_mentions, identity_from_stored,
                                  normalize_security)
+from . import time_engine
 
 MODEL_NAME, MODEL_VERSION = "rule_baseline", "rule-v1"
 
@@ -68,6 +69,10 @@ EVENT_RULES: dict[str, list[str]] = {
     "geopolitics": ["地缘", "战争", "冲突", "制裁"],
     "natural_disaster": ["地震", "洪水", "台风", "灾害"],
     "breaking": ["突发", "紧急", "breaking"],
+    # S02.3-E03 additions (reuse rule baseline; no second classifier)
+    "company_announcement": ["公告", "披露", "announcement"],
+    "earnings_change": ["业绩预增", "业绩预减", "扭亏", "预盈", "预亏",
+                        "净利润增长", "净利润下降"],
 }
 # Opposite-impact pairs for multi-entity sentiment (evidence: keyword co-occur)
 OPPOSITE = [("新能源", "汽车")]
@@ -130,6 +135,14 @@ def classify_events(text: str) -> list[tuple[str, float, str]]:
             out.append((etype, round(min(0.9, 0.5 + 0.15 * len(hits)), 4), ",".join(hits)))
     return out
 
+def event_direction_intensity(score: float, event_conf: float) -> tuple[str, float]:
+    """E03 direction from the existing sentiment rule baseline (not a
+    second classifier); intensity scales with |score| and evidence."""
+    direction = ("positive" if score > 0.1 else
+                 "negative" if score < -0.1 else "neutral")
+    intensity = round(min(1.0, abs(score) * 0.7 + event_conf * 0.3), 4)
+    return direction, intensity
+
 def match_industries(text: str) -> list[tuple[str, str]]:
     low = text.lower()
     out, seen = [], set()
@@ -186,6 +199,10 @@ def ingest(db: Session, records: list[NewsRecord], run: Quant2NewsFetchRun) -> d
             Quant2NewsItem.canonical_url == canon))
         if existing is not None:
             duplicates += 1; continue
+        # E02: available_at = first system observation (fetched_at),
+        # realtime vs backfill distinguished; never claimed at
+        # published_at, backfill never fabricates historical availability.
+        avail = time_engine.classify_availability(rec.published_at, now)
         item = Quant2NewsItem(
             source_id=rec.source_id, external_id=(rec.external_id or '')[:300] or None, title=title,
             summary=summary, url=rec.url[:1000], canonical_url=canon[:1000],
@@ -193,7 +210,9 @@ def ingest(db: Session, records: list[NewsRecord], run: Quant2NewsFetchRun) -> d
             published_at=rec.published_at,
             published_at_basis="source" if rec.published_at else "UNKNOWN",
             fetched_at=now,
-            available_at=now if rec.published_at else None,
+            available_at=avail.available_at,
+            available_at_basis=avail.basis,
+            ingestion_mode=avail.ingestion_mode,
             content_hash=chash, data_quality="PASS" if rec.published_at else "WARNING",
             duplicate_of=dup.id if dup else None,
             event_cluster_id=(dup.event_cluster_id or dup.id) if dup else None,
@@ -202,7 +221,9 @@ def ingest(db: Session, records: list[NewsRecord], run: Quant2NewsFetchRun) -> d
             gdelt_tone=Decimal(str(rec.gdelt_tone)) if rec.gdelt_tone is not None else None,
             raw={**(rec.raw or {}),
                  "content_basis": content_basis(title, summary),
-                 "has_full_text": False})
+                 "has_full_text": False,
+                 "published_fetched_lag_hours": avail.lag_hours,
+                 "time_credibility": avail.credibility})
         db.add(item); db.flush()
         if item.event_cluster_id is None:
             item.event_cluster_id = item.id
@@ -224,6 +245,8 @@ def analyze_and_link(db: Session, item: Quant2NewsItem):
         Quant2NewsSentiment.scope == "overall")) is not None
     if already:  # idempotent re-run: only entity linking (itself deduped)
         _link_entities(db, item, text, [i for i, _ in match_industries(text)])
+        from .news_impact import compute_fund_impacts
+        compute_fund_impacts(db, item)
         return
     score, conf, pos, neg = sentiment_of(text)
     industries = match_industries(text)
@@ -255,13 +278,30 @@ def analyze_and_link(db: Session, item: Quant2NewsItem):
         _link(db, item, "industry", ind, ind, "industry_keyword", 0.7,
               "taxonomy_alias", f"matched alias '{alias}' in title/summary")
     for etype, econf, evidence in events:
+        direction, intensity = event_direction_intensity(score, econf)
         db.add(Quant2NewsEvent(news_id=item.id, event_type=etype,
-                               event_confidence=Decimal(str(econf)), evidence=evidence))
+                               event_confidence=Decimal(str(econf)), evidence=evidence,
+                               direction=direction,
+                               intensity=Decimal(str(intensity))))
     _link_entities(db, item, text, ind_names)
+    # E04 research impact propagation (isolated from formal scoring)
+    from .news_impact import compute_fund_impacts
+    compute_fund_impacts(db, item)
 
 def _link(db, item, etype, eid, ename, relation, conf, ev_source, evidence,
           exposure_type=None, exposure_weight=None, data_as_of=None,
-          available_at=None, basis="UNKNOWN"):
+          available_at=None, basis=None):
+    # E02: mention/industry/company links are knowable when the news was
+    # first observed. Holding-derived links pass explicit availability
+    # (NULL + UNKNOWN_DISCLOSED_ON when disclosed_on is unknown) - that
+    # explicit gating is never overridden here.
+    if basis is None:
+        avail = time_engine.classify_availability(item.published_at,
+                                                  item.fetched_at)
+        available_at = item.available_at or avail.available_at
+        basis = (item.available_at_basis
+                 if item.available_at and item.available_at_basis != "UNKNOWN"
+                 else avail.basis)
     exists = db.scalar(select(Quant2NewsEntityLink).where(
         Quant2NewsEntityLink.news_id == item.id,
         Quant2NewsEntityLink.entity_type == etype,
@@ -312,8 +352,11 @@ def _holding_time_validity(item: Quant2NewsItem, h: Quant2FundHolding):
     if h.disclosed_on is not None:
         if pub is not None and pub < h.disclosed_on:
             return False, "disclosed_on", None, "news predates disclosure; link withheld (no leakage)"
-        return True, "disclosed_on", datetime(h.disclosed_on.year, h.disclosed_on.month,
-                                               h.disclosed_on.day, tzinfo=timezone.utc), "disclosed_on known"
+        news_avail = item.available_at or time_engine.classify_availability(
+            item.published_at, item.fetched_at).available_at
+        avail, basis = time_engine.holding_link_availability(
+            news_avail, h.disclosed_on)
+        return True, basis, avail, "disclosed_on known"
     end = parse_report_period_end(h.report_period)
     if pub is not None and end is not None and pub < end:
         return False, "UNKNOWN_DISCLOSED_ON", None, "news predates report-period end; link withheld (no backfill)"
@@ -484,6 +527,7 @@ def _link_entities(db: Session, item: Quant2NewsItem, text: str, ind_names: list
                   f"source={h.source} quality={h.quality_status}; "
                   f"holding_freshness={fresh} period_end_age_days={age} "
                   f"(expired holdings are not current holdings); {note}; "
+                  f"match_evidence: {how}; "
                   f"content_basis={basis}",
                   exposure_type="holding", exposure_weight=h.weight_pct,
                   data_as_of=h.disclosed_on, available_at=avail, basis=hbasis)

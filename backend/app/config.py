@@ -40,6 +40,15 @@ class Settings(BaseSettings):
     rsshub_base_url: str = "https://rsshub.app"
     news_request_interval_seconds: float = 2.0
     news_max_items_per_run: int = 200
+    # S02.3-E01 collection reliability (bounded; never infinite retry)
+    news_provider_min_interval_seconds: float = 5.0
+    news_provider_concurrency: int = 1
+    news_max_retries: int = 3
+    news_retry_base_seconds: float = 2.0
+    news_retry_max_seconds: float = 120.0
+    news_429_cooldown_seconds: float = 900.0
+    # S02.3-E02: published->fetched lag beyond this = historical backfill
+    news_realtime_max_lag_hours: float = 72.0
 
 
 settings = Settings()

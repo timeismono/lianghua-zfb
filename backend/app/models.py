@@ -650,6 +650,9 @@ class Quant2NewsFetchRun(Base):
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="RUNNING", index=True)
     params: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     fetched: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # S02.3-E01: bounded-retry evidence (attempts = retry_count + 1)
+    retry_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    failure_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     inserted: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     duplicates: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     invalid: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
@@ -673,8 +676,13 @@ class Quant2NewsItem(Base):
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
     published_at_basis: Mapped[str] = mapped_column(String(24), nullable=False, default="UNKNOWN")
     fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
-    # available_at = when research system may use it; NULL if unconfirmable.
+    # available_at = when research system may use it; conservative first
+    # system observation (fetched_at), never claimed at published_at.
     available_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # S02.3-E02: FIRST_OBSERVED / BACKFILL_FIRST_OBSERVED /
+    # FIRST_OBSERVED_PUBLISHED_UNKNOWN / UNKNOWN (legacy, unrepaired)
+    available_at_basis: Mapped[str] = mapped_column(String(40), nullable=False, default="UNKNOWN")
+    ingestion_mode: Mapped[str] = mapped_column(String(24), nullable=False, default="unknown")
     content_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     source_priority: Mapped[int] = mapped_column(Integer, nullable=False, default=50)
     ingestion_status: Mapped[str] = mapped_column(String(24), nullable=False, default="stored")
@@ -699,6 +707,9 @@ class Quant2NewsEvent(Base):
     classification_method: Mapped[str] = mapped_column(String(40), nullable=False, default="rule_baseline_v1")
     model_version: Mapped[str] = mapped_column(String(40), nullable=False, default="rule-v1")
     evidence: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # S02.3-E03: event direction/intensity (research layer only)
+    direction: Mapped[str] = mapped_column(String(16), nullable=False, default="neutral")
+    intensity: Mapped[Decimal] = mapped_column(Numeric(6, 4), nullable=False, default=Decimal("0"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
     __table_args__ = (UniqueConstraint("news_id", "event_type", "model_version", name="uq_q2_news_event"),)
 
@@ -749,3 +760,34 @@ class Quant2NewsEntityLink(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
     __table_args__ = (UniqueConstraint("news_id", "entity_type", "entity_id", "relation_type",
                                        name="uq_q2_news_link"),)
+
+
+class Quant2NewsFundImpact(Base):
+    """S02.3-E04 research-layer fund impact propagation:
+    news event -> security -> fund holding -> industry exposure -> score.
+    Isolated from formal scoring/signals; mention count is never equated
+    with return impact. UNKNOWN/AMBIGUOUS identity or undisclosed holding
+    => signal_eligible=False, confidence capped, available_at may be NULL.
+    """
+    __tablename__ = "quant2_news_fund_impacts"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    news_id: Mapped[str] = mapped_column(String(36), ForeignKey("quant2_news_items.id", ondelete="CASCADE"), nullable=False, index=True)
+    fund_code: Mapped[str] = mapped_column(String(12), nullable=False, index=True)
+    security_id: Mapped[str | None] = mapped_column(String(48), nullable=True, index=True)
+    industry: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    direction: Mapped[str] = mapped_column(String(16), nullable=False, default="neutral")
+    impact_score: Mapped[Decimal] = mapped_column(Numeric(12, 8), nullable=False, default=Decimal("0"))
+    confidence: Mapped[Decimal] = mapped_column(Numeric(6, 4), nullable=False, default=Decimal("0"))
+    signal_eligible: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    components: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    signal_created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    available_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    available_at_basis: Mapped[str] = mapped_column(String(40), nullable=False, default="UNKNOWN")
+    execution_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    confirm_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    calendar_basis: Mapped[str] = mapped_column(String(60), nullable=False, default="weekday_only_holidays_not_configured")
+    model_name: Mapped[str] = mapped_column(String(60), nullable=False, default="rule_baseline")
+    model_version: Mapped[str] = mapped_column(String(40), nullable=False, default="impact-v1")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    __table_args__ = (UniqueConstraint("news_id", "fund_code", "security_id", "model_version",
+                                       name="uq_q2_news_fund_impact"),)

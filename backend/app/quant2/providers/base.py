@@ -7,7 +7,14 @@ from decimal import Decimal
 class UnsupportedCapability(Exception):
     """Provider explicitly does not support this capability (never silent empty)."""
 class ProviderUnavailable(Exception):
-    pass
+    """Upstream unavailable. status_code/retry_after_seconds carry HTTP
+    evidence (e.g. 429 + Retry-After) for the fetch queue; outcome is
+    attached by the queue with attempt/retry/failure records."""
+    def __init__(self, message="", *, status_code=None, retry_after_seconds=None):
+        super().__init__(message)
+        self.status_code = status_code
+        self.retry_after_seconds = retry_after_seconds
+        self.outcome = None
 
 @dataclass
 class FundRecord:
