@@ -381,14 +381,6 @@ def intelligence_industry(industry_code: str, db: Session = Depends(get_db),
     return {"industry": industry_code, "avg_sentiment": float(avg) if avg is not None else None,
             "news": [_item_out(db, r) for r in rows]}
 
-@router.get("/quant2/news/{news_id}")
-def news_detail(news_id: str, db: Session = Depends(get_db),
-                user: User = Depends(get_current_user)):
-    row = db.get(Quant2NewsItem, news_id)
-    if row is None:
-        raise HTTPException(404, "news not found")
-    return _item_out(db, row)
-
 # ---------------- E02/E04 time quality & fund impact ----------------
 @router.get("/quant2/news/time-quality")
 def news_time_quality(db: Session = Depends(get_db),
@@ -398,6 +390,14 @@ def news_time_quality(db: Session = Depends(get_db),
             "note": "available_at = first system observation; backfill "
                     "never fabricates historical availability; "
                     "UNKNOWN_DISCLOSED_ON links stay NULL"}
+
+@router.get("/quant2/news/{news_id}")
+def news_detail(news_id: str, db: Session = Depends(get_db),
+                user: User = Depends(get_current_user)):
+    row = db.get(Quant2NewsItem, news_id)
+    if row is None:
+        raise HTTPException(404, "news not found")
+    return _item_out(db, row)
 
 @router.post("/quant2/news/time-quality/backfill-legacy-links")
 def news_backfill_legacy_links(db: Session = Depends(get_db),

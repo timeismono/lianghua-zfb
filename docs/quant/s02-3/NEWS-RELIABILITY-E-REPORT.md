@@ -93,3 +93,13 @@ impact = weight/100 × direction_score × event_intensity
 3. Docker PostgreSQL 验收仍 BLOCKED（嵌入式 PG 不替代）。
 4. 权威交易日历未接入：execution_date 的节假日正确性 CONDITIONAL。
 5. 情绪人工标签 0/260、S02.3 正式封版仍未完成；新闻仍 metadata-only 无正文。
+
+## 更正（2026-12-17 晚，验收前复查）
+
+`GET /quant2/news/time-quality` 原定义在 `GET /quant2/news/{news_id}` 之后，
+FastAPI 将 `time-quality` 捕获为 news_id，该接口恒返回 404 `news not found`
+（TestClient 实测复现）。已将静态路由前移至详情路由之前，并新增回归测试
+`test_time_quality_route_not_shadowed_by_news_detail`；同类排查其余路由无此
+问题（fund-impact/collection 等均为两段路径，不被单段参数路由捕获）。
+后端全量回归 160 passed。所有者验收请拉取含此修复的最新 HEAD 后再跑
+time-quality 核对，勿以 `0c0c56a` 为预期 HEAD。

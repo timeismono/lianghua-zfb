@@ -359,3 +359,21 @@ def test_legacy_link_backfill_rule(db_session_factory):
             db)["repaired_first_observed"] == 0
         q = time_engine.time_quality_stats(db)
         assert q["entity_links_available_at_null"] == 1
+
+
+def test_time_quality_route_not_shadowed_by_news_detail(client, monkeypatch):
+    """Regression: GET /quant2/news/time-quality was defined after
+    /quant2/news/{news_id}, so FastAPI captured "time-quality" as a news
+    id and the endpoint always returned 404 "news not found"."""
+    from app.config import settings
+    from tests.conftest import login
+    monkeypatch.setattr(settings, "quant2_enabled", True)
+    monkeypatch.setattr(settings, "news_enabled", True)
+    login(client)
+    r = client.get("/api/v1/quant2/news/time-quality")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["calendar_basis"] == "weekday_only_holidays_not_configured"
+    assert "entity_links_available_at_null" in body
+    # detail route still 404s for a genuinely unknown id
+    assert client.get("/api/v1/quant2/news/no-such-id").status_code == 404
