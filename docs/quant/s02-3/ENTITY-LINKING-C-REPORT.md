@@ -72,3 +72,12 @@ Google News RSS 三查询各 5 条真实新闻（半导体设备ETF招商 561980
 
 ## 结论
 **CONDITIONAL GO**：引擎身份/别名/时效/正文标记问题已修复并经 Mock+真实采集双验证；条件项为所有者库复跑（561980 占位修复后 ETF 关联、10 条样本 0 行复核、港股污染行核查），在此之前不宣称所有者环境 PASS。未改 main、未部署生产、未实盘、未伪造数据。
+
+## 八、收尾状态（2026-12-17 VM 侧补做）
+回归重跑 backend 118 passed（含 T+1 8 项）/ quant 22 passed / frontend build PASS；
+T+1 日历 basis=weekday_only_holidays_not_configured，未接权威日历保留 CONDITIONAL。
+AKShare 单次探针：561980 ETF 列表东财 502 BLOCKED（未反复请求）；012650/2026
+持仓 85 条（Q1-Q3，披露已知 0/85 WARNING）。港股逻辑隔离验证通过（00700→HK:00700，
+历史 000700 不静默重释）。所有者五项（561980 修复/港股污染清单/012650 2026 入库/
+新闻复验/Docker PG）PENDING_OWNER，验收单见 OWNER-ACCEPTANCE.md；Docker PG BLOCKED
+待所有者 PC。总体维持 **CONDITIONAL GO**，停等所有者批准下一阶段。
