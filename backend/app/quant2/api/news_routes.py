@@ -391,6 +391,14 @@ def news_time_quality(db: Session = Depends(get_db),
                     "never fabricates historical availability; "
                     "UNKNOWN_DISCLOSED_ON links stay NULL"}
 
+@router.get("/quant2/news/{news_id}")
+def news_detail(news_id: str, db: Session = Depends(get_db),
+                user: User = Depends(get_current_user)):
+    row = db.get(Quant2NewsItem, news_id)
+    if row is None:
+        raise HTTPException(404, "news not found")
+    return _item_out(db, row)
+
 @router.post("/quant2/news/time-quality/backfill-legacy-links")
 def news_backfill_legacy_links(db: Session = Depends(get_db),
                                user: User = Depends(get_current_user),

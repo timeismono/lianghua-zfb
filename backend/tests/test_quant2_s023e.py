@@ -359,22 +359,51 @@ def test_legacy_link_backfill_rule(db_session_factory):
             db)["repaired_first_observed"] == 0
         q = time_engine.time_quality_stats(db)
         assert q["entity_links_available_at_null"] == 1
+
 def test_status_reentrant_provider_lock_does_not_deadlock():
     import threading
+
     clock = FakeClock()
     q = _queue(clock)
     q.execute("google_news_rss", lambda: "ok")
+
     result = {}
     errors = []
+
     def read_status():
         try:
             result.update(q.status("google_news_rss"))
         except Exception as exc:
             errors.append(exc)
+
     worker = threading.Thread(target=read_status, daemon=True)
     worker.start()
     worker.join(timeout=2.0)
+
     assert not worker.is_alive(), "Provider status deadlocked"
     assert not errors
     assert result["provider_id"] == "google_news_rss"
     assert "cooldown_remaining_seconds" in result
+
+
+def test_time_quality_route_not_shadowed_by_news_detail(client, monkeypatch):
+    """Regression: GET /quant2/news/time-quality was defined after
+    /quant2/news/{news_id}, so FastAPI captured "time-quality" as a news
+    id and the endpoint always returned 404 "news not found"."""
+    from app.config import settings
+    from tests.conftest import login
+
+    monkeypatch.setattr(settings, "quant2_enabled", True)
+    monkeypatch.setattr(settings, "news_enabled", True)
+
+    login(client)
+
+    r = client.get("/api/v1/quant2/news/time-quality")
+    assert r.status_code == 200
+
+    body = r.json()
+    assert body["calendar_basis"] == "weekday_only_holidays_not_configured"
+    assert "entity_links_available_at_null" in body
+
+    # Detail route still returns 404 for a genuinely unknown ID.
+    assert client.get("/api/v1/quant2/news/no-such-id").status_code == 404
