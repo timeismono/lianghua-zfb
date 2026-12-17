@@ -1,5 +1,5 @@
 """S01.1-04 NAV batch collection tests. CI-safe fake provider, no network."""
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from app.models import Quant2FundNav
 from app.quant2.providers.base import DataProvider, FundRecord, NavRecord, ProviderUnavailable
@@ -66,7 +66,7 @@ def test_pause_resume_and_daily_limit(db_session_factory):
         r = batch.run_batch(db, p, batch_size=10, daily_limit=2)  # same day: capped
         assert r["processed"] == 0 and r["reason"] == "daily_limit"
         r = batch.run_batch(db, p, batch_size=10, daily_limit=2,
-                            today=date(2026, 12, 17))  # next day: quota resets
+                            today=date.today() + timedelta(days=1))  # next day: quota resets (relative: was a hardcoded-date time bomb)
         assert r["processed"] == 1 and r["queue"] == 0
 
 
