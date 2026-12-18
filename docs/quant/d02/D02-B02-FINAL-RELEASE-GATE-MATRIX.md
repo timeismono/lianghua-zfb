@@ -1,0 +1,13 @@
+# D02-B02 FINAL 发布门禁矩阵
+
+| 门禁 | 状态 | 证据 |
+|---|---|---|
+| ENGINEERING_GATE | PASS | backend 403 passed |
+| DOCKER_POSTGRESQL_GATE | PASS | 所有者 PC Run 20261218154344-351098，54 节点，标记 D02B02_R11P1_DOCKER_POSTGRESQL_ACCEPTANCE_PASS，清理 PASS；原始日志/manifest/JUnit 待上传归档 |
+| MIGRATION_GATE | PASS | 单 head 0021_quant2_d02b02_r1 |
+| FROZEN_SPEC_GATE | PASS | A02 六文件 6/6 本轮重算全等 |
+| DATA_COVERAGE_GATE | PARTIAL | 保留 |
+| CROSS_SOURCE_VERIFIED_GATE | BLOCKED | 保留 |
+| AUTHORITATIVE_CALENDAR_GATE | UNKNOWN | 保留 |
+| GOVERNED_IOPV_SOURCE_GATE | BLOCKED | 保留，正式 IOPV 维持阻断 |
+| OWNER_ACCEPTANCE_GATE | PASS（仅技术封版） | 负责人批准；不含合并/业务库升级/A03/ML/实盘，不等于数据质量或预测能力通过 |
