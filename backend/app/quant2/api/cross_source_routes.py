@@ -136,7 +136,7 @@ def conflict_detail(evidence_id: str, cutoff: datetime,
                     db: Session = Depends(get_db),
                     user: User = Depends(get_current_user)):
     out = svc.list_conflicts(db, cutoff)
-    for item in out["conflicts"]:
+    for item in out["conflicts"] + out["superseded_conflicts"]:
         if item["id"] == evidence_id:
             return item
     raise HTTPException(404, "conflict not visible at cutoff")

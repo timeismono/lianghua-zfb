@@ -141,8 +141,14 @@ def _payload(security_id, row, event_type):
             "cash_currency", "bonus_ratio", "capitalization_ratio",
             "split_ratio", "rights_ratio", "rights_price",
             "ratio_unit", "announcement_evidence_ref")
-    return {"security_id": security_id, "event_type": event_type,
-            **{k: row.get(k) for k in keys}}
+    payload = {"security_id": security_id, "event_type": event_type,
+               **{k: row.get(k) for k in keys}}
+    precision = (row.get("detail") or {}).get("reported_precision") \
+        if isinstance(row.get("detail"), dict) else None
+    if precision:
+        # Precision evidence is part of the versioned claim.
+        payload["reported_precision"] = precision
+    return payload
 
 
 def ingest_corporate_actions(db: Session, security_id: str,

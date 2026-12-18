@@ -1,4 +1,4 @@
-# D02-B05 Docker PostgreSQL acceptance (owner PC, PS 5.1)
+# D02-B05 / D02-B05-R1 Docker PostgreSQL acceptance (owner PC, PS 5.1)
 # DOCKER_POSTGRESQL_GATE=BLOCKED / NOT_RUN until run on the owner PC
 # and the log is returned. Embedded pgserver does NOT substitute:
 # the test image deliberately does not install pgserver, so an
@@ -438,7 +438,8 @@ $script:FrozenSpec = @(
 )
 
 # Fixed required test nodes: 34 D02-B05 cross-source tests + 11
-# D02-B05 contract tests (schema/SQL/frozen/preflight gates)
+# D02-B05 contract tests (schema/SQL/frozen/preflight gates) +
+# D02-B05-R1 regression tests (all 45 original nodes retained)
 # (JUnit expected must equal seen). Script-static test reads this
 # script via the hash-verified read-only mount at
 # $env:D02B05_ACCEPTANCE_SCRIPT inside the test container.
@@ -487,7 +488,31 @@ $script:RequiredNodes = @(
   "tests/test_quant2_d02b05_contracts.py::test_b05c_all_ps_sql_executed_verbatim",
   "tests/test_quant2_d02b05_contracts.py::test_b05c_frozen_binary_integrity_mechanism",
   "tests/test_quant2_d02b05_contracts.py::test_b05c_preflight_and_cleanup_gates",
-  "tests/test_quant2_d02b05_contracts.py::test_b05c_script_nodes_match_actual"
+  "tests/test_quant2_d02b05_contracts.py::test_b05c_script_nodes_match_actual",
+  "tests/test_quant2_d02b05_r1.py::test_b05r1_business_date_shanghai_utc_boundaries",
+  "tests/test_quant2_d02b05_r1.py::test_b05r1_price_1000_vs_1040_never_rounding",
+  "tests/test_quant2_d02b05_r1.py::test_b05r1_rounding_requires_precision_evidence",
+  "tests/test_quant2_d02b05_r1.py::test_b05r1_precision_evidence_unit_and_representability",
+  "tests/test_quant2_d02b05_r1.py::test_b05r1_rounding_converts_each_original_unit",
+  "tests/test_quant2_d02b05_r1.py::test_b05r1_nonzero_within_tolerance_not_exact",
+  "tests/test_quant2_d02b05_r1.py::test_b05r1_amount_relative_tolerance_profile",
+  "tests/test_quant2_d02b05_r1.py::test_b05r1_factor_prev_date_must_precede",
+  "tests/test_quant2_d02b05_r1.py::test_b05r1_factor_prev_version_conflict_blocks",
+  "tests/test_quant2_d02b05_r1.py::test_b05r1_factor_step_caliber_binding_and_intermediate",
+  "tests/test_quant2_d02b05_r1.py::test_b05r1_factor_historical_requires_all_a",
+  "tests/test_quant2_d02b05_r1.py::test_b05r1_factor_b04_fail_blocks_verified",
+  "tests/test_quant2_d02b05_r1.py::test_b05r1_supersedes_relation_validation",
+  "tests/test_quant2_d02b05_r1.py::test_b05r1_forged_future_supersedes_never_rewrites",
+  "tests/test_quant2_d02b05_r1.py::test_b05r1_governance_bound_candidate_and_strict_time",
+  "tests/test_quant2_d02b05_r1.py::test_b05r1_governance_forged_chain_hidden_at_cutoff",
+  "tests/test_quant2_d02b05_r1.py::test_b05r1_conflicts_coverage_audit_vs_current",
+  "tests/test_quant2_d02b05_r1.py::test_b05r1_cross_domain_lineage_never_grants_independence",
+  "tests/test_quant2_d02b05_r1.py::test_b05r1_lineage_conflict_and_backdating_fail_closed",
+  "tests/test_quant2_d02b05_r1.py::test_b05r1_forward_adjusted_pair_not_comparable",
+  "tests/test_quant2_d02b05_r1.py::test_b05r1_corp_currency_status_composition_rights",
+  "tests/test_quant2_d02b05_r1.py::test_b05r1_corp_version_conflict_same_instant",
+  "tests/test_quant2_d02b05_r1.py::test_b05r1_evidence_binds_lineage_versions",
+  "tests/test_quant2_d02b05_r1.py::test_b05r1_script_nodes_contract_and_manifest_refs"
 )
 $script:NodesFile = Join-Path $script:HelperDir "required_nodes.txt"
 Set-Content -Path $script:NodesFile -Encoding ASCII `
@@ -596,7 +621,8 @@ function Build-Manifest {
                       "backend/requirements-dev.txt",
                       "backend/alembic/script.py.mako",
                       "backend/Dockerfile",
-                      "backend/tests/test_quant2_d02b05_r3_frozen_integrity.py",
+                      "backend/tests/test_quant2_d02b04_r3_frozen_integrity.py",
+                      "backend/tests/test_quant2_d02b05_r1.py",
                       "docs/quant/s02-4/A02-PIT-DATA-SPEC.md",
                       "docs/quant/s02-4/A02-DATA-DICTIONARY.md",
                       "docs/quant/s02-4/A02-DATA-FOUNDATION-DESIGN.md",
@@ -774,6 +800,7 @@ try {
                      "backend/tests/test_quant2_d02b05_contracts.py",
                      "backend/alembic/versions/0023_quant2_d02b04_corp_action.py",
                      "backend/tests/test_quant2_d02b05_cross_source.py",
+                     "backend/tests/test_quant2_d02b05_r1.py",
                      "backend/alembic/versions/0024_quant2_d02b05_cross_source.py")) {
     Assert-True (Test-Path (Join-Path $ProjectDir $rel)) `
       ("project file exists " + $rel)
@@ -794,7 +821,7 @@ try {
     Assert-True ($null -ne $hit) `
       ("test file reads D02B05_PG_TEST_URL " + $rel)
   }
-  Assert-True (@($script:RequiredNodes).Count -eq 45) "exactly 45 required D02-B05 nodes"
+  Assert-True (@($script:RequiredNodes).Count -eq 69) "exactly 69 required D02-B05 nodes"
   $dockerVer = Invoke-Native "docker version" "docker" @(
     "version", "--format", "{{.Server.Version}}")
   $script:DockerOk = $true

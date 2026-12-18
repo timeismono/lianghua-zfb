@@ -127,12 +127,18 @@ def _finite(v) -> Decimal | None:
 
 # --- 1. append-only unadjusted daily versions --------------------------------
 def _bar_payload(security_id, r, adjustment, currency):
-    return {"security_id": security_id, "trade_date": r["trade_date"],
-            "open": r.get("open"), "high": r.get("high"),
-            "low": r.get("low"), "close": r.get("close"),
-            "volume": r.get("volume"), "amount": r.get("amount"),
-            "change_pct": r.get("change_pct"), "currency": currency,
-            "adjustment": adjustment}
+    payload = {"security_id": security_id, "trade_date": r["trade_date"],
+               "open": r.get("open"), "high": r.get("high"),
+               "low": r.get("low"), "close": r.get("close"),
+               "volume": r.get("volume"), "amount": r.get("amount"),
+               "change_pct": r.get("change_pct"), "currency": currency,
+               "adjustment": adjustment}
+    # Reported-precision evidence is part of the versioned claim:
+    # adding/changing it is a new version, never a silent duplicate.
+    # Absent evidence keeps the historical payload shape/hash.
+    if r.get("reported_precision"):
+        payload["reported_precision"] = r["reported_precision"]
+    return payload
 
 
 def _ohlc_valid(r) -> str | None:
@@ -233,6 +239,9 @@ def ingest_stock_daily(db: Session, security_id: str, rows: list[dict], *,
                 fetched, "WARNING")
             detail = {"reason": "backfill; original vs pre-observation "
                                 "revision indistinguishable"}
+        if r.get("reported_precision"):
+            detail = {**detail,
+                      "reported_precision": r["reported_precision"]}
         if problem:
             quality = "INVALID"
             detail = {**detail, "ohlc_problem": problem}

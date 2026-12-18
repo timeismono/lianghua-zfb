@@ -261,7 +261,7 @@ def test_b05c_all_ps_sql_executed_verbatim():
         with eng.connect() as conn:
             for name, sql in templates.items():
                 if name == "create_database":
-                    continue  # executed by script on isolated instance
+                    continue  # executed verbatim below (autocommit)
                 for k, v in fills[name].items():
                     sql = sql.replace(f"__{k}__", v)
                 assert "__" not in sql, name
@@ -271,6 +271,24 @@ def test_b05c_all_ps_sql_executed_verbatim():
                 templates["table_count_in"].replace(
                     "__TABLES__", fills["table_count_in"]["TABLES"]))
             ).scalar() == 3
+        # CREATE DATABASE template executed verbatim on the real
+        # PostgreSQL (autocommit), then dropped; no template is
+        # exempt from real execution.
+        import uuid
+        dbname = "b05c_tpl_" + uuid.uuid4().hex[:12]
+        create_sql = templates["create_database"].replace(
+            "__DB__", dbname)
+        assert "__" not in create_sql
+        with eng.connect() as conn:
+            conn.execution_options(isolation_level="AUTOCOMMIT")
+            conn.execute(text(create_sql))
+            try:
+                n = conn.execute(text(
+                    "SELECT count(*) FROM pg_database "
+                    "WHERE datname = :n"), {"n": dbname}).scalar()
+                assert n == 1
+            finally:
+                conn.execute(text(f'DROP DATABASE "{dbname}"'))
     finally:
         if server is not None:
             server.cleanup()
@@ -316,7 +334,8 @@ def test_b05c_script_nodes_match_actual():
     here = Path(__file__).parent
     actual = []
     for fname in ("test_quant2_d02b05_cross_source.py",
-                  "test_quant2_d02b05_contracts.py"):
+                  "test_quant2_d02b05_contracts.py",
+                  "test_quant2_d02b05_r1.py"):
         text = (here / fname).read_text()
         for fn in re.findall(r"^def (test_b05\w+)\(", text, re.M):
             actual.append(f"tests/{fname}::{fn}")

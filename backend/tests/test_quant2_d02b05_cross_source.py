@@ -59,8 +59,16 @@ def _evidenced_pair(db):
     _lineage(db, "src_b", "upstream_b", evidenced=True)
 
 
-def _event(cash, ex, subtype=None, record=None, ann=None):
-    return {"announcement_date": ann, "record_date": record or ex,
+def _event(cash, ex, subtype=None, record=None, ann=None,
+           precision_places=None):
+    detail = {}
+    if precision_places is not None:
+        detail["reported_precision"] = {"cash_amount": {
+            "unit": "CNY_PER_10_SHARES",
+            "decimal_places": precision_places,
+            "evidence_ref": "probe://2026-12-18-raw-reported-text"}}
+    return {"detail": detail,
+            "announcement_date": ann, "record_date": record or ex,
             "ex_date": ex, "implementation_date": ex,
             "payment_date": ex, "cash_amount": Decimal(cash),
             "bonus_ratio": Decimal(0), "capitalization_ratio": Decimal(0),
@@ -219,11 +227,13 @@ def test_b05_rounding_dividend_600519(db_session_factory):
         ex = date(2026, 6, 26)
         ca.ingest_corporate_actions(
             db, SID, [_event("280.2423", ex, "年度分红|2025年报",
-                             record=date(2026, 6, 25))],
+                             record=date(2026, 6, 25),
+                             precision_places=4)],
             source="akshare_cninfo_dividend", fetched_at=FETCH_LATE)
         ca.ingest_corporate_actions(
             db, SID, [_event("280.242", ex, None,
-                             record=date(2026, 6, 25))],
+                             record=date(2026, 6, 25),
+                             precision_places=3)],
             source="akshare_sina_dividend", fetched_at=FETCH_LATE)
         cmp = xs.compare_corporate_actions(
             db, SID, ex, "akshare_cninfo_dividend",
@@ -408,7 +418,7 @@ def test_b05_factor_300750_b04_fail_retained(db_session_factory):
             db, sid, ex, cutoff + timedelta(days=1))
         assert status["dimensions"]["numeric"] == "FAIL"
         assert status["formal_research_eligible"] is False
-        assert xs.TOLERANCE_PROFILES["factor-ratio-v1"]["ratio_rel"] \
+        assert xs.TOLERANCE_PROFILES["factor-ratio-v2"]["ratio_rel"] \
             == "0.000001"
 
 
@@ -778,7 +788,7 @@ def test_b05_pg_constraints_real():
                 difference_classes=["EXACT_MATCH"],
                 result_status="PENDING_VERIFICATION",
                 rule_version=xs.RULE_VERSION,
-                tolerance_profile="stock-daily-cny-v1",
+                tolerance_profile="stock-daily-cny-v2",
                 evidence_hash="h")
             # cross-source alone never formal: DB gate blocks
             db.add(Quant2CrossSourceEvidence(
