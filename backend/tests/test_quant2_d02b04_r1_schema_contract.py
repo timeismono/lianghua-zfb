@@ -262,9 +262,9 @@ def test_b04r1_script_nodes_match_actual():
     s = _script_text()
     nodes = re.findall(
         r'"(tests/test_quant2_d02b04[^"]+::test_[a-z0-9_]+)"', s)
-    assert len(nodes) == 37, len(nodes)
-    assert len(set(nodes)) == 37
-    assert "exactly 37 required D02-B04+R1 nodes" in s
+    assert len(nodes) == 41, len(nodes)
+    assert len(set(nodes)) == 41
+    assert "exactly 41 required D02-B04+R1+R2 nodes" in s
     for node in nodes:
         rel, fn = node.split("::")
         src = (Path(__file__).resolve().parents[1] / rel)

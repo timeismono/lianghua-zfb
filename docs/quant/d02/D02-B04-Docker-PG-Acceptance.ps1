@@ -170,6 +170,47 @@ function Iso-Sql($Db, $Sql) {
     "-U", "accept_admin", "-d", $Db, "-tAc", $Sql)
   return $r.StdOut.Trim()
 }
+# D02-B04-R2: EVERY SQL statement this script sends to PostgreSQL
+# lives verbatim in this one template table (tokens __NAME__ are
+# substituted by Get-Sql). backend/tests/
+# test_quant2_d02b04_r2_sql_contract.py extracts these exact strings
+# from this file and executes them on a real PostgreSQL, comparing
+# each output with the expected value asserted here, so the SQL the
+# owner runs can never again differ from the SQL verified in
+# development. Root cause of Run 20261218214323-412607: the index
+# query concatenated the whole row into ONE select column and then
+# used positional "group by 1,2,3,5,6"; position 1 was the
+# concatenated expression containing string_agg, which PostgreSQL
+# rejects ("aggregate functions are not allowed in GROUP BY").
+# The Python catalog test selected separate columns, where the
+# same positional GROUP BY is legal, so it never exposed this.
+# index_exact therefore groups by explicit column names only.
+$script:SqlTemplates = @{
+  "server_version" = "show server_version"
+  "create_database" = "CREATE DATABASE __DB__"
+  "table_count_in" = "select count(*) from information_schema.tables where table_schema='public' and table_name in __TABLES__"
+  "table_exists" = "select count(*) from information_schema.tables where table_schema='__SCHEMA__' and table_name='__TABLE__'"
+  "index_exact" = "select n.nspname||'|'||t.relname||'|'||i.relname||'|'||string_agg(a.attname,',' order by k.ord)||'|'||case when x.indisunique then 'unique' else 'nonunique' end||'|'||am.amname from pg_index x join pg_class i on i.oid=x.indexrelid join pg_class t on t.oid=x.indrelid join pg_namespace n on n.oid=t.relnamespace join pg_am am on am.oid=i.relam cross join lateral unnest(x.indkey) with ordinality as k(attnum,ord) join pg_attribute a on a.attrelid=t.oid and a.attnum=k.attnum where i.relname='__OBJECT__' group by n.nspname, t.relname, i.relname, x.indisunique, am.amname"
+  "constraint_exact" = "select n.nspname||'|'||t.relname||'|'||c.conname from pg_constraint c join pg_class t on t.oid=c.conrelid join pg_namespace n on n.oid=t.relnamespace where c.conname='__OBJECT__' and c.contype::text='__CTYPE__'"
+  "pk_columns" = "select string_agg(a.attname,',' order by k.ord) from pg_constraint c join pg_class t on t.oid=c.conrelid cross join lateral unnest(c.conkey) with ordinality as k(attnum,ord) join pg_attribute a on a.attrelid=t.oid and a.attnum=k.attnum where c.conname='__OBJECT__'"
+  "constraint_count" = "select count(*) from pg_constraint c join pg_class t on t.oid=c.conrelid join pg_namespace n on n.oid=t.relnamespace where n.nspname='__SCHEMA__' and t.relname='__TABLE__' and c.contype::text='__CTYPE__'"
+  "idle_in_transaction" = "select count(*) from pg_stat_activity where state = 'idle in transaction' and pid <> pg_backend_pid()"
+}
+function Get-Sql($Name, $Replacements) {
+  if (-not $script:SqlTemplates.ContainsKey($Name)) {
+    throw ("unknown SQL template " + $Name)
+  }
+  $sql = $script:SqlTemplates[$Name]
+  if ($Replacements) {
+    foreach ($key in $Replacements.Keys) {
+      $sql = $sql.Replace("__" + $key + "__", [string]$Replacements[$key])
+    }
+  }
+  if ($sql -match '__[A-Z]+__') {
+    throw ("unsubstituted SQL template token in " + $Name + ": " + $sql)
+  }
+  return $sql
+}
 function Volume-Names($Container) {
   $m = (Invoke-Native "inspect container mounts" "docker" @(
     "inspect", "-f",
@@ -354,7 +395,8 @@ $script:SchemaContract = @(
   "UNIQUECOUNT|public|quant2_factor_verification_evidence|0"
 )
 
-# Fixed required test nodes: 28 D02-B04 + 9 D02-B04-R1 contract tests
+# Fixed required test nodes: 28 D02-B04 + 9 D02-B04-R1 contract
+# tests + 4 D02-B04-R2 verbatim-SQL contract tests
 # (JUnit expected must equal seen). Script-static test reads this
 # script via the hash-verified read-only mount at
 # $env:D02B04_ACCEPTANCE_SCRIPT inside the test container.
@@ -395,7 +437,11 @@ $script:RequiredNodes = @(
   "tests/test_quant2_d02b04_r1_schema_contract.py::test_b04r1_pg_catalog_matches_contract",
   "tests/test_quant2_d02b04_r1_schema_contract.py::test_b04r1_wrong_index_name_detected",
   "tests/test_quant2_d02b04_r1_schema_contract.py::test_b04r1_missing_index_not_pass",
-  "tests/test_quant2_d02b04_r1_schema_contract.py::test_b04r1_script_nodes_match_actual"
+  "tests/test_quant2_d02b04_r1_schema_contract.py::test_b04r1_script_nodes_match_actual",
+  "tests/test_quant2_d02b04_r2_sql_contract.py::test_b04r2_ps_sql_templates_single_source",
+  "tests/test_quant2_d02b04_r2_sql_contract.py::test_b04r2_original_positional_groupby_reproduced",
+  "tests/test_quant2_d02b04_r2_sql_contract.py::test_b04r2_all_ps_sql_executed_matches_expected",
+  "tests/test_quant2_d02b04_r2_sql_contract.py::test_b04r2_script_nodes_match_actual"
 )
 $script:NodesFile = Join-Path $script:HelperDir "required_nodes.txt"
 Set-Content -Path $script:NodesFile -Encoding ASCII `
@@ -610,7 +656,7 @@ try {
     Assert-True ($null -ne $hit) `
       ("test file reads D02B04_PG_TEST_URL " + $rel)
   }
-  Assert-True (@($script:RequiredNodes).Count -eq 37) "exactly 37 required D02-B04+R1 nodes"
+  Assert-True (@($script:RequiredNodes).Count -eq 41) "exactly 41 required D02-B04+R1+R2 nodes"
   $dockerVer = Invoke-Native "docker version" "docker" @(
     "version", "--format", "{{.Server.Version}}")
   $script:DockerOk = $true
@@ -729,12 +775,12 @@ try {
     $PgContainer)).StdOut.Trim()
   Assert-True ($isoNets -eq $Network) `
     "isolated postgres is only on the acceptance network"
-  $pgVersion = Iso-Sql "postgres" "show server_version"
+  $pgVersion = Iso-Sql "postgres" (Get-Sql "server_version" $null)
   Log-Line ("isolated_postgres_version=" + $pgVersion)
   Assert-True ($pgVersion -match '^1[5-9]\.') `
     "isolated postgres major version >= 15"
-  [void](Iso-Sql "postgres" ("CREATE DATABASE " + $TestDb))
-  [void](Iso-Sql "postgres" ("CREATE DATABASE " + $PgTestDb))
+  [void](Iso-Sql "postgres" (Get-Sql "create_database" @{ DB = $TestDb }))
+  [void](Iso-Sql "postgres" (Get-Sql "create_database" @{ DB = $PgTestDb }))
   Log-Line ("isolated_migration_db=" + $TestDb +
     " isolated_pg_test_db=" + $PgTestDb)
 
@@ -847,9 +893,7 @@ try {
     "alembic current is 0022 in isolated db"
   $d02Tables = "('quant2_corporate_action_versions'," +
     "'quant2_factor_verification_evidence')"
-  $n = Iso-Sql $TestDb ("select count(*) from " +
-    "information_schema.tables where table_schema='public' " +
-    "and table_name in " + $d02Tables)
+  $n = Iso-Sql $TestDb (Get-Sql "table_count_in" @{ TABLES = $d02Tables })
   Assert-True ($n -eq "0") "no D02-B04 tables at 0022"
   [void](Invoke-Candidate "alembic upgrade head" @(
     "-m", "alembic", "upgrade", "head") $null)
@@ -865,9 +909,7 @@ try {
     "-m", "alembic", "current") $null
   Assert-True ($current.StdOut -match [regex]::Escape($DowngradeTarget)) `
     "alembic current is 0022 after downgrade"
-  $n = Iso-Sql $TestDb ("select count(*) from " +
-    "information_schema.tables where table_schema='public' " +
-    "and table_name in " + $d02Tables)
+  $n = Iso-Sql $TestDb (Get-Sql "table_count_in" @{ TABLES = $d02Tables })
   Assert-True ($n -eq "0") "D02-B04 tables removed by downgrade to 0022"
   [void](Invoke-Candidate "alembic re-upgrade head" @(
     "-m", "alembic", "upgrade", "head") $null)
@@ -886,23 +928,11 @@ try {
     $f = @($entry -split "\|")
     $kind = $f[0]
     if ($kind -eq "TABLE") {
-      $n = Iso-Sql $TestDb ("select count(*) from " +
-        "information_schema.tables where table_schema='" + $f[1] +
-        "' and table_name='" + $f[2] + "'")
+      $n = Iso-Sql $TestDb (Get-Sql "table_exists" @{
+        SCHEMA = $f[1]; TABLE = $f[2] })
       Assert-True ($n -eq "1") ("contract table exists " + $entry)
     } elseif ($kind -eq "INDEX") {
-      $sql = "select n.nspname||'|'||t.relname||'|'||i.relname||'|'||" +
-        "string_agg(a.attname,',' order by k.ord)||'|'||" +
-        "case when x.indisunique then 'unique' else 'nonunique' end||" +
-        "'|'||am.amname from pg_index x " +
-        "join pg_class i on i.oid=x.indexrelid " +
-        "join pg_class t on t.oid=x.indrelid " +
-        "join pg_namespace n on n.oid=t.relnamespace " +
-        "join pg_am am on am.oid=i.relam " +
-        "cross join lateral unnest(x.indkey) with ordinality " +
-        "as k(attnum,ord) " +
-        "join pg_attribute a on a.attrelid=t.oid and a.attnum=k.attnum " +
-        "where i.relname='" + $f[3] + "' group by 1,2,3,5,6"
+      $sql = Get-Sql "index_exact" @{ OBJECT = $f[3] }
       $got = Iso-Sql $TestDb $sql
       $want = $f[1] + "|" + $f[2] + "|" + $f[3] + "|" + $f[4] +
         "|" + $f[5] + "|" + $f[6]
@@ -911,32 +941,21 @@ try {
     } elseif ($kind -eq "CHECK" -or $kind -eq "PK") {
       $ctype = "c"
       if ($kind -eq "PK") { $ctype = "p" }
-      $sql = "select n.nspname||'|'||t.relname||'|'||c.conname " +
-        "from pg_constraint c join pg_class t on t.oid=c.conrelid " +
-        "join pg_namespace n on n.oid=t.relnamespace " +
-        "where c.conname='" + $f[3] + "' and c.contype::text='" +
-        $ctype + "'"
+      $sql = Get-Sql "constraint_exact" @{
+        OBJECT = $f[3]; CTYPE = $ctype }
       $got = Iso-Sql $TestDb $sql
       $want = $f[1] + "|" + $f[2] + "|" + $f[3]
       Assert-True ($got -eq $want) ("contract constraint exact " + $entry)
       if ($kind -eq "PK") {
-        $cols = Iso-Sql $TestDb ("select string_agg(a.attname,',' " +
-          "order by k.ord) from pg_constraint c " +
-          "join pg_class t on t.oid=c.conrelid " +
-          "cross join lateral unnest(c.conkey) with ordinality " +
-          "as k(attnum,ord) join pg_attribute a " +
-          "on a.attrelid=t.oid and a.attnum=k.attnum " +
-          "where c.conname='" + $f[3] + "'")
+        $cols = Iso-Sql $TestDb (Get-Sql "pk_columns" @{
+          OBJECT = $f[3] })
         Assert-True ($cols -eq $f[4]) ("contract pk columns " + $entry)
       }
     } elseif ($kind -eq "FKCOUNT" -or $kind -eq "UNIQUECOUNT") {
       $ctype = "f"
       if ($kind -eq "UNIQUECOUNT") { $ctype = "u" }
-      $n = Iso-Sql $TestDb ("select count(*) from pg_constraint c " +
-        "join pg_class t on t.oid=c.conrelid " +
-        "join pg_namespace n on n.oid=t.relnamespace " +
-        "where n.nspname='" + $f[1] + "' and t.relname='" + $f[2] +
-        "' and c.contype::text='" + $ctype + "'")
+      $n = Iso-Sql $TestDb (Get-Sql "constraint_count" @{
+        SCHEMA = $f[1]; TABLE = $f[2]; CTYPE = $ctype })
       Assert-True ($n -eq $f[3]) ("contract count exact " + $entry)
     } else {
       throw ("ASSERT FAILED: unknown schema contract kind " + $entry)
@@ -984,9 +1003,7 @@ try {
     "JUnit has zero failures, errors, and skips"
   Log-Line "ASSERT PASS: all required nodes executed and passed (JUnit)"
 
-  $idle = Iso-Sql "postgres" ("select count(*) from " +
-    "pg_stat_activity where state = 'idle in transaction' " +
-    "and pid <> pg_backend_pid()")
+  $idle = Iso-Sql "postgres" (Get-Sql "idle_in_transaction" $null)
   Assert-True ($idle -eq "0") `
     "no idle in transaction on isolated instance"
   $script:MainOk = $true
