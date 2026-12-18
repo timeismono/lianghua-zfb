@@ -245,9 +245,9 @@ def test_b04r2_script_nodes_match_actual():
     s = _script_text()
     nodes = re.findall(
         r'"(tests/test_quant2_d02b04[^"]+::test_[a-z0-9_]+)"', s)
-    assert len(nodes) == 41, len(nodes)
-    assert len(set(nodes)) == 41
-    assert "exactly 41 required D02-B04+R1+R2 nodes" in s
+    assert len(nodes) == 48, len(nodes)
+    assert len(set(nodes)) == 48
+    assert "exactly 48 required D02-B04+R1+R2+R3 nodes" in s
     from pathlib import Path
     for node in nodes:
         rel, fn = node.split("::")

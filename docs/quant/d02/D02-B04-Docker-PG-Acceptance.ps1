@@ -74,6 +74,7 @@ $script:PgVolumes = @()
 $script:BuildCtx = ""
 $script:TestCtx = ""
 $script:TestsCtx = ""
+$script:FrozenCtx = ""
 $script:MainOk = $false
 $script:PreflightOk = $false
 $script:CleanupOk = $false
@@ -395,8 +396,30 @@ $script:SchemaContract = @(
   "UNIQUECOUNT|public|quant2_factor_verification_evidence|0"
 )
 
+# D02-B04-R3 frozen-spec contract: name|repo-relative path|expected
+# RAW SHA256 of the Git blob (A02 freeze record, R1.2). The owner
+# failure Run 20261218222059-221296: core.autocrlf=true made the
+# working-tree copies CRLF (raw 0/6, LF-normalized 6/6, content
+# mismatch 0/6) and the script mounted that working-tree directory
+# into the test container, so the raw-byte frozen test failed.
+# Fix: extract each file as binary bytes from the LOCKED commit
+# into a controlled directory outside the work tree, verify raw
+# SHA256 6/6 against this table AND the candidate manifest, verify
+# the working-tree copy differs only by the proven CRLF conversion,
+# and mount ONLY the verified controlled directory read-only.
+# Expected hashes and the frozen files themselves are never changed.
+$script:FrozenSpec = @(
+  "A02-PIT-DATA-SPEC.md|docs/quant/s02-4/A02-PIT-DATA-SPEC.md|79a76a1cda571c252e7f7e4772f7d214c7b3469b150c88f0cf473a732f97a671",
+  "A02-DATA-DICTIONARY.md|docs/quant/s02-4/A02-DATA-DICTIONARY.md|a8de94a41814b451e92a7cfa32cf5f5bdd3975b3879a95c68b54aae88f4268b9",
+  "A02-DATA-FOUNDATION-DESIGN.md|docs/quant/s02-4/A02-DATA-FOUNDATION-DESIGN.md|8e6ffd7434692b734c594ff2d5ea5e46f05e7756f3c9e1dd7baa23c74f3e4edd",
+  "A02-ACCEPTANCE-CRITERIA.md|docs/quant/s02-4/A02-ACCEPTANCE-CRITERIA.md|39004e4f3361cfcd5fdae789d129968451cf4652b3196e2247cca9d0377ae80c",
+  "A02-DATA-SOURCE-MATRIX.md|docs/quant/s02-4/A02-DATA-SOURCE-MATRIX.md|f02f5213d801e6cbfa36e9634679e3273d1a12ae0fc31bd0064153a2b5be3627",
+  "A02-FINAL-REVIEW-R1.2.md|docs/quant/s02-4/A02-FINAL-REVIEW-R1.2.md|18fc1ee81c89cb24c123977aa9ed4ce29d2616042c54ed72474364d1b43cd6a3"
+)
+
 # Fixed required test nodes: 28 D02-B04 + 9 D02-B04-R1 contract
-# tests + 4 D02-B04-R2 verbatim-SQL contract tests
+# tests + 4 D02-B04-R2 verbatim-SQL contract tests + 7 D02-B04-R3
+# frozen-integrity tests
 # (JUnit expected must equal seen). Script-static test reads this
 # script via the hash-verified read-only mount at
 # $env:D02B04_ACCEPTANCE_SCRIPT inside the test container.
@@ -441,7 +464,14 @@ $script:RequiredNodes = @(
   "tests/test_quant2_d02b04_r2_sql_contract.py::test_b04r2_ps_sql_templates_single_source",
   "tests/test_quant2_d02b04_r2_sql_contract.py::test_b04r2_original_positional_groupby_reproduced",
   "tests/test_quant2_d02b04_r2_sql_contract.py::test_b04r2_all_ps_sql_executed_matches_expected",
-  "tests/test_quant2_d02b04_r2_sql_contract.py::test_b04r2_script_nodes_match_actual"
+  "tests/test_quant2_d02b04_r2_sql_contract.py::test_b04r2_script_nodes_match_actual",
+  "tests/test_quant2_d02b04_r3_frozen_integrity.py::test_b04r3_frozen_spec_contract_and_mechanism",
+  "tests/test_quant2_d02b04_r3_frozen_integrity.py::test_b04r3_git_blob_extraction_raw_hashes",
+  "tests/test_quant2_d02b04_r3_frozen_integrity.py::test_b04r3_lf_and_crlf_workspace_accepted",
+  "tests/test_quant2_d02b04_r3_frozen_integrity.py::test_b04r3_content_tamper_blocked",
+  "tests/test_quant2_d02b04_r3_frozen_integrity.py::test_b04r3_blob_hash_mismatch_and_missing_blocked",
+  "tests/test_quant2_d02b04_r3_frozen_integrity.py::test_b04r3_manifest_controlled_copy_consistency",
+  "tests/test_quant2_d02b04_r3_frozen_integrity.py::test_b04r3_cleanup_failure_blocks_pass"
 )
 $script:NodesFile = Join-Path $script:HelperDir "required_nodes.txt"
 Set-Content -Path $script:NodesFile -Encoding ASCII `
@@ -464,6 +494,9 @@ function Test-CandidatePath($Rel) {
   if ($Rel -match '^backend/alembic/.+\.py$') { return $true }
   if ($Rel -eq "backend/alembic/script.py.mako") { return $true }
   if ($Rel -match '^backend/tests/.+\.py$') { return $true }
+  foreach ($entry in $script:FrozenSpec) {
+    if ($Rel -eq @($entry -split "\|")[1]) { return $true }
+  }
   if ($Rel -in @("backend/Dockerfile", "backend/requirements.txt",
                  "backend/requirements-dev.txt", "backend/alembic.ini",
                  "backend/pyproject.toml",
@@ -547,6 +580,13 @@ function Build-Manifest {
                       "backend/requirements-dev.txt",
                       "backend/alembic/script.py.mako",
                       "backend/Dockerfile",
+                      "backend/tests/test_quant2_d02b04_r3_frozen_integrity.py",
+                      "docs/quant/s02-4/A02-PIT-DATA-SPEC.md",
+                      "docs/quant/s02-4/A02-DATA-DICTIONARY.md",
+                      "docs/quant/s02-4/A02-DATA-FOUNDATION-DESIGN.md",
+                      "docs/quant/s02-4/A02-ACCEPTANCE-CRITERIA.md",
+                      "docs/quant/s02-4/A02-DATA-SOURCE-MATRIX.md",
+                      "docs/quant/s02-4/A02-FINAL-REVIEW-R1.2.md",
                       "docs/quant/d02/D02-B04-Docker-PG-Acceptance.ps1")) {
     $found = $false
     foreach ($line in $lines) {
@@ -592,6 +632,88 @@ function Get-LfSha256($Path) {
     $sha.Dispose()
   }
   return (($digest | ForEach-Object { $_.ToString("x2") }) -join "")
+}
+
+
+function Get-RawSha256($Path) {
+  return (Get-FileHash $Path -Algorithm SHA256).Hash.ToLower()
+}
+function Export-GitBlobBinary($Rel, $Dst) {
+  # Binary-safe Git blob export for PS 5.1: stdout is copied as a
+  # raw byte stream (BaseStream.CopyTo) straight to the file.
+  # Shell redirection and text pipelines are forbidden here: PS 5.1
+  # would re-encode (UTF-16LE / CRLF) and corrupt the raw bytes.
+  $psi = New-Object System.Diagnostics.ProcessStartInfo
+  $psi.FileName = "git"
+  $psi.Arguments = "-C " + (Quote-Arg $ProjectDir) +
+    " cat-file blob " + (Quote-Arg ($ExpectedGitSha + ":" + $Rel))
+  $psi.UseShellExecute = $false
+  $psi.RedirectStandardOutput = $true
+  $psi.RedirectStandardError = $true
+  $proc = New-Object System.Diagnostics.Process
+  $proc.StartInfo = $psi
+  [void]$proc.Start()
+  $errTask = $proc.StandardError.ReadToEndAsync()
+  $fs = [IO.File]::Create($Dst)
+  try {
+    $proc.StandardOutput.BaseStream.CopyTo($fs)
+  } finally {
+    $fs.Dispose()
+  }
+  $proc.WaitForExit()
+  $errText = $errTask.Result
+  if ($proc.ExitCode -ne 0) {
+    throw ("ASSERT FAILED: git cat-file blob " + $Rel +
+      " exit=" + $proc.ExitCode + " " + (Protect-Text $errText))
+  }
+  Log-Line ("ASSERT PASS: binary git blob exported " + $Rel)
+}
+function New-FrozenContext {
+  # Controlled frozen context OUTSIDE the work tree, extracted from
+  # the locked commit only. Three-way agreement is required for
+  # every file: frozen expected raw SHA256 == controlled-copy raw
+  # SHA256 == candidate-manifest hash; and the working-tree copy
+  # must differ from the blob ONLY by CRLF conversion (its
+  # LF-normalized hash must equal the expected raw hash). Any
+  # other difference, a missing file, or a blob/hash mismatch
+  # blocks acceptance. Nothing is normalized into compliance:
+  # the mounted copy is the verbatim blob bytes.
+  $ctx = Join-Path $ControlDir "frozen-ctx"
+  $script:FrozenCtx = $ctx
+  New-Item -ItemType Directory -Force -Path $ctx | Out-Null
+  Assert-True (-not $ctx.StartsWith($ProjectDir,
+    [System.StringComparison]::OrdinalIgnoreCase)) `
+    "frozen context is outside the Git work tree"
+  $manifest = @{}
+  foreach ($line in Get-Content $script:ManifestFile) {
+    $parts = @($line -split "  ", 2)
+    if (@($parts).Count -eq 2) { $manifest[$parts[1]] = $parts[0] }
+  }
+  foreach ($entry in $script:FrozenSpec) {
+    $f = @($entry -split "\|")
+    $name = $f[0]; $rel = $f[1]; $want = $f[2]
+    Assert-True ($manifest.ContainsKey($rel)) `
+      ("manifest contains frozen file " + $rel)
+    Assert-True ($manifest[$rel] -eq $want) `
+      ("manifest hash equals frozen raw SHA256 " + $rel)
+    $work = Join-Path $ProjectDir $rel
+    Assert-True (Test-Path $work) ("frozen working-tree file exists " + $rel)
+    $workLf = Get-LfSha256 $work
+    Assert-True ($workLf -eq $want) `
+      ("working-tree frozen file differs only by CRLF " + $rel)
+    $dst = Join-Path $ctx $name
+    Export-GitBlobBinary $rel $dst
+    Assert-True (Test-Path $dst) ("controlled frozen copy exists " + $name)
+    $raw = Get-RawSha256 $dst
+    Log-Line ("frozen " + $name + " raw_sha256=" + $raw +
+      " worktree_lf_sha256=" + $workLf)
+    Assert-True ($raw -eq $want) `
+      ("controlled frozen copy raw SHA256 matches freeze record " + $name)
+  }
+  $actual = @(Get-ChildItem $ctx -File | ForEach-Object { $_.Name })
+  Assert-True (@($actual).Count -eq 6) `
+    "controlled frozen context contains exactly 6 files"
+  Log-Line "ASSERT PASS: frozen spec raw SHA256 6/6 from locked Git blobs"
 }
 
 function Assert-CandidateLock {
@@ -656,12 +778,13 @@ try {
     Assert-True ($null -ne $hit) `
       ("test file reads D02B04_PG_TEST_URL " + $rel)
   }
-  Assert-True (@($script:RequiredNodes).Count -eq 41) "exactly 41 required D02-B04+R1+R2 nodes"
+  Assert-True (@($script:RequiredNodes).Count -eq 48) "exactly 48 required D02-B04+R1+R2+R3 nodes"
   $dockerVer = Invoke-Native "docker version" "docker" @(
     "version", "--format", "{{.Server.Version}}")
   $script:DockerOk = $true
   Log-Line ("docker_server_version=" + $dockerVer.StdOut.Trim())
   Build-Manifest
+  New-FrozenContext
 
   if ($PreflightOnly) {
     Log-Line "PREFLIGHT ONLY: no container, network, image, or database created"
@@ -805,7 +928,8 @@ try {
     "D02B04_DOCKER_ACCEPTANCE=1",
     "D02B01_DOCKER_ACCEPTANCE=1",
     "D02B04_ACCEPTANCE_SCRIPT=/accept-script/D02-B04-Docker-PG-Acceptance.ps1",
-    "D02B04_FROZEN_DIR=/accept-frozen")
+    "D02B04_FROZEN_DIR=/accept-frozen",
+    "D02B04_MANIFEST=/accept-manifest.txt")
   $helperMount = $script:HelperDir + ":/accept:ro"
   $manifestMount = $script:ManifestFile + ":/accept-manifest.txt:ro"
   # P0-02: never mount the project tests directory. Copy ONLY the
@@ -833,7 +957,9 @@ try {
   $testsMount = $testsCtx + ":/app/tests:ro"
   # Hash-verified acceptance script, read-only, for script-static tests.
   $scriptMount = (Join-Path $ProjectDir "docs/quant/d02/D02-B04-Docker-PG-Acceptance.ps1") + ":/accept-script/D02-B04-Docker-PG-Acceptance.ps1:ro"
-  $frozenMount = (Join-Path $ProjectDir "docs/quant/s02-4") + ":/accept-frozen:ro"
+  # R3: mount ONLY the hash-verified controlled frozen context
+  # (verbatim locked-commit blob bytes), never the working tree.
+  $frozenMount = $script:FrozenCtx + ":/accept-frozen:ro"
   $outDir = Join-Path $ControlDir "out"
   New-Item -ItemType Directory -Force -Path $outDir | Out-Null
   $outMount = $outDir + ":/accept-out"
@@ -969,7 +1095,7 @@ try {
     "-q", "-p", "no:cacheprovider",
     "--junitxml=/accept-out/junit.xml")
   [void](Invoke-Candidate "required D02-B04 tests" `
-    $pytestArgs @($testsMount, $outMount, $scriptMount, $frozenMount) $TestImage $testCred)
+    $pytestArgs @($testsMount, $outMount, $scriptMount, $frozenMount, $manifestMount) $TestImage $testCred)
   Assert-True (Test-Path $script:JunitFile) `
     "JUnit XML exported to controlled host directory"
   $junitItem = Get-Item $script:JunitFile
@@ -1138,7 +1264,7 @@ finally {
       $cleanupErrors += ("credential cleanup failed " + $f)
     }
   }
-  foreach ($d in @($script:BuildCtx, $script:TestCtx, $script:TestsCtx)) {
+  foreach ($d in @($script:BuildCtx, $script:TestCtx, $script:TestsCtx, $script:FrozenCtx)) {
     if (-not $d) { continue }
     try {
       if (Test-Path $d) { Remove-Item $d -Recurse -Force }
@@ -1154,7 +1280,7 @@ finally {
   if (@($cleanupErrors).Count -eq 0) {
     $script:CleanupOk = $true
     Log-Line ("ASSERT PASS: isolated container and volumes, " +
-      "network, images, credential files, build and tests contexts " +
+      "network, images, credential files, build, tests and frozen contexts " +
       "cleaned and verified absent")
   } else {
     foreach ($e in $cleanupErrors) {
