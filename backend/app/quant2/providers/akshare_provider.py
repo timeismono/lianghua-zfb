@@ -261,6 +261,73 @@ class AkshareProvider(DataProvider):
             out.append({"effective_date": d, "factor": _dec(raw),
                         "raw_factor_text": None if raw is None else str(raw)})
         return sorted(out, key=lambda x: x["effective_date"])
+    def get_stock_dividend_cninfo(self, code: str) -> list[dict]:
+        """D02-B04 probe 2026-12-18: stock_dividend_cninfo fields
+        实施方案公告日期/分红类型/送股比例/转增比例/派息比例(per 10
+        shares)/股权登记日/除权日/派息日/实施方案分红说明/报告时间.
+        Date precision only; secondary aggregator view, not the
+        official announcement original. NaN 送股/转增 becomes explicit
+        zero ONLY when the description text evidences a pure-cash
+        plan (contains 派 and no 送/转); otherwise stays unknown."""
+        df = self._call("stock_dividend_cninfo", symbol=code.zfill(6))
+        out = []
+        for _, r in df.iterrows():
+            desc = str(r.get("实施方案分红说明") or "")
+            bonus, cap = _dec(r.get("送股比例")), _dec(r.get("转增比例"))
+            detail = {}
+            if bonus is None and cap is None and "派" in desc \
+                    and "送" not in desc and "转" not in desc:
+                bonus, cap = Decimal(0), Decimal(0)
+                detail["zero_share_components_basis"] = \
+                    "pure_cash_description_text"
+            ex = _date(r.get("除权日"))
+            subtype = "|".join(x for x in (
+                str(r.get("分红类型") or ""), str(r.get("报告时间") or ""))
+                if x and x != "nan") or None
+            out.append({
+                "announcement_date": _date(r.get("实施方案公告日期")),
+                "event_subtype": subtype,
+                "event_status": "IMPLEMENTED" if ex and ex <= date.today()
+                else "ANNOUNCED",
+                "record_date": _date(r.get("股权登记日")), "ex_date": ex,
+                "implementation_date": ex,
+                "payment_date": _date(r.get("派息日")),
+                "cash_amount": _dec(r.get("派息比例")),
+                "bonus_ratio": bonus, "capitalization_ratio": cap,
+                "split_ratio": Decimal(0), "rights_ratio": None,
+                "rights_price": None,
+                "detail": {**detail, "description": desc[:200]}})
+        return out
+    def get_stock_dividend_sina(self, code: str) -> list[dict]:
+        """D02-B04 probe 2026-12-18: stock_history_dividend_detail
+        (indicator=分红) fields 公告日期/送股/转增/派息(per 10
+        shares, explicit 0)/进度/除权除息日/股权登记日/红股上市日.
+        Announcement stage unspecified; 1900-01-01 sentinel -> None.
+        Rights issues are a separate indicator (配股), not merged."""
+        df = self._call("stock_history_dividend_detail",
+                        symbol=code.zfill(6), indicator="分红")
+        out = []
+        for _, r in df.iterrows():
+            ann = _date(r.get("公告日期"))
+            if ann is not None and ann.year < 1990:
+                ann = None
+            progress = str(r.get("进度") or "")
+            status = ("IMPLEMENTED" if "实施" in progress else
+                      "PLANNED" if "预案" in progress else "UNKNOWN")
+            out.append({
+                "announcement_date": ann, "event_subtype": None,
+                "event_status": status,
+                "record_date": _date(r.get("股权登记日")),
+                "ex_date": _date(r.get("除权除息日")),
+                "implementation_date": _date(r.get("除权除息日")),
+                "payment_date": None,
+                "cash_amount": _dec(r.get("派息")),
+                "bonus_ratio": _dec(r.get("送股")),
+                "capitalization_ratio": _dec(r.get("转增")),
+                "split_ratio": Decimal(0), "rights_ratio": None,
+                "rights_price": None,
+                "detail": {"progress": progress}})
+        return out
     def get_stock_news(self, symbol: str) -> list[dict]:
         df = self._call("stock_news_em", symbol=symbol.zfill(6))
         return [{str(k): (None if v is None else str(v)) for k, v in r.items()}

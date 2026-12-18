@@ -15,6 +15,7 @@ from app.quant2.api import foundation_routes as quant2_foundation_routes
 from app.quant2.api import index_routes as quant2_index_routes
 from app.quant2.api import etf_routes as quant2_etf_routes
 from app.quant2.api import stock_routes as quant2_stock_routes
+from app.quant2.api import corporate_action_routes as quant2_corp_action_routes
 from app.database import get_db
 
 
@@ -47,6 +48,7 @@ app.include_router(quant2_foundation_routes.router, prefix="/api/v1")
 app.include_router(quant2_index_routes.router, prefix="/api/v1")
 app.include_router(quant2_etf_routes.router, prefix="/api/v1")
 app.include_router(quant2_stock_routes.router, prefix="/api/v1")
+app.include_router(quant2_corp_action_routes.router, prefix="/api/v1")
 
 
 @app.get("/health", tags=["ops"])

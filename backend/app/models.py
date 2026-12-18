@@ -1752,3 +1752,150 @@ class Quant2StockCollectionRun(Base):
         CheckConstraint("adjustment IN ('NONE','FORWARD','BACKWARD',"
                         "'UNKNOWN','FACTOR')", name="ck_q2_stock_run_adjustment"),
     )
+
+
+class Quant2CorporateActionVersion(Base):
+    """Append-only corporate-action event versions (D02-B04).
+
+    One row = one source claim about one corporate action (cash/stock
+    dividend, capitalization, split, reverse split, rights issue,
+    combined, unknown). Announcement, record, ex and implementation
+    dates are distinct facts; none of them is available_at. Unknown
+    components stay NULL, never zero-filled. available_at is the
+    first-observed (or evidenced publication) time of THIS version;
+    revisions carry their own and never inherit. D-level (unknown
+    availability) is never selected for formal use."""
+    __tablename__ = "quant2_corporate_action_versions"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    security_id: Mapped[str] = mapped_column(String(48), nullable=False, index=True)
+    market: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
+    code: Mapped[str] = mapped_column(String(12), nullable=False, index=True)
+    event_type: Mapped[str] = mapped_column(String(24), nullable=False, default="UNKNOWN")
+    event_subtype: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    event_status: Mapped[str] = mapped_column(String(24), nullable=False, default="UNKNOWN")
+    announcement_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    announcement_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    record_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    ex_date: Mapped[date | None] = mapped_column(Date, nullable=True, index=True)
+    implementation_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    payment_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    cash_amount: Mapped[Decimal | None] = mapped_column(Numeric(24, 8), nullable=True)
+    cash_unit: Mapped[str] = mapped_column(String(32), nullable=False, default="UNKNOWN")
+    cash_currency: Mapped[str] = mapped_column(String(8), nullable=False, default="UNKNOWN")
+    bonus_ratio: Mapped[Decimal | None] = mapped_column(Numeric(18, 8), nullable=True)
+    capitalization_ratio: Mapped[Decimal | None] = mapped_column(Numeric(18, 8), nullable=True)
+    split_ratio: Mapped[Decimal | None] = mapped_column(Numeric(18, 8), nullable=True)
+    rights_ratio: Mapped[Decimal | None] = mapped_column(Numeric(18, 8), nullable=True)
+    rights_price: Mapped[Decimal | None] = mapped_column(Numeric(18, 6), nullable=True)
+    ratio_unit: Mapped[str] = mapped_column(String(32), nullable=False, default="UNKNOWN")
+    source: Mapped[str] = mapped_column(String(60), nullable=False, index=True)
+    source_record_id: Mapped[str] = mapped_column(String(240), nullable=False, index=True)
+    announcement_evidence_ref: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    evidence_grade: Mapped[str] = mapped_column(String(24), nullable=False, default="UNKNOWN")
+    source_published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    observed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    available_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    available_at_basis: Mapped[str] = mapped_column(String(40), nullable=False, default="UNKNOWN")
+    basis_level: Mapped[str] = mapped_column(String(1), nullable=False, default="D")
+    time_precision: Mapped[str] = mapped_column(String(24), nullable=False, default="UNKNOWN")
+    evidence_class: Mapped[str] = mapped_column(String(32), nullable=False, default="D_UNKNOWN")
+    is_revision: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    verification_status: Mapped[str] = mapped_column(String(24), nullable=False, default="UNVERIFIED")
+    quality_status: Mapped[str] = mapped_column(String(24), nullable=False, default="UNKNOWN")
+    quality_detail: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    version: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    raw_payload_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    collection_run_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    detail: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    __table_args__ = (
+        CheckConstraint("(available_at IS NULL) = (basis_level = 'D')",
+                        name="ck_q2_corp_action_avail_d"),
+        CheckConstraint("event_type IN ('CASH_DIVIDEND','STOCK_DIVIDEND',"
+                        "'CAPITALIZATION','STOCK_SPLIT','REVERSE_SPLIT',"
+                        "'RIGHTS_ISSUE','COMBINED','UNKNOWN')",
+                        name="ck_q2_corp_action_type"),
+        CheckConstraint("event_status IN ('PLANNED','ANNOUNCED','IMPLEMENTED',"
+                        "'CANCELLED','UNKNOWN')",
+                        name="ck_q2_corp_action_status"),
+        CheckConstraint("evidence_class IN ('ORIGINAL_RULE',"
+                        "'BACKFILL_UNVERIFIED','REVISION','D_UNKNOWN')",
+                        name="ck_q2_corp_action_evidence"),
+        CheckConstraint("verification_status IN ('VERIFIED','UNVERIFIED',"
+                        "'QUARANTINED')",
+                        name="ck_q2_corp_action_verification"),
+        CheckConstraint("security_id = market || ':' || code",
+                        name="ck_q2_corp_action_identity"),
+        CheckConstraint("market IN ('CN_SH','CN_SZ','CN_BJ','HK','US')",
+                        name="ck_q2_corp_action_market"),
+        CheckConstraint("cash_amount IS NULL OR cash_amount >= 0",
+                        name="ck_q2_corp_action_cash_nonneg"),
+        CheckConstraint("rights_price IS NULL OR rights_price > 0",
+                        name="ck_q2_corp_action_rights_price_pos"),
+        Index("ix_q2_corp_action_pit", "security_id", "ex_date",
+              "available_at"),
+        Index("ix_q2_corp_action_identity", "source", "source_record_id",
+              "version"),
+    )
+
+
+class Quant2FactorVerificationEvidence(Base):
+    """Multi-dimensional adjustment-factor verification evidence (D02-B04).
+
+    One row binds one factor version + the corporate-action versions +
+    price evidence visible at one verification cutoff, with seven
+    independent dimension results (never a single boolean). Current
+    semantics matching never upgrades historical-PIT eligibility;
+    future revisions never retroactively change an old cutoff's
+    evidence (append-only, new verification = new row)."""
+    __tablename__ = "quant2_factor_verification_evidence"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    security_id: Mapped[str] = mapped_column(String(48), nullable=False, index=True)
+    market: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
+    code: Mapped[str] = mapped_column(String(12), nullable=False, index=True)
+    factor_version_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    prev_factor_version_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    factor_effective_date: Mapped[date | None] = mapped_column(Date, nullable=True, index=True)
+    event_version_ids: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    verification_cutoff: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    verified_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    scope_current_semantics: Mapped[str] = mapped_column(String(24), nullable=False, default="BLOCKED")
+    scope_current_visible: Mapped[str] = mapped_column(String(24), nullable=False, default="BLOCKED")
+    scope_historical_pit: Mapped[str] = mapped_column(String(24), nullable=False, default="BLOCKED")
+    dim_convention: Mapped[str] = mapped_column(String(24), nullable=False, default="UNKNOWN")
+    dim_effective_date: Mapped[str] = mapped_column(String(24), nullable=False, default="UNKNOWN")
+    dim_event_mapping: Mapped[str] = mapped_column(String(24), nullable=False, default="UNKNOWN")
+    dim_numeric: Mapped[str] = mapped_column(String(24), nullable=False, default="UNKNOWN")
+    dim_source_authenticity: Mapped[str] = mapped_column(String(24), nullable=False, default="UNKNOWN")
+    dim_historical_availability: Mapped[str] = mapped_column(String(24), nullable=False, default="UNKNOWN")
+    dim_revision_completeness: Mapped[str] = mapped_column(String(24), nullable=False, default="UNKNOWN")
+    formal_research_eligible: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    prev_close: Mapped[Decimal | None] = mapped_column(Numeric(18, 6), nullable=True)
+    prev_close_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    theoretical_ref_price: Mapped[Decimal | None] = mapped_column(Numeric(24, 10), nullable=True)
+    theoretical_factor_ratio: Mapped[Decimal | None] = mapped_column(Numeric(24, 12), nullable=True)
+    observed_factor_ratio: Mapped[Decimal | None] = mapped_column(Numeric(24, 12), nullable=True)
+    numeric_rel_diff: Mapped[Decimal | None] = mapped_column(Numeric(24, 12), nullable=True)
+    tolerance: Mapped[Decimal] = mapped_column(Numeric(12, 10), nullable=False)
+    method: Mapped[str] = mapped_column(String(60), nullable=False, default="EXCHANGE_REF_PRICE")
+    evidence_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    detail: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    __table_args__ = (
+        CheckConstraint("security_id = market || ':' || code",
+                        name="ck_q2_factor_verify_identity"),
+        CheckConstraint("market IN ('CN_SH','CN_SZ','CN_BJ','HK','US')",
+                        name="ck_q2_factor_verify_market"),
+        CheckConstraint("NOT formal_research_eligible OR ("
+                        "scope_historical_pit = 'PASS' AND "
+                        "dim_convention = 'PASS' AND "
+                        "dim_effective_date = 'PASS' AND "
+                        "dim_event_mapping = 'PASS' AND "
+                        "dim_numeric = 'PASS' AND "
+                        "dim_source_authenticity = 'PASS' AND "
+                        "dim_historical_availability = 'PASS' AND "
+                        "dim_revision_completeness = 'PASS')",
+                        name="ck_q2_factor_verify_formal_gate"),
+        Index("ix_q2_factor_verify_pit", "security_id",
+              "factor_effective_date", "verification_cutoff"),
+    )
