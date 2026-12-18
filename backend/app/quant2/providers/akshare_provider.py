@@ -120,14 +120,45 @@ class AkshareProvider(DataProvider):
             out.append(EtfRecord(code=str(r["代码"]).zfill(6), name=str(r["名称"]),
                                  latest_price=_dec(r.get("最新价"))))
         return out
-    def get_etf_daily(self, code: str, start: date, end: date) -> list[DailyBar]:
+    def get_etf_daily(self, code: str, start: date, end: date,
+                      adjust: str = "") -> list[DailyBar]:
+        # adjust: "" = unadjusted (NONE), "qfq" = forward, "hfq" =
+        # backward; callers must record which basis they requested --
+        # bases are separate series downstream (D02-B02).
+        if adjust not in ("", "qfq", "hfq"):
+            raise ValueError(f"adjust must be '', 'qfq' or 'hfq': {adjust!r}")
         df = self._call("fund_etf_hist_em", symbol=code, period="daily",
-                        start_date=start.strftime("%Y%m%d"), end_date=end.strftime("%Y%m%d"), adjust="")
+                        start_date=start.strftime("%Y%m%d"), end_date=end.strftime("%Y%m%d"), adjust=adjust)
         return [DailyBar(code=code, trade_date=_date(r["日期"]), open=_dec(r.get("开盘")),
                          high=_dec(r.get("最高")), low=_dec(r.get("最低")), close=_dec(r.get("收盘")),
                          volume=_dec(r.get("成交量")), amount_cny=_dec(r.get("成交额")),
                          change_pct=_dec(r.get("涨跌幅")))
                 for _, r in df.iterrows() if _date(r["日期"])]
+    def get_etf_daily_sina(self, provider_code: str) -> list[dict]:
+        """D02-B02 sina candidate (fund_etf_hist_sina, symbol sh510050 /
+        sz159919). Fields date/open/high/low/close/volume; no amount,
+        no change_pct -- missing stays None, never zero-filled. The
+        adjustment basis of the sina klc series is unverified, so
+        downstream records UNKNOWN, never NONE. Volume unit unverified."""
+        df = self._call("fund_etf_hist_sina", symbol=provider_code)
+        out = []
+        for _, r in df.iterrows():
+            d = _date(r.get("date"))
+            if d is None:
+                continue
+            out.append({"trade_date": d, "open": _dec(r.get("open")),
+                        "high": _dec(r.get("high")), "low": _dec(r.get("low")),
+                        "close": _dec(r.get("close")),
+                        "volume": _dec(r.get("volume")), "amount": None,
+                        "change_pct": None})
+        return sorted(out, key=lambda x: x["trade_date"])
+    def get_etf_spot_raw(self) -> list[dict]:
+        """fund_etf_spot_em raw rows (all upstream columns as strings)
+        for field evidence only; spot values are intraday snapshots,
+        never ingested as daily bars or NAV/IOPV without verification."""
+        df = self._call("fund_etf_spot_em")
+        return [{str(k): (None if v is None else str(v))
+                 for k, v in r.items()} for _, r in df.iterrows()]
     def get_index_daily(self, code: str, start: date, end: date) -> list[DailyBar]:
         df = self._call("index_zh_hist_em", symbol=code, period="daily",
                         start_date=start.strftime("%Y%m%d"), end_date=end.strftime("%Y%m%d"))

@@ -1387,3 +1387,162 @@ class Quant2IndexSourcePriority(Base):
                         name="ck_q2_idx_priority_interval"),
         Index("ix_q2_idx_priority_lookup", "domain", "source", "effective_from"),
     )
+
+
+# --- D02-B02 ETF index mapping / daily versions / collection runs ----------
+class Quant2EtfIndexMapping(Base):
+    """Versioned ETF -> tracked-index mapping (D02-B02).
+
+    ETF identity is the security identity ``MARKET:CODE`` (never the bare
+    code, so cross-market code collisions stay distinct). index_id is the
+    B01 index-profile identity; relation UNKNOWN requires index_id NULL
+    and vice versa (DB check) -- an unverified relation is never guessed
+    from the ETF name. Rows are append-only evidence versions: a changed
+    claim is a new row, valid_to only ever comes from evidence supplied
+    at insert time (never rewritten by later knowledge), so a historical
+    PIT slice reproduces what was knowable at the cutoff. Overlapping
+    same-period claims from different sources coexist and isolate as
+    DATA_SOURCE_CONFLICT at selection; no winner is auto-decided.
+    Legacy quant2_etfs.tracking_index free text is never upgraded into
+    this table."""
+    __tablename__ = "quant2_etf_index_mappings"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    etf_security_id: Mapped[str] = mapped_column(String(48), nullable=False, index=True)
+    market: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
+    etf_code: Mapped[str] = mapped_column(String(12), nullable=False, index=True)
+    index_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    relation_type: Mapped[str] = mapped_column(String(24), nullable=False, default="UNKNOWN")
+    evidence_source: Mapped[str] = mapped_column(String(60), nullable=False)
+    evidence_detail: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    evidence_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    valid_from: Mapped[date] = mapped_column(Date, nullable=False)
+    valid_to: Mapped[date | None] = mapped_column(Date, nullable=True)
+    source: Mapped[str] = mapped_column(String(60), nullable=False, index=True)
+    source_record_id: Mapped[str] = mapped_column(String(200), nullable=False, index=True)
+    version: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    raw_payload_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    fetched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    available_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    available_at_basis: Mapped[str] = mapped_column(String(40), nullable=False, default="UNKNOWN")
+    basis_level: Mapped[str] = mapped_column(String(1), nullable=False, default="D")
+    quality_status: Mapped[str] = mapped_column(String(24), nullable=False, default="UNKNOWN")
+    detail: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    __table_args__ = (
+        CheckConstraint(
+            "relation_type IN ('FULL_REPLICATION','SAMPLING','ENHANCED',"
+            "'CROSS_BORDER','COMMODITY','OTHER','UNKNOWN')",
+            name="ck_q2_etf_map_relation"),
+        CheckConstraint("(index_id IS NULL) = (relation_type = 'UNKNOWN')",
+                        name="ck_q2_etf_map_unknown_index"),
+        CheckConstraint("valid_to IS NULL OR valid_to > valid_from",
+                        name="ck_q2_etf_map_interval"),
+        CheckConstraint("evidence_on IS NULL OR valid_from >= evidence_on",
+                        name="ck_q2_etf_map_valid_from_evidence"),
+        CheckConstraint("(available_at IS NULL) = (basis_level = 'D')",
+                        name="ck_q2_etf_map_avail_d"),
+        CheckConstraint("etf_security_id = market || ':' || etf_code",
+                        name="ck_q2_etf_map_identity"),
+        CheckConstraint("market IN ('CN_SH','CN_SZ','CN_BJ','HK','US')",
+                        name="ck_q2_etf_map_market"),
+        Index("ix_q2_etf_map_pit", "etf_security_id", "valid_from",
+              "available_at"),
+        Index("ix_q2_etf_map_identity", "source", "source_record_id",
+              "version"),
+    )
+
+
+class Quant2EtfDailyVersion(Base):
+    """Append-only ETF daily-bar versions (D02-B02).
+
+    Adjustment basis is part of the logical identity: NONE / FORWARD /
+    BACKWARD series never mix, and UNKNOWN (upstream adjustment
+    unverified, e.g. sina klc) is labelled UNKNOWN, never passed off as
+    NONE. Missing fields stay NULL (never zero-filled). Evidence classes
+    mirror B01: ORIGINAL_RULE (timely mainland observation ->
+    MARKET_CLOSE A 16:00 Asia/Shanghai), BACKFILL_UNVERIFIED (B,
+    first-observed), REVISION (own available_at, never inherits),
+    D_UNKNOWN (D, available_at NULL). Overseas markets never reuse the
+    mainland 16:00 rule. Legacy quant2_etf_daily is a current
+    materialisation without PIT governance and is never upgraded."""
+    __tablename__ = "quant2_etf_daily_versions"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    etf_security_id: Mapped[str] = mapped_column(String(48), nullable=False, index=True)
+    market: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
+    etf_code: Mapped[str] = mapped_column(String(12), nullable=False, index=True)
+    trade_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    open: Mapped[Decimal | None] = mapped_column(Numeric(18, 6), nullable=True)
+    high: Mapped[Decimal | None] = mapped_column(Numeric(18, 6), nullable=True)
+    low: Mapped[Decimal | None] = mapped_column(Numeric(18, 6), nullable=True)
+    close: Mapped[Decimal | None] = mapped_column(Numeric(18, 6), nullable=True)
+    volume: Mapped[Decimal | None] = mapped_column(Numeric(28, 4), nullable=True)
+    volume_unit: Mapped[str] = mapped_column(String(24), nullable=False, default="UNKNOWN")
+    amount: Mapped[Decimal | None] = mapped_column(Numeric(28, 4), nullable=True)
+    amount_unit: Mapped[str] = mapped_column(String(24), nullable=False, default="UNKNOWN")
+    change_pct: Mapped[Decimal | None] = mapped_column(Numeric(12, 6), nullable=True)
+    currency: Mapped[str] = mapped_column(String(8), nullable=False, default="CNY")
+    adjustment: Mapped[str] = mapped_column(String(16), nullable=False, default="UNKNOWN")
+    source: Mapped[str] = mapped_column(String(60), nullable=False, index=True)
+    source_record_id: Mapped[str] = mapped_column(String(200), nullable=False, index=True)
+    version: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    raw_payload_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    fetched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    available_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    available_at_basis: Mapped[str] = mapped_column(String(40), nullable=False, default="UNKNOWN")
+    basis_level: Mapped[str] = mapped_column(String(1), nullable=False, default="D")
+    evidence_class: Mapped[str] = mapped_column(String(32), nullable=False, default="D_UNKNOWN")
+    is_revision: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    quality_status: Mapped[str] = mapped_column(String(24), nullable=False, default="UNKNOWN")
+    quality_detail: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    collection_run_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    detail: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    __table_args__ = (
+        CheckConstraint("(available_at IS NULL) = (basis_level = 'D')",
+                        name="ck_q2_etf_daily_avail_d"),
+        CheckConstraint("evidence_class IN ('ORIGINAL_RULE',"
+                        "'BACKFILL_UNVERIFIED','REVISION','D_UNKNOWN')",
+                        name="ck_q2_etf_daily_evidence"),
+        CheckConstraint("adjustment IN ('NONE','FORWARD','BACKWARD',"
+                        "'UNKNOWN')", name="ck_q2_etf_daily_adjustment"),
+        CheckConstraint("etf_security_id = market || ':' || etf_code",
+                        name="ck_q2_etf_daily_identity"),
+        CheckConstraint("market IN ('CN_SH','CN_SZ','CN_BJ','HK','US')",
+                        name="ck_q2_etf_daily_market"),
+        CheckConstraint("length(currency) = 3",
+                        name="ck_q2_etf_daily_currency"),
+        Index("ix_q2_etf_daily_pit", "etf_security_id", "trade_date",
+              "available_at"),
+        Index("ix_q2_etf_daily_identity", "source", "source_record_id",
+              "version"),
+    )
+
+
+class Quant2EtfCollectionRun(Base):
+    """One actual ETF collection attempt (D02-B02): interface, parameters,
+    observation time, raw-result summary and failure/rate-limit state.
+    AKShare library licence and upstream data authorisation are recorded
+    separately in detail; unverified authorisation is never claimed."""
+    __tablename__ = "quant2_etf_collection_runs"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    etf_security_id: Mapped[str] = mapped_column(String(48), nullable=False, index=True)
+    source: Mapped[str] = mapped_column(String(60), nullable=False)
+    interface: Mapped[str] = mapped_column(String(80), nullable=False)
+    provider_code: Mapped[str] = mapped_column(String(48), nullable=False)
+    adjustment: Mapped[str] = mapped_column(String(16), nullable=False, default="UNKNOWN")
+    status: Mapped[str] = mapped_column(String(24), nullable=False)
+    raw_result_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    raw_result_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    range_from: Mapped[date | None] = mapped_column(Date, nullable=True)
+    range_to: Mapped[date | None] = mapped_column(Date, nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    completed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    detail: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    __table_args__ = (
+        CheckConstraint("status IN ('SUCCESS','PARTIAL','FETCH_FAILED')",
+                        name="ck_q2_etf_run_status"),
+        CheckConstraint("adjustment IN ('NONE','FORWARD','BACKWARD',"
+                        "'UNKNOWN')", name="ck_q2_etf_run_adjustment"),
+    )

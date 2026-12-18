@@ -1,0 +1,157 @@
+"""D02-B02 ETF foundation API. QUANT2_ENABLED=false (default) -> 404.
+Reads require login; mapping/collect POSTs require login+CSRF (collect
+also AKSHARE_ENABLED) and are idempotent at the service layer.
+No trading capability anywhere."""
+from __future__ import annotations
+
+from datetime import date, datetime, timezone
+from decimal import Decimal
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
+from sqlalchemy.orm import Session
+
+from app.api.deps import get_current_user, require_csrf
+from app.config import settings
+from app.database import get_db
+from app.models import User
+from ..providers.akshare_provider import AkshareProvider
+from ..services import etf_foundation_service as svc
+
+router = APIRouter(tags=["quant2-etf-foundation"])
+
+
+def require_quant2_enabled():
+    if not settings.quant2_enabled:
+        raise HTTPException(status_code=404, detail="Not found")
+
+
+router.dependencies.append(Depends(require_quant2_enabled))
+
+
+def _dec_str(v):
+    return str(v) if v is not None else None
+
+
+@router.get("/quant2/etf-foundation/{etf_security_id}/mapping")
+def mapping(etf_security_id: str, query_date: date, cutoff: datetime,
+            db: Session = Depends(get_db),
+            user: User = Depends(get_current_user)):
+    try:
+        return svc.mapping_pit(db, etf_security_id, query_date, cutoff)
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from None
+
+
+@router.get("/quant2/etf-foundation/{etf_security_id}/pit")
+def pit(etf_security_id: str, cutoff: datetime,
+        adjustment: str = "NONE",
+        start: date | None = None, end: date | None = None,
+        db: Session = Depends(get_db),
+        user: User = Depends(get_current_user)):
+    try:
+        out = svc.etf_pit(db, etf_security_id, cutoff,
+                          adjustment=adjustment, start=start, end=end)
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from None
+    return {"etf_security_id": etf_security_id,
+            "adjustment": out["adjustment"], "cutoff": out["cutoff"],
+            "research_eligible": out["research_eligible"],
+            "conflicts": out["conflicts"], "missing": out["missing"],
+            "items": [{"trade_date": str(i["row"].trade_date),
+                       "open": _dec_str(i["row"].open),
+                       "high": _dec_str(i["row"].high),
+                       "low": _dec_str(i["row"].low),
+                       "close": _dec_str(i["row"].close),
+                       "volume": _dec_str(i["row"].volume),
+                       "volume_unit": i["row"].volume_unit,
+                       "amount": _dec_str(i["row"].amount),
+                       "amount_unit": i["row"].amount_unit,
+                       "change_pct": _dec_str(i["row"].change_pct),
+                       "currency": i["row"].currency,
+                       "adjustment": i["row"].adjustment,
+                       "source": i["row"].source, "sources": i["sources"],
+                       "version": i["row"].version,
+                       "evidence_class": i["row"].evidence_class,
+                       "available_at": i["row"].available_at.isoformat(),
+                       "available_at_basis": i["row"].available_at_basis,
+                       "basis_level": i["row"].basis_level,
+                       "quality_status": i["row"].quality_status,
+                       "is_revision": i["row"].is_revision,
+                       "cross_source_status": i["cross_source_status"]}
+                      for i in out["items"]]}
+
+
+@router.get("/quant2/etf-foundation/{etf_security_id}/premium")
+def premium(etf_security_id: str, trade_date: date, cutoff: datetime,
+            premium_kind: str = "HISTORICAL_NAV",
+            db: Session = Depends(get_db),
+            user: User = Depends(get_current_user)):
+    if premium_kind not in ("HISTORICAL_NAV", "IOPV"):
+        raise HTTPException(422, "premium_kind must be HISTORICAL_NAV or IOPV")
+    try:
+        out = svc.premium_for(db, etf_security_id, trade_date, cutoff,
+                              premium_kind=premium_kind)
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from None
+    return {**out, "premium": _dec_str(out["premium"]),
+            "price": _dec_str(out.get("price")),
+            "comparable_nav": _dec_str(out.get("comparable_nav"))}
+
+
+@router.get("/quant2/etf-foundation/coverage")
+def coverage(cutoff: datetime | None = None,
+             db: Session = Depends(get_db),
+             user: User = Depends(get_current_user)):
+    return svc.coverage_report(db, cutoff=cutoff)
+
+
+class MappingIn(BaseModel):
+    etf_security_id: str
+    index_id: str | None = None
+    relation_type: str = "UNKNOWN"
+    evidence_source: str
+    source: str = "manual_evidence"
+    valid_from: date | None = None
+    valid_to: date | None = None
+    evidence_on: date | None = None
+    evidence_detail: str | None = None
+
+
+@router.post("/quant2/etf-foundation/mapping")
+def register_mapping(body: MappingIn, db: Session = Depends(get_db),
+                     _=Depends(require_csrf)):
+    try:
+        return svc.register_mapping(
+            db, body.etf_security_id, index_id=body.index_id,
+            relation_type=body.relation_type,
+            evidence_source=body.evidence_source, source=body.source,
+            observed_at=datetime.now(timezone.utc),
+            valid_from=body.valid_from, valid_to=body.valid_to,
+            evidence_on=body.evidence_on,
+            evidence_detail=body.evidence_detail)
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from None
+
+
+class CollectIn(BaseModel):
+    etf_security_id: str
+    source_kind: str = "akshare_sina"
+    start: date | None = None
+    end: date | None = None
+    limit_recent: int | None = None
+
+
+@router.post("/quant2/etf-foundation/collect")
+def collect(body: CollectIn, db: Session = Depends(get_db),
+            _=Depends(require_csrf)):
+    if not settings.akshare_enabled:
+        raise HTTPException(409, "AKSHARE_ENABLED=false; collect disabled")
+    try:
+        return svc.collect_etf(db, AkshareProvider(),
+                               body.etf_security_id,
+                               source_kind=body.source_kind,
+                               start=body.start, end=body.end,
+                               limit_recent=body.limit_recent)
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from None

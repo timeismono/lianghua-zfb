@@ -13,6 +13,7 @@ from app.quant2.api import news_routes as quant2_news_routes
 from app.quant2.api import calendar_routes as quant2_calendar_routes
 from app.quant2.api import foundation_routes as quant2_foundation_routes
 from app.quant2.api import index_routes as quant2_index_routes
+from app.quant2.api import etf_routes as quant2_etf_routes
 from app.database import get_db
 
 
@@ -43,6 +44,7 @@ app.include_router(quant2_news_routes.router, prefix="/api/v1")
 app.include_router(quant2_calendar_routes.router, prefix="/api/v1")
 app.include_router(quant2_foundation_routes.router, prefix="/api/v1")
 app.include_router(quant2_index_routes.router, prefix="/api/v1")
+app.include_router(quant2_etf_routes.router, prefix="/api/v1")
 
 
 @app.get("/health", tags=["ops"])
