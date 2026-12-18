@@ -416,6 +416,8 @@ def test_b02_premium_iopv_isolation():
                          price_at=at, nav_at=at + timedelta(minutes=5),
                          price_available_at=at,
                          nav_available_at=at + timedelta(minutes=5),
+                         price_session="2026-12-17-AM",
+                         nav_session="2026-12-17-AM",
                          cutoff=datetime(2026, 12, 17, 3, tzinfo=UTC))
     out = svc.compute_premium(**base)
     assert out["status"] == "OK" and out["premium_kind"] == "IOPV"
@@ -442,8 +444,14 @@ def test_b02_premium_for_query_service(db_session_factory):
         out = svc.premium_for(db, ETF, d, T0 + timedelta(days=1))
         assert out["premium"] is None and "NAV_MISSING" in out["blockers"]
         db.add(Quant2Fund(code="510300", name="沪深300ETF华泰柏瑞",
-                          source="test"))
+                          fund_type="指数型-股票", source="test"))
         db.commit()
+        svc.register_nav_identity_link(
+            db, ETF, fund_code="510300", nav_currency="CNY",
+            nav_currency_source="fund_prospectus_currency",
+            evidence_source="fund_prospectus", source="evidence_a",
+            observed_at=datetime(2026, 12, 17, 0, tzinfo=UTC),
+            valid_from=d, evidence_on=d)
         fund_svc.ingest_nav_versions(
             db, "510300",
             [{"nav_date": d, "unit_nav": Decimal("4.000"),
@@ -470,7 +478,7 @@ def test_b02_cross_border_currency_and_timezone(db_session_factory):
     with db_session_factory() as db:
         # HK ETF: mainland 16:00 rule never reused; first-observed B
         svc.ingest_etf_daily(db, "HK:02800", [_bar(date(2026, 12, 17))],
-                             source="akshare_em", fetched_at=T0,
+                             source="hkex_manual_evidence", fetched_at=T0,
                              adjustment="NONE", currency="HKD")
         row = db.scalar(select(Quant2EtfDailyVersion))
         assert row.basis_level == "B"

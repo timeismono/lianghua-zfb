@@ -1,0 +1,1072 @@
+# D02-B02 Docker PostgreSQL acceptance (owner PC, PS 5.1)
+# DOCKER_POSTGRESQL_GATE=BLOCKED / NOT_RUN until run on the owner PC
+# and the log is returned. Embedded pgserver does NOT substitute:
+# the test image deliberately does not install pgserver, so an
+# embedded-PostgreSQL fallback cannot run here at all.
+#
+# Based on the owner-PC-proven D01.2-R4.1.2-P1 acceptance mechanisms
+# (async stdout/stderr capture, manifest SHA256 reconciliation,
+# minimal build contexts, ACL-first credential files, JUnit node
+# verification, per-resource cleanup verification).
+#
+# Safety contract:
+# - Business database: never connected, migrated, stopped, or
+#   deleted. This script does not even read the project .env.
+#   Everything runs against one isolated temporary PostgreSQL
+#   container on one isolated network, random per-run password.
+# - Every candidate container run overrides --entrypoint explicitly;
+#   the application never auto-starts or auto-migrates anything.
+# - Build contexts are minimal copies in a controlled directory
+#   OUTSIDE the Git work tree; the project directory (with .env)
+#   is never a build context.
+# - Passwords never appear in argv or logs. Credential files get an
+#   ACL restricted to the current user BEFORE content is written,
+#   and are deleted in finally with absence verified.
+# - stdout/stderr are captured asynchronously on separate streams
+#   (no sequential-read deadlock); only the exit code decides.
+#   Log output never enters the pipeline.
+# - Assertions, not printed SQL. Any failure stops the flow. The
+#   final PASS marker prints only after the main flow AND every
+#   cleanup step (exit code + resource absence) succeed.
+#
+# Test interface contract (backend/tests/test_quant2_d02b02_etf.py):
+# - D02B02_PG_TEST_URL: SQLAlchemy URL of an EMPTY database on this
+#   run's isolated Docker PostgreSQL (separate from the migration
+#   database). PG tests must use it when set and must FAIL, never
+#   skip, when D02B02_DOCKER_ACCEPTANCE=1 but the URL is missing or
+#   unreachable. Tests migrate that database themselves (alembic
+#   upgrade head) or create schema, use unique fund codes or clean
+#   their own rows, and must not import pgserver at module level.
+# - Required nodes are the fixed list below; no parametrization on
+#   required nodes (JUnit name must equal the function name).
+param(
+  [string]$ProjectDir = (Join-Path $env:USERPROFILE "lianghua-s023-review"),
+  [string]$PgImage = "postgres:16",
+  [string]$ExpectedGitSha = "",
+  [string]$ExpectedHead = "0021_quant2_d02b02_r1",
+  [string]$ExpectedScriptSha256 = "",
+  [switch]$PreflightOnly
+)
+$ErrorActionPreference = "Stop"
+$ProjectDir = $ProjectDir.TrimEnd('\')
+
+$Stamp = Get-Date -Format "yyyyMMddHHmmss"
+$Rand = Get-Random -Minimum 100000 -Maximum 999999
+$RunId = $Stamp + "-" + $Rand
+$ControlRoot = Join-Path $env:LOCALAPPDATA "lianghua-d02b02"
+$ControlDir = Join-Path $ControlRoot $RunId
+$Log = Join-Path $ControlDir "acceptance.log"
+$TestDb = "d02b02_accept_" + $Rand
+$PgTestDb = $TestDb + "_tests"
+$PgContainer = "d02b02-pg-" + $RunId
+$Network = "d02b02-net-" + $RunId
+$CandidateImage = "lianghua-d02b02-candidate:" + $RunId
+$TestImage = "lianghua-d02b02-candidate-test:" + $RunId
+$DowngradeTarget = "0019_quant2_d02b01_index"
+$script:IsoSecret = ""
+$script:CredFiles = @()
+$script:DockerOk = $false
+$script:PgStarted = $false
+$script:NetworkCreated = $false
+$script:CandidateBuilt = $false
+$script:TestBuilt = $false
+$script:PgVolumes = @()
+$script:BuildCtx = ""
+$script:TestCtx = ""
+$script:TestsCtx = ""
+$script:MainOk = $false
+$script:PreflightOk = $false
+$script:CleanupOk = $false
+$script:Failure = ""
+$script:ManifestFile = ""
+$script:ManifestHash = ""
+$script:JunitFile = ""
+
+New-Item -ItemType Directory -Force -Path $ControlDir | Out-Null
+
+function Protect-Text($Text) {
+  $t = [string]$Text
+  if ($script:IsoSecret) { $t = $t.Replace($script:IsoSecret, "***") }
+  $t = $t -replace 'postgresql(\+psycopg)?://[^@\s]+@', 'postgresql://***@'
+  $t = $t -replace '(?i)(password|passwd|token|secret)\s*=\s*\S+', '$1=***'
+  return $t
+}
+# Host stream + file only. Never emits to the pipeline, so callers'
+# return values cannot be polluted by log text.
+function Log-Line($Text) {
+  $line = Protect-Text $Text
+  Write-Host $line
+  Add-Content -Path $Log -Value $line -Encoding ASCII
+}
+function Assert-True($Cond, $Name) {
+  if (-not $Cond) { throw ("ASSERT FAILED: " + $Name) }
+  Log-Line ("ASSERT PASS: " + $Name)
+}
+function Quote-Arg([string]$Arg) {
+  if ($Arg.Contains('"')) { throw "argument contains a double quote" }
+  if ($Arg -match '\s' -or $Arg -eq "") { return ('"' + $Arg + '"') }
+  return $Arg
+}
+# Runs one native command with stdout, stderr, and exit code kept
+# strictly separate. Both streams are drained asynchronously BEFORE
+# waiting, so a child filling one pipe cannot deadlock the parent.
+# Returns ONLY the result object. Normal stderr output (docker
+# build progress, alembic logging) is logged, never treated as
+# failure; the exit code alone decides.
+function Invoke-Native {
+  param(
+    [string]$Name,
+    [string]$FilePath,
+    [string[]]$Arguments,
+    [int[]]$AllowExit = @(0),
+    [int]$TimeoutSec = 1800,
+    [switch]$Quiet
+  )
+  Log-Line ("=== " + $Name + " ===")
+  $psi = New-Object System.Diagnostics.ProcessStartInfo
+  $psi.FileName = $FilePath
+  $psi.Arguments = (($Arguments | ForEach-Object { Quote-Arg $_ }) -join " ")
+  $psi.UseShellExecute = $false
+  $psi.RedirectStandardOutput = $true
+  $psi.RedirectStandardError = $true
+  $psi.CreateNoWindow = $true
+  $proc = New-Object System.Diagnostics.Process
+  $proc.StartInfo = $psi
+  try {
+    [void]$proc.Start()
+  } catch {
+    throw ("STEP FAILED TO START: " + $Name + " " +
+      (Protect-Text $_.Exception.Message))
+  }
+  $outTask = $proc.StandardOutput.ReadToEndAsync()
+  $errTask = $proc.StandardError.ReadToEndAsync()
+  if (-not $proc.WaitForExit($TimeoutSec * 1000)) {
+    try { $proc.Kill() } catch { }
+    throw ("STEP TIMED OUT after " + $TimeoutSec + "s: " + $Name)
+  }
+  $stdout = $outTask.Result
+  $stderr = $errTask.Result
+  $code = $proc.ExitCode
+  if (-not $Quiet) {
+    foreach ($line in ($stdout -split "`r?`n")) {
+      if ($line -ne "") { Log-Line ("stdout: " + $line) }
+    }
+    foreach ($line in ($stderr -split "`r?`n")) {
+      if ($line -ne "") { Log-Line ("stderr: " + $line) }
+    }
+  }
+  Log-Line ("exit=" + $code + " step=" + $Name)
+  if ($AllowExit -notcontains $code) {
+    throw ("STEP FAILED: " + $Name + " exit=" + $code)
+  }
+  return [pscustomobject]@{
+    StdOut = $stdout; StdErr = $stderr; ExitCode = $code }
+}
+# SQL on the ISOLATED instance only, via its own container socket.
+function Iso-Sql($Db, $Sql) {
+  if ($Db -notmatch '^[A-Za-z0-9_]+$') { throw "unsafe db name" }
+  $r = Invoke-Native ("iso sql db=" + $Db) "docker" @(
+    "exec", $PgContainer, "psql", "-v", "ON_ERROR_STOP=1",
+    "-U", "accept_admin", "-d", $Db, "-tAc", $Sql)
+  return $r.StdOut.Trim()
+}
+function Volume-Names($Container) {
+  $m = (Invoke-Native "inspect container mounts" "docker" @(
+    "inspect", "-f",
+    "{{range .Mounts}}{{.Type}}:{{.Name}} {{end}}",
+    $Container)).StdOut.Trim()
+  $names = @()
+  foreach ($tok in ($m -split "\s+")) {
+    if ($tok -like "volume:*") {
+      $n = $tok.Substring(7)
+      if ($n) { $names += $n }
+    }
+  }
+  return $names
+}
+
+# ---- acceptance helper programs (written to the controlled dir,
+# mounted read-only; no inline python, no multi-layer escaping) ----
+$script:HelperDir = Join-Path $ControlDir "helpers"
+New-Item -ItemType Directory -Force -Path $script:HelperDir | Out-Null
+
+$identityPy = @'
+import os
+import sys
+
+import sqlalchemy as sa
+
+key = sys.argv[1]
+expected_db = sys.argv[2]
+url = os.environ[key]
+engine = sa.create_engine(url)
+with engine.connect() as conn:
+    db = conn.execute(sa.text("select current_database()")).scalar()
+    addr = conn.execute(sa.text("select inet_server_addr()")).scalar()
+engine.dispose()
+print(db)
+if db != expected_db:
+    sys.stderr.write("identity mismatch: got %r expected %r\n"
+                     % (db, expected_db))
+    sys.exit(3)
+if addr is None:
+    sys.stderr.write("no server address: not a TCP connection\n")
+    sys.exit(4)
+'@
+Set-Content -Path (Join-Path $script:HelperDir "identity.py") `
+  -Encoding ASCII -Value $identityPy
+
+$verifyManifestPy = @'
+import hashlib
+import os
+import sys
+
+manifest_path = sys.argv[1]
+mode = sys.argv[2]  # image | tests
+expected = {}
+for line in open(manifest_path).read().splitlines():
+    if not line.strip():
+        continue
+    digest, rel = line.split("  ", 1)
+    if mode == "image":
+        if rel.startswith("backend/app/") or rel.startswith("backend/alembic/"):
+            expected["/app/" + rel[len("backend/"):]] = (rel, digest)
+        elif rel in ("backend/requirements.txt", "backend/alembic.ini"):
+            expected["/app/" + rel[len("backend/"):]] = (rel, digest)
+    else:
+        if rel.startswith("backend/tests/"):
+            expected["/app/" + rel[len("backend/"):]] = (rel, digest)
+roots = ["/app/app", "/app/alembic"] if mode == "image" else ["/app/tests"]
+actual = set()
+for root in roots:
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d != "__pycache__"]
+        for name in filenames:
+            actual.add(os.path.join(dirpath, name))
+if mode == "image":
+    for name in os.listdir("/app"):
+        path = os.path.join("/app", name)
+        if os.path.isfile(path):
+            actual.add(path)
+bad = []
+for path in sorted(set(expected) - actual):
+    bad.append(expected[path][0] + " MISSING")
+for path in sorted(actual - set(expected)):
+    bad.append(path + " EXTRA")
+checked = 0
+for path in sorted(set(expected) & actual):
+    rel, digest = expected[path]
+    checked += 1
+    if hashlib.sha256(open(path, "rb").read()).hexdigest() != digest:
+        bad.append(rel + " HASH")
+print("checked", checked, "expected", len(expected),
+      "actual", len(actual), "bad", bad)
+sys.exit(1 if bad or checked < 5 else 0)
+'@
+Set-Content -Path (Join-Path $script:HelperDir "verify_manifest.py") `
+  -Encoding ASCII -Value $verifyManifestPy
+
+$checkJunitPy = @'
+import sys
+import xml.etree.ElementTree as ET
+
+junit_path = sys.argv[1]
+nodes_path = sys.argv[2]
+expected = [ln.strip() for ln in open(nodes_path) if ln.strip()]
+root = ET.parse(junit_path).getroot()
+seen = {}
+problems = []
+for case in root.iter("testcase"):
+    classname = case.get("classname", "")
+    name = case.get("name", "")
+    module = classname.replace(".", "/") + ".py"
+    node = module + "::" + name
+    status = "passed"
+    for child in case:
+        if child.tag in ("failure", "error", "skipped"):
+            status = child.tag
+    if node in seen:
+        problems.append(node + " DUPLICATE")
+    seen[node] = status
+for node in expected:
+    if node not in seen:
+        problems.append(node + " NOT_EXECUTED")
+    elif seen[node] != "passed":
+        problems.append(node + " " + seen[node].upper())
+for node in seen:
+    if node not in expected:
+        problems.append(node + " UNEXPECTED")
+print("expected", len(expected), "seen", len(seen),
+      "problems", problems)
+sys.exit(1 if problems else 0)
+'@
+Set-Content -Path (Join-Path $script:HelperDir "check_junit.py") `
+  -Encoding ASCII -Value $checkJunitPy
+
+# Fixed required test nodes: the 20 D02-B02 ETF foundation tests,
+# 18 D02-B02-R1 negative tests, plus 2 retained D02-B01 nodes
+# (40 required; JUnit expected must equal seen). Verified from
+# the JUnit XML exported to the controlled host directory; a missing,
+# skipped, duplicated, or failed node never passes. Script-static
+# tests read this script via the hash-verified read-only mount at
+# $env:D02B02_ACCEPTANCE_SCRIPT inside the test container.
+$script:RequiredNodes = @(
+  "tests/test_quant2_d02b02_etf.py::test_b02_identity_unique_and_collision",
+  "tests/test_quant2_d02b02_etf.py::test_b02_mapping_unknown_not_guessed_and_no_backfill",
+  "tests/test_quant2_d02b02_etf.py::test_b02_historical_mapping_pit_reproduction",
+  "tests/test_quant2_d02b02_etf.py::test_b02_mapping_conflict_isolated_and_idempotent",
+  "tests/test_quant2_d02b02_etf.py::test_b02_daily_pit_strict_cutoff_and_missing",
+  "tests/test_quant2_d02b02_etf.py::test_b02_daily_leakage_whole_batch_and_legacy",
+  "tests/test_quant2_d02b02_etf.py::test_b02_adjustment_isolation",
+  "tests/test_quant2_d02b02_etf.py::test_b02_daily_revision_idempotent_aba",
+  "tests/test_quant2_d02b02_etf.py::test_b02_daily_cross_source_conflict_and_agreement",
+  "tests/test_quant2_d02b02_etf.py::test_b02_premium_correct_and_invalid_nav_blockers",
+  "tests/test_quant2_d02b02_etf.py::test_b02_premium_future_nav_leakage_blocked",
+  "tests/test_quant2_d02b02_etf.py::test_b02_premium_iopv_isolation",
+  "tests/test_quant2_d02b02_etf.py::test_b02_premium_for_query_service",
+  "tests/test_quant2_d02b02_etf.py::test_b02_cross_border_currency_and_timezone",
+  "tests/test_quant2_d02b02_etf.py::test_b02_collect_records_run_and_failure",
+  "tests/test_quant2_d02b02_etf.py::test_b02_coverage_five_bases_calendar_missing",
+  "tests/test_quant2_d02b02_etf.py::test_b02_api_default_off_and_auth",
+  "tests/test_quant2_d02b02_etf.py::test_b02_0020_downgrade_blocked_nonempty",
+  "tests/test_quant2_d02b02_etf.py::test_b02_pg_constraints_real",
+  "tests/test_quant2_d02b02_etf.py::test_b02_script_business_db_protection_and_nodes",
+  "tests/test_quant2_d02b02_r1.py::test_r1_future_nav_not_in_api_json",
+  "tests/test_quant2_d02b02_r1.py::test_r1_future_price_not_in_api_json",
+  "tests/test_quant2_d02b02_r1.py::test_r1_available_equal_cutoff_blocked_and_cleared",
+  "tests/test_quant2_d02b02_r1.py::test_r1_currency_missing_and_mismatch_blocked",
+  "tests/test_quant2_d02b02_r1.py::test_r1_premium_basis_and_numeric_guards",
+  "tests/test_quant2_d02b02_r1.py::test_r1_cross_market_same_code_not_linked",
+  "tests/test_quant2_d02b02_r1.py::test_r1_unverified_identity_blocked_no_nav_exposed",
+  "tests/test_quant2_d02b02_r1.py::test_r1_feeder_fund_link_refused",
+  "tests/test_quant2_d02b02_r1.py::test_r1_daily_close_not_intraday_iopv",
+  "tests/test_quant2_d02b02_r1.py::test_r1_iopv_future_timestamp_and_session_blocked",
+  "tests/test_quant2_d02b02_r1.py::test_r1_unsupported_market_collection_blocked",
+  "tests/test_quant2_d02b02_r1.py::test_r1_unknown_adjustment_not_research_eligible",
+  "tests/test_quant2_d02b02_r1.py::test_r1_unfinalised_overseas_bar_quarantined",
+  "tests/test_quant2_d02b02_r1.py::test_r1_mapping_termination_revision_no_resurrection",
+  "tests/test_quant2_d02b02_r1.py::test_r1_mapping_valid_from_correction_supersedes",
+  "tests/test_quant2_d02b02_r1.py::test_r1_0021_downgrade_blocked_nonempty",
+  "tests/test_quant2_d02b02_r1.py::test_r1_pg_navlink_constraints_real",
+  "tests/test_quant2_d02b02_r1.py::test_r1_script_nodes_and_head",
+  "tests/test_quant2_d02b01_index.py::test_b01_pg_constraints_real",
+  "tests/test_quant2_d02b01_index.py::test_b01_0019_downgrade_blocked_nonempty"
+)
+$script:NodesFile = Join-Path $script:HelperDir "required_nodes.txt"
+Set-Content -Path $script:NodesFile -Encoding ASCII `
+  -Value $script:RequiredNodes
+
+function Assert-ScriptSyntax {
+  $tokens = $null
+  $errors = @()
+  [void][System.Management.Automation.Language.Parser]::ParseFile(
+    $PSCommandPath, [ref]$tokens, [ref]$errors)
+  Log-Line ("powershell_version=" + $PSVersionTable.PSVersion.ToString())
+  Log-Line ("script_syntax_errors=" + @($errors).Count)
+  foreach ($e in $errors) { Log-Line ("syntax: " + $e.Message) }
+  Assert-True (@($errors).Count -eq 0) "PowerShell Parser reports 0 syntax errors"
+}
+
+function Test-CandidatePath($Rel) {
+  # Whitelist patterns over TRACKED paths of the locked commit only.
+  if ($Rel -match '^backend/app/.+\.py$') { return $true }
+  if ($Rel -match '^backend/alembic/.+\.py$') { return $true }
+  if ($Rel -eq "backend/alembic/script.py.mako") { return $true }
+  if ($Rel -match '^backend/tests/.+\.py$') { return $true }
+  if ($Rel -in @("backend/Dockerfile", "backend/requirements.txt",
+                 "backend/requirements-dev.txt", "backend/alembic.ini",
+                 "backend/pyproject.toml",
+                 "docs/quant/d02/D02-B02-Docker-PG-Acceptance.ps1")) {
+    return $true
+  }
+  return $false
+}
+
+function Copy-LfNormalized($Src, $Dst) {
+  # Copy with CRLF/CR normalized to LF so hashes are identical on
+  # Windows checkout, in the image, and in the mounted tests tree.
+  $bytes = [IO.File]::ReadAllBytes($Src)
+  $out = New-Object System.Collections.Generic.List[byte]
+  for ($i = 0; $i -lt $bytes.Length; $i++) {
+    if ($bytes[$i] -eq 13) {
+      if (($i + 1) -lt $bytes.Length -and $bytes[$i + 1] -eq 10) { $i++ }
+      $out.Add(10)
+    } else {
+      $out.Add($bytes[$i])
+    }
+  }
+  New-Item -ItemType Directory -Force -Path (Split-Path $Dst) | Out-Null
+  [IO.File]::WriteAllBytes($Dst, $out.ToArray())
+}
+
+function Build-Manifest {
+  # P0-01: whitelist = tracked files of the LOCKED commit via
+  # git ls-tree. The local tree is never recursively scanned as a
+  # trusted source, so an untracked file cannot enter the candidate.
+  $tree = Invoke-Native "git ls-tree locked candidate" "git" @(
+    "-C", $ProjectDir, "ls-tree", "-r", "--name-only", $ExpectedGitSha)
+  $tracked = @($tree.StdOut -split "`r?`n" | Where-Object { $_ -ne "" })
+  Assert-True (@($tracked).Count -ge 60) "locked commit tracked file set is non-trivial"
+  # Untracked Python under candidate roots is an injection risk and
+  # fails preflight; other local files (.bak/.dump/local compose)
+  # are ignored, never copied, and never deleted.
+  $untracked = Invoke-Native "git untracked scan" "git" @(
+    "-C", $ProjectDir, "status", "--porcelain",
+    "--untracked-files=all")
+  foreach ($line in ($untracked.StdOut -split "`r?`n")) {
+    if ($line -notmatch '^\?\? ') { continue }
+    $rel = $line.Substring(3).Trim().Replace([string][char]92, "/")
+    if ($rel -match '^backend/(app|alembic|tests)/.+\.py$') {
+      throw ("ASSERT FAILED: untracked Python file under candidate " +
+        "roots must not enter the candidate: " + $rel)
+    }
+  }
+  Log-Line "ASSERT PASS: no untracked Python under candidate roots"
+  $lines = @()
+  foreach ($rel in (@($tracked | Sort-Object))) {
+    if (-not (Test-CandidatePath $rel)) { continue }
+    $p = Join-Path $ProjectDir $rel
+    Assert-True (Test-Path $p) ("tracked candidate file exists " + $rel)
+    $h = Get-LfSha256 $p
+    $lines += ($h + "  " + $rel)
+  }
+  # Acceptance helpers are generated this run and part of the manifest.
+  foreach ($helper in @("identity.py", "verify_manifest.py",
+                        "check_junit.py", "required_nodes.txt")) {
+    $hp = Join-Path $script:HelperDir $helper
+    $hh = (Get-FileHash $hp -Algorithm SHA256).Hash.ToLower()
+    $lines += ($hh + "  acceptance/" + $helper)
+  }
+  foreach ($must in @("backend/alembic/env.py",
+                      "backend/tests/conftest.py",
+                      "backend/tests/test_quant2_d02b01_index.py",
+                      "backend/tests/test_quant2_d02b02_etf.py",
+                      "backend/alembic/versions/0019_quant2_d02b01_index.py",
+                      "backend/alembic/versions/0020_quant2_d02b02_etf.py",
+                      "backend/alembic/versions/0021_quant2_d02b02_r1.py",
+                      "backend/pyproject.toml",
+                      "backend/requirements-dev.txt",
+                      "backend/alembic/script.py.mako",
+                      "backend/Dockerfile",
+                      "docs/quant/d02/D02-B02-Docker-PG-Acceptance.ps1")) {
+    $found = $false
+    foreach ($line in $lines) {
+      if ($line.EndsWith("  " + $must)) { $found = $true }
+    }
+    Assert-True $found ("manifest contains tracked " + $must)
+  }
+  Assert-True (@($lines).Count -ge 60) "manifest covers >=60 files"
+  $script:ManifestFile = Join-Path $ControlDir "manifest.txt"
+  Set-Content -Path $script:ManifestFile -Encoding ASCII -Value $lines
+  $script:ManifestHash = (Get-FileHash $script:ManifestFile `
+    -Algorithm SHA256).Hash.ToLower()
+  Log-Line ("manifest_files=" + @($lines).Count +
+    " manifest_sha256=" + $script:ManifestHash)
+}
+
+function New-CredentialFile($Name, [string[]]$Lines) {
+  $path = Join-Path $ControlDir $Name
+  # Create empty, restrict ACL first, only then write secrets.
+  New-Item -ItemType File -Force -Path $path | Out-Null
+  [void](Invoke-Native ("restrict credential ACL " + $Name) "icacls" @(
+    $path, "/inheritance:r", "/grant:r", ($env:USERNAME + ":F")))
+  Set-Content -Path $path -Encoding ASCII -Value $Lines
+  $script:CredFiles += $path
+  return $path
+}
+
+function Get-LfSha256($Path) {
+  $bytes = [IO.File]::ReadAllBytes($Path)
+  $out = New-Object System.Collections.Generic.List[byte]
+  for ($i = 0; $i -lt $bytes.Length; $i++) {
+    if ($bytes[$i] -eq 13) {
+      if (($i + 1) -lt $bytes.Length -and $bytes[$i + 1] -eq 10) { $i++ }
+      $out.Add(10)
+    } else {
+      $out.Add($bytes[$i])
+    }
+  }
+  $sha = [Security.Cryptography.SHA256]::Create()
+  try {
+    $digest = $sha.ComputeHash($out.ToArray())
+  } finally {
+    $sha.Dispose()
+  }
+  return (($digest | ForEach-Object { $_.ToString("x2") }) -join "")
+}
+
+function Assert-CandidateLock {
+  # Exact candidate lock: Git SHA + Alembic head + LF script SHA256.
+  # Missing or malformed expectations fail closed in both modes.
+  Assert-True ($ExpectedGitSha -match '^[0-9a-fA-F]{40}$') "ExpectedGitSha is a full 40-hex commit SHA"
+  Assert-True ($ExpectedScriptSha256 -match '^[0-9a-fA-F]{64}$') "ExpectedScriptSha256 is a full 64-hex SHA256"
+  Assert-True ($ExpectedHead -eq "0021_quant2_d02b02_r1") "ExpectedHead is exactly 0021_quant2_d02b02_r1"
+  $head = Invoke-Native "candidate git HEAD" "git" @("-C", $ProjectDir, "rev-parse", "HEAD")
+  $actualGitSha = $head.StdOut.Trim().ToLower()
+  Log-Line ("candidate_git_sha=" + $actualGitSha)
+  Assert-True ($actualGitSha -eq $ExpectedGitSha.ToLower()) "git HEAD equals ExpectedGitSha"
+  $status = Invoke-Native "candidate tracked status" "git" @("-C", $ProjectDir, "status", "--porcelain", "--untracked-files=no")
+  Assert-True ($status.StdOut.Trim() -eq "") "no tracked working-tree modifications"
+  $actualScriptSha = Get-LfSha256 $PSCommandPath
+  Log-Line ("candidate_script_lf_sha256=" + $actualScriptSha)
+  Log-Line ("candidate_alembic_head_expected=" + $ExpectedHead)
+  Assert-True ($actualScriptSha -eq $ExpectedScriptSha256.ToLower()) "script LF SHA256 equals ExpectedScriptSha256"
+}
+
+try {
+  Log-Line ("run_id=" + $RunId + " control_dir=" + $ControlDir)
+  Assert-True (-not $ControlDir.StartsWith($ProjectDir,
+    [System.StringComparison]::OrdinalIgnoreCase)) `
+    "controlled dir is outside the Git work tree"
+  Assert-ScriptSyntax
+  Assert-True (Test-Path $ProjectDir) "project dir exists"
+  Assert-CandidateLock
+  foreach ($rel in @("backend/Dockerfile", "backend/requirements.txt",
+                     "backend/requirements-dev.txt",
+                     "backend/alembic.ini", "backend/pyproject.toml",
+                     "backend/tests/conftest.py",
+                     "backend/tests/test_quant2_d02b01_index.py",
+                     "backend/tests/test_quant2_d02b02_etf.py",
+                     "backend/alembic/versions/0019_quant2_d02b01_index.py",
+                     "backend/alembic/versions/0020_quant2_d02b02_etf.py",
+                     "backend/alembic/versions/0021_quant2_d02b02_r1.py")) {
+    Assert-True (Test-Path (Join-Path $ProjectDir $rel)) `
+      ("project file exists " + $rel)
+  }
+  # Every required node must exist as a test function on the host,
+  # and the D02-B02 test file must read the isolated-PG URL from
+  # the environment (never silently fall back to embedded PG here).
+  foreach ($node in $script:RequiredNodes) {
+    $parts = $node -split "::", 2
+    $testFile = Join-Path $ProjectDir ("backend/" + $parts[0])
+    $hit = Select-String -LiteralPath $testFile -SimpleMatch `
+      ("def " + $parts[1] + "(")
+    Assert-True ($null -ne $hit) ("required node exists " + $node)
+  }
+  foreach ($rel in @("backend/tests/test_quant2_d02b02_etf.py")) {
+    $hit = Select-String -LiteralPath (Join-Path $ProjectDir $rel) `
+      -SimpleMatch "D02B02_PG_TEST_URL"
+    Assert-True ($null -ne $hit) `
+      ("test file reads D02B02_PG_TEST_URL " + $rel)
+  }
+  Assert-True (@($script:RequiredNodes).Count -eq 40) "exactly 40 required nodes (20 D02-B02 + 18 R1 + 2 retained D02-B01)"
+  $dockerVer = Invoke-Native "docker version" "docker" @(
+    "version", "--format", "{{.Server.Version}}")
+  $script:DockerOk = $true
+  Log-Line ("docker_server_version=" + $dockerVer.StdOut.Trim())
+  Build-Manifest
+
+  if ($PreflightOnly) {
+    Log-Line "PREFLIGHT ONLY: no container, network, image, or database created"
+    $script:PreflightOk = $true
+  }
+  if (-not $PreflightOnly) {
+
+  # ---- candidate image (whitelist context, never the project dir) ----
+  # The context is built ONLY from manifest entries: Dockerfile,
+  # requirements.txt, alembic.ini, backend/app/**/*.py and
+  # backend/alembic/** (py + script.py.mako). Unregistered files,
+  # .bak/.dump/.env/database/evidence/credential files in the project
+  # tree therefore cannot enter the image; owner backups are untouched.
+  $ctx = Join-Path $ControlDir "buildctx"
+  $script:BuildCtx = $ctx
+  New-Item -ItemType Directory -Force -Path $ctx | Out-Null
+  $expectedCtx = @()
+  foreach ($line in Get-Content $script:ManifestFile) {
+    $parts = @($line -split "  ", 2)
+    $rel = $parts[1]
+    $ctxRel = $null
+    if ($rel -eq "backend/Dockerfile") { $ctxRel = "Dockerfile" }
+    elseif ($rel -eq "backend/requirements.txt") { $ctxRel = "requirements.txt" }
+    elseif ($rel -eq "backend/alembic.ini") { $ctxRel = "alembic.ini" }
+    elseif ($rel.StartsWith("backend/app/") -or $rel.StartsWith("backend/alembic/")) {
+      $ctxRel = $rel.Substring("backend/".Length)
+    }
+    if ($null -eq $ctxRel) { continue }
+    $src = Join-Path $ProjectDir $rel
+    $dst = Join-Path $ctx $ctxRel
+    Copy-LfNormalized $src $dst
+    $expectedCtx += $ctxRel
+    $ch = (Get-FileHash $dst -Algorithm SHA256).Hash.ToLower()
+    Assert-True ($ch -eq $parts[0]) ("build context hash matches manifest " + $rel)
+  }
+  $actualCtx = @(Get-ChildItem $ctx -Recurse -File | ForEach-Object {
+    $_.FullName.Substring($ctx.Length + 1).Replace([string][char]92, "/") })
+  $expectedCtxSorted = @($expectedCtx | Sort-Object)
+  $actualCtxSorted = @($actualCtx | Sort-Object)
+  Assert-True (($actualCtxSorted -join "`n") -eq ($expectedCtxSorted -join "`n")) "build context file set exactly equals manifest whitelist"
+  $leaks = @(Get-ChildItem $ctx -Recurse -File | Where-Object {
+    $_.Name -eq ".env" -or $_.Name -like "*.env*" -or
+    $_.Extension -in @(".bak", ".dump", ".db", ".sqlite", ".sqlite3", ".zip", ".pem", ".key") })
+  Assert-True (@($leaks).Count -eq 0) "build context contains no env, backup, dump, database, evidence, or credential file"
+  Log-Line ("build_context_files=" + @($actualCtxSorted).Count)
+  [void](Invoke-Native "build candidate image (minimal context)" `
+    "docker" @("build", "--label",
+      ("d02b02.manifest.sha256=" + $script:ManifestHash),
+      "--label", ("d02b02.run=" + $RunId),
+      "-t", $CandidateImage, $ctx))
+  $script:CandidateBuilt = $true
+  $imgJson = (Invoke-Native "inspect candidate image" "docker" @(
+    "image", "inspect", $CandidateImage)).StdOut
+  $img = @(($imgJson | ConvertFrom-Json))[0]
+  Log-Line ("image_entrypoint=" + ($img.Config.Entrypoint -join " "))
+  Log-Line ("image_cmd=" + ($img.Config.Cmd -join " "))
+  Log-Line ("image_workdir=" + $img.Config.WorkingDir)
+  Assert-True ($img.Config.Labels.'d02b02.manifest.sha256' -eq `
+    $script:ManifestHash) "image manifest label matches host manifest"
+
+  # ---- test image: candidate + dev test dependencies ----
+  # backend/Dockerfile copies neither tests nor pytest, so tests
+  # run in this separate image with the real tests directory
+  # mounted read-only. pgserver is deliberately NOT installed:
+  # embedded PostgreSQL must not substitute for Docker PostgreSQL,
+  # and a fallback attempt fails instead of silently passing.
+  # Versions mirror backend/requirements-dev.txt.
+  $testCtx = Join-Path $ControlDir "testctx"
+  $script:TestCtx = $testCtx
+  New-Item -ItemType Directory -Force -Path $testCtx | Out-Null
+  Set-Content -Path (Join-Path $testCtx "Dockerfile") -Encoding ASCII `
+    -Value @(
+      ("FROM " + $CandidateImage),
+      "RUN pip install --no-cache-dir pytest==9.0.2 httpx==0.28.1 pandas==2.3.3")
+  $testCtxFiles = @(Get-ChildItem $testCtx -Recurse -File | ForEach-Object { $_.Name })
+  Assert-True ((@($testCtxFiles | Sort-Object) -join ",") -eq "Dockerfile") "test build context contains exactly the generated Dockerfile"
+  [void](Invoke-Native "build test image (minimal context)" "docker" @(
+    "build", "--label", ("d02b02.run=" + $RunId),
+    "-t", $TestImage, $testCtx))
+  $script:TestBuilt = $true
+
+  # ---- isolated network + isolated PostgreSQL instance ----
+  $script:IsoSecret = ([guid]::NewGuid().ToString("N") +
+    [guid]::NewGuid().ToString("N"))
+  $pgCred = New-CredentialFile "pg-cred.env" @(
+    "POSTGRES_USER=accept_admin",
+    ("POSTGRES_PASSWORD=" + $script:IsoSecret),
+    "POSTGRES_DB=postgres")
+  [void](Invoke-Native "create isolated acceptance network" "docker" @(
+    "network", "create", "--label", ("d02b02.run=" + $RunId), $Network))
+  $script:NetworkCreated = $true
+  [void](Invoke-Native "start isolated postgres" "docker" @(
+    "run", "-d", "--name", $PgContainer, "--network", $Network,
+    "--label", ("d02b02.run=" + $RunId),
+    "--env-file", $pgCred, $PgImage))
+  $script:PgStarted = $true
+  $script:PgVolumes = @(Volume-Names $PgContainer)
+  Log-Line ("isolated_volumes=" + ($script:PgVolumes -join ","))
+  $ready = $false
+  for ($i = 0; $i -lt 60; $i++) {
+    $r = Invoke-Native "wait isolated postgres ready" "docker" @(
+      "exec", $PgContainer, "pg_isready", "-U", "accept_admin") `
+      -AllowExit @(0, 1, 2) -TimeoutSec 30 -Quiet
+    if ($r.ExitCode -eq 0) { $ready = $true; break }
+    Start-Sleep -Seconds 2
+  }
+  Assert-True $ready "isolated postgres became ready"
+  $isoNets = (Invoke-Native "inspect isolated networks" "docker" @(
+    "inspect", "-f",
+    "{{range `$k,`$v := .NetworkSettings.Networks}}{{`$k}} {{end}}",
+    $PgContainer)).StdOut.Trim()
+  Assert-True ($isoNets -eq $Network) `
+    "isolated postgres is only on the acceptance network"
+  $pgVersion = Iso-Sql "postgres" "show server_version"
+  Log-Line ("isolated_postgres_version=" + $pgVersion)
+  Assert-True ($pgVersion -match '^1[5-9]\.') `
+    "isolated postgres major version >= 15"
+  [void](Iso-Sql "postgres" ("CREATE DATABASE " + $TestDb))
+  [void](Iso-Sql "postgres" ("CREATE DATABASE " + $PgTestDb))
+  Log-Line ("isolated_migration_db=" + $TestDb +
+    " isolated_pg_test_db=" + $PgTestDb)
+
+  # Candidate credentials: isolated instance only, random password,
+  # never in argv. Migration runs see the migration database; the
+  # pytest run sees only the empty PG-test database.
+  $migUrl = "postgresql+psycopg://accept_admin:" + $script:IsoSecret +
+    "@" + $PgContainer + ":5432/" + $TestDb
+  $pgTestUrl = "postgresql+psycopg://accept_admin:" +
+    $script:IsoSecret + "@" + $PgContainer + ":5432/" + $PgTestDb
+  $migCred = New-CredentialFile "migration-cred.env" @(
+    ("DATABASE_URL=" + $migUrl),
+    ("D02B02_PG_TEST_URL=" + $pgTestUrl),
+    ("D02B01_PG_TEST_URL=" + $pgTestUrl),
+    "D02B02_DOCKER_ACCEPTANCE=1",
+    "D02B01_DOCKER_ACCEPTANCE=1")
+  $testCred = New-CredentialFile "test-cred.env" @(
+    ("DATABASE_URL=" + $pgTestUrl),
+    ("TEST_DATABASE_URL=" + $pgTestUrl),
+    ("D02B02_PG_TEST_URL=" + $pgTestUrl),
+    ("D02B01_PG_TEST_URL=" + $pgTestUrl),
+    "D02B02_DOCKER_ACCEPTANCE=1",
+    "D02B01_DOCKER_ACCEPTANCE=1",
+    "D02B02_ACCEPTANCE_SCRIPT=/accept-script/D02-B02-Docker-PG-Acceptance.ps1",
+    "D02B02_R1_ACCEPTANCE_SCRIPT=/accept-script/D02-B02-R1-Docker-PG-Acceptance.ps1")
+  $helperMount = $script:HelperDir + ":/accept:ro"
+  $manifestMount = $script:ManifestFile + ":/accept-manifest.txt:ro"
+  # P0-02: never mount the project tests directory. Copy ONLY the
+  # manifest's tracked test files (LF-normalized) into this run's
+  # controlled directory, verify exact set + hashes, mount read-only.
+  # Local .bak/.dump/compose.s023.local.yml are untouched.
+  $testsCtx = Join-Path $ControlDir "tests-ctx"
+  $script:TestsCtx = $testsCtx
+  New-Item -ItemType Directory -Force -Path $testsCtx | Out-Null
+  $expectedTests = @()
+  foreach ($line in Get-Content $script:ManifestFile) {
+    $parts = @($line -split "  ", 2)
+    $rel = $parts[1]
+    if (-not $rel.StartsWith("backend/tests/")) { continue }
+    $dst = Join-Path $testsCtx $rel.Substring("backend/tests/".Length)
+    Copy-LfNormalized (Join-Path $ProjectDir $rel) $dst
+    $expectedTests += $rel.Substring("backend/tests/".Length)
+    $ch = (Get-FileHash $dst -Algorithm SHA256).Hash.ToLower()
+    Assert-True ($ch -eq $parts[0]) ("tests context hash matches manifest " + $rel)
+  }
+  $actualTests = @(Get-ChildItem $testsCtx -Recurse -File | ForEach-Object {
+    $_.FullName.Substring($testsCtx.Length + 1).Replace([string][char]92, "/") })
+  Assert-True ((@($actualTests | Sort-Object) -join "`n") -eq (@($expectedTests | Sort-Object) -join "`n")) "tests context file set exactly equals tracked manifest tests"
+  Log-Line ("tests_context_files=" + @($actualTests).Count)
+  $testsMount = $testsCtx + ":/app/tests:ro"
+  # Hash-verified acceptance script, read-only, for script-static tests.
+  $scriptMount = (Join-Path $ProjectDir "docs/quant/d02/D02-B02-Docker-PG-Acceptance.ps1") + ":/accept-script/D02-B02-Docker-PG-Acceptance.ps1:ro"
+  $r1ScriptMount = $PSCommandPath + ":/accept-script/D02-B02-R1-Docker-PG-Acceptance.ps1:ro"
+  $outDir = Join-Path $ControlDir "out"
+  New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+  $outMount = $outDir + ":/accept-out"
+  $script:JunitFile = Join-Path $outDir "junit.xml"
+
+  function Invoke-Candidate {
+    param([string]$Name, [string[]]$PyArgs, [string[]]$Mounts,
+          [string]$Image = $CandidateImage,
+          [string]$CredFile = $migCred)
+    $runArgs = @("run", "--rm", "--network", $Network,
+                 "--label", ("d02b02.run=" + $RunId),
+                 "--env-file", $CredFile,
+                 "--entrypoint", "python")
+    if ($Mounts) {
+      foreach ($m in $Mounts) { $runArgs += @("-v", $m) }
+    }
+    $runArgs += @($Image) + $PyArgs
+    return Invoke-Native $Name "docker" $runArgs
+  }
+
+  # Identity: every connection candidate/migration/tests use must
+  # land on this run's isolated databases, proven by connecting.
+  $r = Invoke-Candidate "identity DATABASE_URL (migration)" @(
+    "/accept/identity.py", "DATABASE_URL", $TestDb) @($helperMount)
+  Assert-True ($r.StdOut.Trim() -eq $TestDb) `
+    "migration DATABASE_URL is exactly the isolated migration db"
+  $r = Invoke-Candidate "identity D02B02_PG_TEST_URL" @(
+    "/accept/identity.py", "D02B02_PG_TEST_URL", $PgTestDb) `
+    @($helperMount) $TestImage $testCred
+  Assert-True ($r.StdOut.Trim() -eq $PgTestDb) `
+    "D02B02_PG_TEST_URL is exactly the isolated PG test db"
+  [void](Invoke-Candidate "image source matches manifest" @(
+    "/accept/verify_manifest.py", "/accept-manifest.txt", "image") `
+    @($helperMount, $manifestMount))
+  [void](Invoke-Candidate "pytest present in test image" @(
+    "-m", "pytest", "--version") $null $TestImage $testCred)
+  [void](Invoke-Candidate "mounted tests match manifest" @(
+    "/accept/verify_manifest.py", "/accept-manifest.txt", "tests") `
+    @($helperMount, $manifestMount, $testsMount, $scriptMount, $r1ScriptMount) $TestImage $testCred)
+
+  # ---- migration roundtrip on the isolated migration DB only ----
+  # 0019 -> head -> 0019 -> head. Head must be 0021 (R1).
+  $heads = Invoke-Candidate "alembic heads" @(
+    "-m", "alembic", "heads") $null
+  $headLines = @($heads.StdOut -split "`r?`n" |
+    Where-Object { $_ -match '^\d{4}_' })
+  Assert-True (@($headLines).Count -eq 1) "alembic exactly one head"
+  $Head = @($headLines[0] -split "\s+")[0]
+  Log-Line ("alembic_head=" + $Head)
+  Assert-True ($Head -match '^\d{4}_') "alembic head revision parsed"
+  Assert-True ($Head -eq $ExpectedHead) "alembic head equals locked ExpectedHead"
+  [void](Invoke-Candidate "alembic upgrade 0019" @(
+    "-m", "alembic", "upgrade", $DowngradeTarget) $null)
+  $current = Invoke-Candidate "alembic current at 0019" @(
+    "-m", "alembic", "current") $null
+  Assert-True ($current.StdOut -match [regex]::Escape($DowngradeTarget)) `
+    "alembic current is 0019 in isolated db"
+  $d02Tables = "('quant2_etf_index_mappings'," +
+    "'quant2_etf_daily_versions','quant2_etf_collection_runs'," +
+    "'quant2_etf_nav_identity_links')"
+  $n = Iso-Sql $TestDb ("select count(*) from " +
+    "information_schema.tables where table_schema='public' " +
+    "and table_name in " + $d02Tables)
+  Assert-True ($n -eq "0") "no D02-B02 tables at 0019"
+  [void](Invoke-Candidate "alembic upgrade head" @(
+    "-m", "alembic", "upgrade", "head") $null)
+  $current = Invoke-Candidate "alembic current at head" @(
+    "-m", "alembic", "current") $null
+  Assert-True ($current.StdOut -match [regex]::Escape($Head)) `
+    "alembic current is head in isolated db"
+  [void](Invoke-Candidate "alembic check at head" @(
+    "-m", "alembic", "check") $null)
+  [void](Invoke-Candidate "alembic downgrade 0019" @(
+    "-m", "alembic", "downgrade", $DowngradeTarget) $null)
+  $current = Invoke-Candidate "alembic current after downgrade" @(
+    "-m", "alembic", "current") $null
+  Assert-True ($current.StdOut -match [regex]::Escape($DowngradeTarget)) `
+    "alembic current is 0019 after downgrade"
+  $n = Iso-Sql $TestDb ("select count(*) from " +
+    "information_schema.tables where table_schema='public' " +
+    "and table_name in " + $d02Tables)
+  Assert-True ($n -eq "0") "D02-B02 tables removed by downgrade to 0019"
+  [void](Invoke-Candidate "alembic re-upgrade head" @(
+    "-m", "alembic", "upgrade", "head") $null)
+  $current = Invoke-Candidate "alembic current after roundtrip" @(
+    "-m", "alembic", "current") $null
+  Assert-True ($current.StdOut -match [regex]::Escape($Head)) `
+    "alembic current is head after roundtrip"
+  [void](Invoke-Candidate "alembic check after roundtrip" @(
+    "-m", "alembic", "check") $null)
+
+  # ---- real B02 constraints at head (checks + PIT indexes) ----
+  $n = Iso-Sql $TestDb ("select count(*) from " +
+    "information_schema.tables where table_schema='public' " +
+    "and table_name in " + $d02Tables)
+  Assert-True ($n -eq "4") "four D02-B02/R1 tables exist at head"
+  foreach ($idx in @("ix_q2_etf_map_pit", "ix_q2_etf_daily_pit",
+                     "ix_q2_etf_map_identity",
+                     "ix_q2_etf_daily_identity",
+                     "ix_q2_etf_navlink_pit",
+                     "ix_q2_etf_navlink_identity")) {
+    $idxDef = Iso-Sql $TestDb ("select indexdef from pg_indexes " +
+      "where indexname = '" + $idx + "'")
+    Log-Line ("pit_indexdef " + $idx + "=" + $idxDef)
+    Assert-True ($idxDef -match 'CREATE INDEX') ($idx + " is an index")
+  }
+  foreach ($ck in @("ck_q2_etf_map_relation",
+                    "ck_q2_etf_map_unknown_index",
+                    "ck_q2_etf_daily_avail_d",
+                    "ck_q2_etf_daily_adjustment",
+                    "ck_q2_etf_daily_identity",
+                    "ck_q2_etf_navlink_unknown_fund",
+                    "ck_q2_etf_navlink_currency_source",
+                    "ck_q2_etf_navlink_identity")) {
+    $n = Iso-Sql $TestDb ("select count(*) from pg_constraint " +
+      "where conname = '" + $ck + "' and contype::text = 'c'")
+    Assert-True ($n -eq "1") ("check constraint exists " + $ck)
+  }
+
+  # ---- required tests, JUnit exported to controlled host dir ----
+  $pytestArgs = @("-m", "pytest") + $script:RequiredNodes + @(
+    "-q", "-p", "no:cacheprovider",
+    "--junitxml=/accept-out/junit.xml")
+  [void](Invoke-Candidate "required D02-B02/R1 tests" `
+    $pytestArgs @($testsMount, $outMount, $scriptMount, $r1ScriptMount) $TestImage $testCred)
+  Assert-True (Test-Path $script:JunitFile) `
+    "JUnit XML exported to controlled host directory"
+  $junitItem = Get-Item $script:JunitFile
+  Assert-True ($junitItem.Length -gt 0) "JUnit XML non-empty"
+  $junitHash = (Get-FileHash $script:JunitFile `
+    -Algorithm SHA256).Hash.ToLower()
+  Log-Line ("junit_bytes=" + $junitItem.Length +
+    " junit_sha256=" + $junitHash + " junit_path=" + $script:JunitFile)
+  [void](Invoke-Candidate "junit required nodes all passed" @(
+    "/accept/check_junit.py", "/accept-out/junit.xml",
+    "/accept/required_nodes.txt") `
+    @($helperMount, $outMount) $TestImage $testCred)
+  # Host-side parse too: totals must be exact, zero skip/fail/error.
+  [xml]$junitXml = Get-Content -LiteralPath $script:JunitFile -Raw
+  $suites = @()
+  if ($junitXml.testsuites) { $suites = @($junitXml.testsuites.testsuite) }
+  elseif ($junitXml.testsuite) { $suites = @($junitXml.testsuite) }
+  Assert-True (@($suites).Count -ge 1) "JUnit XML has a testsuite"
+  $totTests = 0; $totFail = 0; $totErr = 0; $totSkip = 0
+  foreach ($s in $suites) {
+    $totTests += [int]$s.tests
+    $totFail += [int]$s.failures
+    $totErr += [int]$s.errors
+    $totSkip += [int]$s.skipped
+  }
+  Log-Line ("junit_totals tests=" + $totTests + " failures=" +
+    $totFail + " errors=" + $totErr + " skipped=" + $totSkip)
+  Assert-True ($totTests -eq @($script:RequiredNodes).Count) `
+    "JUnit test count equals required node count"
+  Assert-True (($totFail + $totErr + $totSkip) -eq 0) `
+    "JUnit has zero failures, errors, and skips"
+  Log-Line "ASSERT PASS: all required nodes executed and passed (JUnit)"
+
+  $idle = Iso-Sql "postgres" ("select count(*) from " +
+    "pg_stat_activity where state = 'idle in transaction' " +
+    "and pid <> pg_backend_pid()")
+  Assert-True ($idle -eq "0") `
+    "no idle in transaction on isolated instance"
+  $script:MainOk = $true
+  }
+}
+catch {
+  $script:Failure = Protect-Text $_.Exception.Message
+  Log-Line ("ACCEPTANCE FAILED: " + $script:Failure)
+}
+finally {
+  # Every cleanup step checks its exit code AND verifies the
+  # resource is actually gone. A resource this run created must
+  # remove with exit 0; absence is then proven by a failing
+  # inspect. Any cleanup error blocks the PASS marker.
+  $cleanupErrors = @()
+  if ($script:DockerOk) {
+    # Sweep any labelled candidate containers left behind (normal
+    # runs are --rm; this covers a killed or timed-out run).
+    try {
+      $left = Invoke-Native "list labelled containers" "docker" @(
+        "ps", "-a", "--filter", ("label=d02b02.run=" + $RunId),
+        "--format", "{{.Names}}") -AllowExit @(0, 1)
+      if ($left.ExitCode -ne 0) {
+        $cleanupErrors += "labelled container list failed"
+      } else {
+        foreach ($name in ($left.StdOut -split "`r?`n")) {
+          $n = $name.Trim()
+          if ($n -eq "" -or $n -eq $PgContainer) { continue }
+          $rm = Invoke-Native ("remove leftover container " + $n) `
+            "docker" @("rm", "-f", "-v", $n) -AllowExit @(0, 1)
+          $chk = Invoke-Native ("verify container gone " + $n) `
+            "docker" @("inspect", $n) -AllowExit @(0, 1)
+          if ($rm.ExitCode -ne 0 -or $chk.ExitCode -eq 0) {
+            $cleanupErrors += ("leftover container remains " + $n)
+          } else {
+            Log-Line ("cleanup leftover container removed " + $n)
+          }
+        }
+      }
+    } catch {
+      $cleanupErrors += ("container sweep failed: " +
+        (Protect-Text $_.Exception.Message))
+    }
+    if ($script:PgStarted) {
+      try {
+        $rm = Invoke-Native "remove isolated postgres container" `
+          "docker" @("rm", "-f", "-v", $PgContainer) -AllowExit @(0, 1)
+        if ($rm.ExitCode -ne 0) {
+          $cleanupErrors += "isolated container removal exit nonzero"
+        }
+        $chk = Invoke-Native "verify isolated container gone" `
+          "docker" @("inspect", $PgContainer) -AllowExit @(0, 1)
+        if ($chk.ExitCode -eq 0) {
+          $cleanupErrors += "isolated container still exists"
+        } else {
+          Log-Line "cleanup isolated container removed"
+        }
+        foreach ($v in $script:PgVolumes) {
+          $vchk = Invoke-Native "verify isolated volume gone" `
+            "docker" @("volume", "inspect", $v) -AllowExit @(0, 1)
+          if ($vchk.ExitCode -eq 0) {
+            $vrm = Invoke-Native "remove isolated volume" "docker" @(
+              "volume", "rm", $v) -AllowExit @(0, 1)
+            $vchk2 = Invoke-Native "re-verify isolated volume gone" `
+              "docker" @("volume", "inspect", $v) -AllowExit @(0, 1)
+            if ($vrm.ExitCode -ne 0 -or $vchk2.ExitCode -eq 0) {
+              $cleanupErrors += ("isolated volume remains " + $v)
+            } else {
+              Log-Line ("cleanup isolated volume removed " + $v)
+            }
+          } else {
+            Log-Line ("cleanup isolated volume removed " + $v)
+          }
+        }
+      } catch {
+        $cleanupErrors += ("container cleanup failed: " +
+          (Protect-Text $_.Exception.Message))
+      }
+    }
+    if ($script:NetworkCreated) {
+      try {
+        $rm = Invoke-Native "remove acceptance network" "docker" @(
+          "network", "rm", $Network) -AllowExit @(0, 1)
+        if ($rm.ExitCode -ne 0) {
+          $cleanupErrors += "network removal exit nonzero"
+        }
+        $chk = Invoke-Native "verify network gone" "docker" @(
+          "network", "inspect", $Network) -AllowExit @(0, 1)
+        if ($chk.ExitCode -eq 0) {
+          $cleanupErrors += "acceptance network still exists"
+        } else {
+          Log-Line "cleanup acceptance network removed"
+        }
+      } catch {
+        $cleanupErrors += ("network cleanup failed: " +
+          (Protect-Text $_.Exception.Message))
+      }
+    }
+    foreach ($imageName in @($TestImage, $CandidateImage)) {
+      $built = $script:CandidateBuilt
+      if ($imageName -eq $TestImage) { $built = $script:TestBuilt }
+      if (-not $built) { continue }
+      try {
+        $rm = Invoke-Native ("remove image " + $imageName) "docker" @(
+          "rmi", "-f", $imageName) -AllowExit @(0, 1)
+        if ($rm.ExitCode -ne 0) {
+          $cleanupErrors += ("image removal exit nonzero " + $imageName)
+        }
+        $chk = Invoke-Native ("verify image gone " + $imageName) `
+          "docker" @("image", "inspect", $imageName) -AllowExit @(0, 1)
+        if ($chk.ExitCode -eq 0) {
+          $cleanupErrors += ("image still exists " + $imageName)
+        } else {
+          Log-Line ("cleanup image removed " + $imageName)
+        }
+      } catch {
+        $cleanupErrors += ("image cleanup failed " + $imageName + ": " +
+          (Protect-Text $_.Exception.Message))
+      }
+    }
+  }
+  foreach ($f in $script:CredFiles) {
+    try {
+      if (Test-Path $f) { Remove-Item $f -Force }
+      if (Test-Path $f) {
+        $cleanupErrors += ("credential file still exists " + $f)
+      } else {
+        Log-Line ("cleanup credential file removed " +
+          [IO.Path]::GetFileName($f))
+      }
+    } catch {
+      $cleanupErrors += ("credential cleanup failed " + $f)
+    }
+  }
+  foreach ($d in @($script:BuildCtx, $script:TestCtx, $script:TestsCtx)) {
+    if (-not $d) { continue }
+    try {
+      if (Test-Path $d) { Remove-Item $d -Recurse -Force }
+      if (Test-Path $d) {
+        $cleanupErrors += ("build context still exists " + $d)
+      } else {
+        Log-Line ("cleanup build context removed " + $d)
+      }
+    } catch {
+      $cleanupErrors += ("build context cleanup failed " + $d)
+    }
+  }
+  if (@($cleanupErrors).Count -eq 0) {
+    $script:CleanupOk = $true
+    Log-Line ("ASSERT PASS: isolated container and volumes, " +
+      "network, images, credential files, build and tests contexts " +
+      "cleaned and verified absent")
+  } else {
+    foreach ($e in $cleanupErrors) {
+      Log-Line ("CLEANUP FAILED: " + $e)
+    }
+  }
+}
+if ($PreflightOnly) {
+  if ($script:PreflightOk -and $script:CleanupOk) {
+    Log-Line "D02B02_R1_DOCKER_POSTGRESQL_PREFLIGHT_PASS"
+    Log-Line ("log=" + $Log)
+    Log-Line ("manifest=" + $script:ManifestFile + " manifest_sha256=" + $script:ManifestHash)
+    exit 0
+  }
+  Log-Line "D02B02_R1_DOCKER_POSTGRESQL_PREFLIGHT_FAIL"
+  if ($script:Failure) { Log-Line ("failure=" + $script:Failure) }
+  Log-Line ("log=" + $Log)
+  exit 1
+}
+if ($script:MainOk -and $script:CleanupOk) {
+  Log-Line "D02B02_R1_DOCKER_POSTGRESQL_ACCEPTANCE_PASS"
+  Log-Line ("log=" + $Log)
+  Log-Line ("manifest=" + $script:ManifestFile +
+    " manifest_sha256=" + $script:ManifestHash)
+  Log-Line ("junit=" + $script:JunitFile)
+  exit 0
+}
+Log-Line "D02B02_R1_DOCKER_POSTGRESQL_ACCEPTANCE_FAIL"
+if ($script:Failure) { Log-Line ("failure=" + $script:Failure) }
+Log-Line ("log=" + $Log)
+exit 1

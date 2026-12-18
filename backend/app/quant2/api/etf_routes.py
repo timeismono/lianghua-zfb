@@ -99,6 +99,49 @@ def premium(etf_security_id: str, trade_date: date, cutoff: datetime,
             "comparable_nav": _dec_str(out.get("comparable_nav"))}
 
 
+@router.get("/quant2/etf-foundation/{etf_security_id}/nav-identity")
+def nav_identity(etf_security_id: str, query_date: date, cutoff: datetime,
+                 db: Session = Depends(get_db),
+                 user: User = Depends(get_current_user)):
+    try:
+        return svc.nav_identity_pit(db, etf_security_id, query_date, cutoff)
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from None
+
+
+class NavIdentityIn(BaseModel):
+    etf_security_id: str
+    fund_code: str | None = None
+    relation_type: str = "SAME_LISTED_FUND"
+    nav_currency: str | None = None
+    nav_currency_source: str | None = None
+    evidence_source: str
+    source: str = "manual_evidence"
+    valid_from: date | None = None
+    valid_to: date | None = None
+    evidence_on: date | None = None
+    evidence_detail: str | None = None
+
+
+@router.post("/quant2/etf-foundation/nav-identity")
+def register_nav_identity(body: NavIdentityIn,
+                          db: Session = Depends(get_db),
+                          _=Depends(require_csrf)):
+    try:
+        return svc.register_nav_identity_link(
+            db, body.etf_security_id, fund_code=body.fund_code,
+            relation_type=body.relation_type,
+            nav_currency=body.nav_currency,
+            nav_currency_source=body.nav_currency_source,
+            evidence_source=body.evidence_source, source=body.source,
+            observed_at=datetime.now(timezone.utc),
+            valid_from=body.valid_from, valid_to=body.valid_to,
+            evidence_on=body.evidence_on,
+            evidence_detail=body.evidence_detail)
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from None
+
+
 @router.get("/quant2/etf-foundation/coverage")
 def coverage(cutoff: datetime | None = None,
              db: Session = Depends(get_db),

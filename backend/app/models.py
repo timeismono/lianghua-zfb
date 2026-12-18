@@ -1452,6 +1452,57 @@ class Quant2EtfIndexMapping(Base):
     )
 
 
+class Quant2EtfNavIdentityLink(Base):
+    """Versioned ETF security_id -> fund NAV identity evidence (D02-B02-R1).
+
+    A bare ETF code never determines NAV identity: premium queries require
+    an evidenced, PIT-knowable link from the qualified MARKET:CODE
+    security to the fund_code whose NAV versions are consumed, plus an
+    independently evidenced NAV currency. UNKNOWN links carry no fund;
+    feeder (ETF_LINK) funds are rejected at the service layer. Rows are
+    append-only; current relations are never backfilled into history.
+    """
+    __tablename__ = "quant2_etf_nav_identity_links"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    etf_security_id: Mapped[str] = mapped_column(String(48), nullable=False, index=True)
+    market: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
+    etf_code: Mapped[str] = mapped_column(String(12), nullable=False, index=True)
+    fund_code: Mapped[str | None] = mapped_column(String(12), ForeignKey("quant2_funds.code", ondelete="RESTRICT"), nullable=True, index=True)
+    relation_type: Mapped[str] = mapped_column(String(24), nullable=False, default="UNKNOWN")
+    nav_currency: Mapped[str | None] = mapped_column(String(3), nullable=True)
+    nav_currency_source: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    evidence_source: Mapped[str] = mapped_column(String(60), nullable=False)
+    evidence_detail: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    evidence_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    valid_from: Mapped[date] = mapped_column(Date, nullable=False)
+    valid_to: Mapped[date | None] = mapped_column(Date, nullable=True)
+    source: Mapped[str] = mapped_column(String(60), nullable=False, index=True)
+    source_record_id: Mapped[str] = mapped_column(String(200), nullable=False, index=True)
+    version: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    raw_payload_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    fetched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    available_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    available_at_basis: Mapped[str] = mapped_column(String(40), nullable=False, default="UNKNOWN")
+    basis_level: Mapped[str] = mapped_column(String(1), nullable=False, default="D")
+    quality_status: Mapped[str] = mapped_column(String(24), nullable=False, default="UNKNOWN")
+    detail: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    __table_args__ = (
+        CheckConstraint("relation_type IN ('SAME_LISTED_FUND','UNKNOWN')", name="ck_q2_etf_navlink_relation"),
+        CheckConstraint("(fund_code IS NULL) = (relation_type = 'UNKNOWN')", name="ck_q2_etf_navlink_unknown_fund"),
+        CheckConstraint("valid_to IS NULL OR valid_to > valid_from", name="ck_q2_etf_navlink_interval"),
+        CheckConstraint("evidence_on IS NULL OR valid_from >= evidence_on", name="ck_q2_etf_navlink_valid_from_evidence"),
+        CheckConstraint("(available_at IS NULL) = (basis_level = 'D')", name="ck_q2_etf_navlink_avail_d"),
+        CheckConstraint("etf_security_id = market || ':' || etf_code", name="ck_q2_etf_navlink_identity"),
+        CheckConstraint("market IN ('CN_SH','CN_SZ','CN_BJ','HK','US')", name="ck_q2_etf_navlink_market"),
+        CheckConstraint("nav_currency IS NULL OR length(nav_currency) = 3", name="ck_q2_etf_navlink_currency"),
+        CheckConstraint("nav_currency IS NULL OR nav_currency_source IS NOT NULL", name="ck_q2_etf_navlink_currency_source"),
+        Index("ix_q2_etf_navlink_pit", "etf_security_id", "valid_from", "available_at"),
+        Index("ix_q2_etf_navlink_identity", "source", "source_record_id", "version"),
+    )
+
+
+
 class Quant2EtfDailyVersion(Base):
     """Append-only ETF daily-bar versions (D02-B02).
 

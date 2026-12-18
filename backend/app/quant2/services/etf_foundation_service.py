@@ -43,13 +43,14 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import (Quant2EtfCollectionRun, Quant2EtfDailyVersion,
-                        Quant2EtfIndexMapping, Quant2FundNavVersion,
-                        Quant2IndexProfile)
+                        Quant2EtfIndexMapping, Quant2EtfNavIdentityLink,
+                        Quant2Fund, Quant2FundNavVersion,
+                        Quant2FundProfileVersion, Quant2IndexProfile)
 from app.quant2.security_identity import normalize_security
 from app.quant2.services.calendar_service import (encode_source_record_id,
                                                  pit_query)
-from app.quant2.services.fund_foundation_service import (_canon, _hash,
-                                                        nav_pit_detailed)
+from app.quant2.services.fund_foundation_service import (
+    _canon, _hash, canonicalize_fund_type, nav_pit_detailed)
 from app.quant2.services.index_foundation_service import (
     bars_agreement_detail, current_profile, market_close_available,
     upstream_of)
@@ -78,6 +79,11 @@ PREMIUM_BLOCKERS = (
     "ACCUMULATED_NAV_NOT_COMPARABLE", "IOPV_NOT_HISTORICAL_NAV",
     "NAV_NOT_IOPV", "IOPV_TIME_UNKNOWN", "IOPV_TIME_MISMATCH",
     "IOPV_SOURCE_MISSING", "PRICE_CONFLICT", "NAV_CONFLICT",
+    # R1 hardening: identity / currency / date / session evidence.
+    "IDENTITY_UNVERIFIED", "IDENTITY_CONFLICT", "CURRENCY_UNKNOWN",
+    "PRICE_DATE_MISSING", "NAV_DATE_MISSING", "NAV_KIND_UNKNOWN",
+    "IOPV_SESSION_UNKNOWN", "IOPV_SESSION_MISMATCH",
+    "IOPV_FUTURE_OBSERVATION", "IOPV_NOT_GOVERNED",
 )
 
 SOURCE_INTERFACES = {
@@ -85,6 +91,7 @@ SOURCE_INTERFACES = {
                    "fields": "日期/开盘/收盘/最高/最低/成交量/成交额/涨跌幅",
                    "volume_unit": "UNKNOWN", "amount_unit": "UNKNOWN",
                    "adjustment": "NONE",
+                   "markets": ("CN_SH", "CN_SZ"), "currency": "CNY",
                    "upstream_authorisation": "UNVERIFIED"},
     "akshare_sina": {"interface": "fund_etf_hist_sina", "provider": "sina",
                      "fields": "date/open/high/low/close/volume",
@@ -92,6 +99,7 @@ SOURCE_INTERFACES = {
                      # sina klc adjustment basis is unverified: UNKNOWN,
                      # never labelled NONE.
                      "adjustment": "UNKNOWN",
+                     "markets": ("CN_SH", "CN_SZ"), "currency": "CNY",
                      "upstream_authorisation": "UNVERIFIED"},
 }
 
@@ -225,6 +233,19 @@ def register_mapping(db: Session, etf_security_id: str, *,
                 and latest.valid_to == valid_to)):
         return {"outcome": "UNCHANGED", "etf_security_id": etf_security_id,
                 "version": latest.version}
+    # R1: a same-source revision of the same claim (same index/relation/
+    # evidence) whose interval overlaps an earlier version with a
+    # different valid_from explicitly supersedes that logical claim slot,
+    # so the terminated/corrected old interval can never resurrect in a
+    # later PIT slice. Different-period claims (no overlap, or a new
+    # relation effective later) are not superseded.
+    supersedes = sorted({str(e.valid_from) for e in existing
+                         if e.valid_from != valid_from
+                         and e.index_id == index_id
+                         and e.relation_type == relation_type
+                         and e.evidence_source == evidence_source
+                         and e.valid_from < (valid_to or date.max)
+                         and valid_from < (e.valid_to or date.max)})
     row = Quant2EtfIndexMapping(
         etf_security_id=etf_security_id, market=market, etf_code=code,
         index_id=index_id, relation_type=relation_type,
@@ -235,12 +256,68 @@ def register_mapping(db: Session, etf_security_id: str, *,
         raw_payload_hash=ph, fetched_at=observed,
         available_at=available, available_at_basis=basis,
         basis_level=level, quality_status=quality_status,
-        detail={"is_revision": latest is not None})
+        detail={"is_revision": latest is not None,
+                "supersedes_valid_from": supersedes})
     db.add(row)
     db.commit()
     return {"outcome": "NEW_VERSION", "etf_security_id": etf_security_id,
             "version": row.version, "basis_level": level,
             "relation_type": relation_type, "index_id": index_id}
+
+
+def _versioned_covering_winners(rows, query_date):
+    """Per-source covering winners from PIT-knowable versioned rows.
+
+    Logical claim slot = (source, valid_from): within a slot only the
+    latest available version counts, so a same-source interval revision
+    (e.g. valid_to shortened / termination) replaces the earlier version
+    of that slot and the old interval never resurrects for dates the
+    revision no longer covers. A winner may also explicitly supersede
+    other slots (valid_from correction of the same claim). Legitimate
+    different-period slots survive: among covering slot winners the
+    latest available per source wins. Same-time differing payloads in a
+    covering slot (or tied covering winners) are conflicts.
+    Returns (winners, conflict_sources)."""
+    by_source: dict[str, list] = {}
+    for r in rows:
+        by_source.setdefault(r.source, []).append(r)
+    winners, conflict_sources = [], []
+    for source in sorted(by_source):
+        groups: dict[date, list] = {}
+        for r in by_source[source]:
+            groups.setdefault(r.valid_from, []).append(r)
+        slot_winners = []
+        conflict = False
+        for vf in sorted(groups):
+            items = groups[vf]
+            top_avail = max(_aware(r.available_at) for r in items)
+            top = [r for r in items if _aware(r.available_at) == top_avail]
+            if len({r.raw_payload_hash for r in top}) > 1 and any(
+                    r.valid_from <= query_date
+                    and (r.valid_to is None or query_date < r.valid_to)
+                    for r in top):
+                conflict = True
+            slot_winners.append(sorted(top, key=lambda r: r.id)[0])
+        superseded = set()
+        for w in slot_winners:
+            for vf in (w.detail or {}).get("supersedes_valid_from") or []:
+                superseded.add(vf)
+        covering = [w for w in slot_winners
+                     if str(w.valid_from) not in superseded
+                     and w.valid_from <= query_date
+                     and (w.valid_to is None or query_date < w.valid_to)]
+        if conflict:
+            conflict_sources.append(source)
+            continue
+        if not covering:
+            continue
+        top_avail = max(_aware(r.available_at) for r in covering)
+        top = [r for r in covering if _aware(r.available_at) == top_avail]
+        if len({r.raw_payload_hash for r in top}) > 1:
+            conflict_sources.append(source)
+            continue
+        winners.append(sorted(top, key=lambda r: r.id)[0])
+    return winners, conflict_sources
 
 
 def mapping_pit(db: Session, etf_security_id: str, query_date: date,
@@ -258,36 +335,23 @@ def mapping_pit(db: Session, etf_security_id: str, query_date: date,
     cutoff = _aware(cutoff)
     rows = db.scalars(select(Quant2EtfIndexMapping).where(
         Quant2EtfIndexMapping.etf_security_id == etf_security_id)).all()
-    candidates = []
-    for r in rows:
-        if r.quality_status not in VALID_QUALITY \
-                or r.basis_level not in ("A", "B"):
-            continue
-        if r.available_at is None or not _aware(r.available_at) < cutoff:
-            continue
-        if not (r.valid_from <= query_date
-                and (r.valid_to is None or query_date < r.valid_to)):
-            continue
-        candidates.append(r)
+    knowable = [r for r in rows
+                if r.quality_status in VALID_QUALITY
+                and r.basis_level in ("A", "B")
+                and r.available_at is not None
+                and _aware(r.available_at) < cutoff]
     base = {"etf_security_id": etf_security_id,
             "query_date": str(query_date), "cutoff": cutoff.isoformat()}
-    if not candidates:
+    winners, conflict_sources = _versioned_covering_winners(
+        knowable, query_date)
+    if conflict_sources:
+        return {**base, "status": "DATA_SOURCE_CONFLICT",
+                "index_id": None, "relation_type": None,
+                "detail": "same-time differing mapping versions",
+                "sources": sorted({r.source for r in knowable})}
+    if not winners:
         return {**base, "status": "MISSING", "index_id": None,
                 "relation_type": None, "sources": []}
-    by_source: dict[str, list] = {}
-    for r in candidates:
-        by_source.setdefault(r.source, []).append(r)
-    winners = []
-    for source in sorted(by_source):
-        items = by_source[source]
-        top_avail = max(_aware(r.available_at) for r in items)
-        top = [r for r in items if _aware(r.available_at) == top_avail]
-        if len({r.raw_payload_hash for r in top}) > 1:
-            return {**base, "status": "DATA_SOURCE_CONFLICT",
-                    "index_id": None, "relation_type": None,
-                    "detail": "same-time differing mapping versions",
-                    "sources": sorted(by_source)}
-        winners.append(sorted(top, key=lambda r: r.id)[0])
     known = [w for w in winners if w.relation_type != "UNKNOWN"]
     if not known:
         return {**base, "status": "UNKNOWN", "index_id": None,
@@ -308,6 +372,203 @@ def mapping_pit(db: Session, etf_security_id: str, query_date: date,
     w = sorted(known, key=lambda r: (r.source, r.id))[0]
     return {**base, "status": "KNOWN", "index_id": w.index_id,
             "relation_type": w.relation_type,
+            "evidence_source": w.evidence_source,
+            "valid_from": str(w.valid_from),
+            "valid_to": str(w.valid_to) if w.valid_to else None,
+            "available_at": _aware(w.available_at).isoformat(),
+            "available_at_basis": w.available_at_basis,
+            "basis_level": w.basis_level, "version": w.version,
+            "sources": sorted(x.source for x in known)}
+
+
+# --- 1b. ETF security -> fund NAV identity links (R1) ------------------------
+NAV_LINK_RELATIONS = ("SAME_LISTED_FUND", "UNKNOWN")
+
+
+def nav_link_record_id(etf_security_id: str) -> str:
+    return encode_source_record_id(["etf_nav_identity", etf_security_id])
+
+
+def register_nav_identity_link(db: Session, etf_security_id: str, *,
+                               fund_code: str | None,
+                               relation_type: str = "SAME_LISTED_FUND",
+                               nav_currency: str | None = None,
+                               nav_currency_source: str | None = None,
+                               evidence_source: str, source: str,
+                               observed_at: datetime | None,
+                               valid_from: date | None = None,
+                               valid_to: date | None = None,
+                               evidence_on: date | None = None,
+                               evidence_detail: str | None = None,
+                               disclosed_at: datetime | None = None,
+                               quality_status: str = "WARNING") -> dict:
+    """Append one evidenced ETF->NAV identity link version.
+
+    The link, never the bare code or a name resemblance, binds the
+    qualified security identity to the fund whose NAV versions may be
+    consumed. The fund must exist; a feeder (ETF_LINK) fund is refused
+    (a listed ETF is not its feeder), as is a fund whose evidenced
+    profile category is a non-ETF category. NAV currency is independent
+    evidence: when present it needs its own source. valid_from may not
+    precede the evidence date (no history backfill)."""
+    market, code = parse_etf_identity(etf_security_id)
+    if relation_type not in NAV_LINK_RELATIONS:
+        raise ValueError(f"relation_type must be one of {NAV_LINK_RELATIONS}")
+    if (fund_code is None) != (relation_type == "UNKNOWN"):
+        raise ValueError("UNKNOWN link requires fund_code=None and a known "
+                         "link requires a fund_code")
+    if nav_currency is not None:
+        nav_currency = nav_currency.strip().upper()
+        if not re.fullmatch(r"[A-Z]{3}", nav_currency) \
+                or nav_currency == "UNKNOWN":
+            raise ValueError("nav_currency must be a verified 3-letter code")
+        if not nav_currency_source:
+            raise ValueError("nav_currency requires nav_currency_source "
+                             "(independent currency evidence)")
+    if quality_status not in VALID_QUALITY + ("QUARANTINED", "INVALID"):
+        raise ValueError(f"quality_status invalid: {quality_status}")
+    if fund_code is not None:
+        fund = db.get(Quant2Fund, fund_code)
+        if fund is None:
+            raise ValueError(f"no fund archive for {fund_code}; NAV "
+                             "identity link to an unregistered fund refused")
+        profile = db.scalar(select(Quant2FundProfileVersion).where(
+            Quant2FundProfileVersion.fund_code == fund_code,
+            Quant2FundProfileVersion.valid_to.is_(None)))
+        category = profile.canonical_category if profile else \
+            canonicalize_fund_type(fund.fund_type, fund.name)[
+                "canonical_category"]
+        if category == "ETF_LINK":
+            raise ValueError(
+                "feeder (ETF_LINK) fund must not be linked as the listed "
+                "ETF NAV identity")
+        if profile is not None and category not in (
+                "ETF", "QDII", "COMMODITY", "UNKNOWN"):
+            raise ValueError(
+                f"fund category {category} is not a listed-ETF category; "
+                "NAV identity link refused")
+    observed = _aware(observed_at) if observed_at else None
+    disclosed = _aware(disclosed_at) if disclosed_at else None
+    valid_from_explicit = valid_from is not None
+    if valid_from is None:
+        anchor = disclosed or observed
+        if anchor is None:
+            raise ValueError(
+                "valid_from required when no evidence time is supplied")
+        valid_from = anchor.astimezone(SHANGHAI).date()
+    if valid_to is not None and valid_to <= valid_from:
+        raise ValueError("valid_to must be after valid_from")
+    ev_on = evidence_on
+    if ev_on is None and (disclosed or observed) is not None:
+        ev_on = (disclosed or observed).astimezone(SHANGHAI).date()
+    if ev_on is not None and valid_from < ev_on:
+        raise ValueError("valid_from precedes evidence date; current "
+                         "identity link must not be backfilled into history")
+    if disclosed is not None:
+        available, basis, level = disclosed, "DISCLOSED_AT", "A"
+    elif observed is not None:
+        late = evidence_on is not None and (
+            observed.astimezone(SHANGHAI).date() - evidence_on).days > 7
+        if late:
+            available, basis, level = observed, "BACKFILL_FIRST_OBSERVED", "B"
+        else:
+            available, basis, level = observed, "FIRST_OBSERVED", "A"
+    else:
+        available, basis, level = None, "UNKNOWN", "D"
+        quality_status = "QUARANTINED" if quality_status in VALID_QUALITY \
+            else quality_status
+    payload = {"etf_security_id": etf_security_id, "fund_code": fund_code,
+               "relation_type": relation_type,
+               "nav_currency": nav_currency,
+               "nav_currency_source": nav_currency_source,
+               "evidence_source": evidence_source,
+               "valid_from": valid_from, "valid_to": valid_to}
+    ph = _hash(payload)
+    srid = nav_link_record_id(etf_security_id)
+    existing = db.scalars(select(Quant2EtfNavIdentityLink).where(
+        Quant2EtfNavIdentityLink.source == source,
+        Quant2EtfNavIdentityLink.source_record_id == srid)
+        .order_by(Quant2EtfNavIdentityLink.created_at,
+                  Quant2EtfNavIdentityLink.id)).all()
+    latest = existing[-1] if existing else None
+    if latest is not None and (
+            latest.raw_payload_hash == ph or (
+                not valid_from_explicit
+                and latest.fund_code == fund_code
+                and latest.relation_type == relation_type
+                and latest.nav_currency == nav_currency
+                and latest.evidence_source == evidence_source
+                and latest.valid_to == valid_to)):
+        return {"outcome": "UNCHANGED", "etf_security_id": etf_security_id,
+                "version": latest.version}
+    supersedes = sorted({str(e.valid_from) for e in existing
+                         if e.valid_from != valid_from
+                         and e.fund_code == fund_code
+                         and e.relation_type == relation_type
+                         and e.evidence_source == evidence_source
+                         and e.valid_from < (valid_to or date.max)
+                         and valid_from < (e.valid_to or date.max)})
+    row = Quant2EtfNavIdentityLink(
+        etf_security_id=etf_security_id, market=market, etf_code=code,
+        fund_code=fund_code, relation_type=relation_type,
+        nav_currency=nav_currency, nav_currency_source=nav_currency_source,
+        evidence_source=evidence_source, evidence_detail=evidence_detail,
+        evidence_on=ev_on, valid_from=valid_from, valid_to=valid_to,
+        source=source, source_record_id=srid,
+        version=_next_version([e.version for e in existing]),
+        raw_payload_hash=ph, fetched_at=observed,
+        available_at=available, available_at_basis=basis,
+        basis_level=level, quality_status=quality_status,
+        detail={"is_revision": latest is not None,
+                "supersedes_valid_from": supersedes})
+    db.add(row)
+    db.commit()
+    return {"outcome": "NEW_VERSION", "etf_security_id": etf_security_id,
+            "version": row.version, "basis_level": level,
+            "relation_type": relation_type, "fund_code": fund_code,
+            "nav_currency": nav_currency}
+
+
+def nav_identity_pit(db: Session, etf_security_id: str, query_date: date,
+                     cutoff: datetime) -> dict:
+    """Evidenced NAV identity as knowable at cutoff for query_date.
+
+    No evidenced link -> UNKNOWN (premium must BLOCK, never infer from
+    the bare code); disagreeing evidenced links across sources isolate
+    as DATA_SOURCE_CONFLICT with no winner."""
+    parse_etf_identity(etf_security_id)
+    cutoff = _aware(cutoff)
+    rows = db.scalars(select(Quant2EtfNavIdentityLink).where(
+        Quant2EtfNavIdentityLink.etf_security_id == etf_security_id)).all()
+    knowable = [r for r in rows
+                if r.quality_status in VALID_QUALITY
+                and r.basis_level in ("A", "B")
+                and r.available_at is not None
+                and _aware(r.available_at) < cutoff]
+    base = {"etf_security_id": etf_security_id,
+            "query_date": str(query_date), "cutoff": cutoff.isoformat()}
+    winners, conflict_sources = _versioned_covering_winners(
+        knowable, query_date)
+    if conflict_sources:
+        return {**base, "status": "DATA_SOURCE_CONFLICT",
+                "fund_code": None, "nav_currency": None,
+                "sources": sorted({r.source for r in knowable})}
+    known = [w for w in winners if w.relation_type != "UNKNOWN"]
+    if not known:
+        return {**base, "status": "UNKNOWN", "fund_code": None,
+                "nav_currency": None,
+                "sources": sorted(w.source for w in winners)}
+    claims = {(w.fund_code, w.nav_currency) for w in known}
+    if len(claims) > 1:
+        return {**base, "status": "DATA_SOURCE_CONFLICT",
+                "fund_code": None, "nav_currency": None,
+                "detail": "conflicting evidenced NAV identities isolated",
+                "sources": sorted(w.source for w in known)}
+    w = sorted(known, key=lambda r: (r.source, r.id))[0]
+    return {**base, "status": "KNOWN", "fund_code": w.fund_code,
+            "relation_type": w.relation_type,
+            "nav_currency": w.nav_currency,
+            "nav_currency_source": w.nav_currency_source,
             "evidence_source": w.evidence_source,
             "valid_from": str(w.valid_from),
             "valid_to": str(w.valid_to) if w.valid_to else None,
@@ -362,9 +623,31 @@ def ingest_etf_daily(db: Session, etf_security_id: str, rows: list[dict], *,
     market, code = parse_etf_identity(etf_security_id)
     if adjustment not in ADJUSTMENTS:
         raise ValueError(f"adjustment must be one of {ADJUSTMENTS}")
-    if len(currency or "") != 3:
-        raise ValueError("currency must be a 3-letter code")
+    currency = (currency or "").strip().upper()
+    if not re.fullmatch(r"[A-Z]{3}", currency) or currency == "UNKNOWN":
+        raise ValueError("currency must be a verified 3-letter code")
+    # R1 collection-market isolation: a registered provider may only
+    # write identities in its verified markets/currency. Mainland
+    # interface data must never be written under an overseas identity,
+    # and unverified overseas collection paths are refused here.
+    meta = SOURCE_INTERFACES.get(source)
+    if meta is not None:
+        if market not in meta["markets"]:
+            raise ValueError(
+                f"provider {source} verified markets {meta['markets']} "
+                f"do not include {market}; collection refused/isolated")
+        if currency != meta["currency"]:
+            raise ValueError(
+                f"provider {source} verified currency "
+                f"{meta['currency']} != {currency}; refused")
     fetched = _aware(fetched_at) if fetched_at else None
+    if fetched is not None:
+        for r in rows:
+            if r["trade_date"] > fetched.astimezone(timezone.utc).date() \
+                    and market not in MAINLAND_MARKETS:
+                raise ValueError(
+                    "time leakage: future trade_date bar fetched before "
+                    f"the session for {r['trade_date']}; batch rejected")
     if fetched is not None and market in MAINLAND_MARKETS:
         for r in rows:
             if fetched < market_close_available(r["trade_date"]):
@@ -419,6 +702,15 @@ def ingest_etf_daily(db: Session, etf_security_id: str, rows: list[dict], *,
             quality = "INVALID"
             detail = {**detail, "ohlc_problem": problem}
             stats["invalid"] += 1
+        elif fetched is not None and market not in MAINLAND_MARKETS \
+                and fetched < datetime.combine(
+                    td + timedelta(days=1), time(0, 0),
+                    tzinfo=timezone.utc):
+            # Session finality unconfirmed (no governed overseas close
+            # rule): retained for diagnosis, never formal PIT.
+            quality = "QUARANTINED"
+            detail = {**detail, "reason": "unfinalised overseas bar; "
+                                          "session close unconfirmed"}
         if quality == "QUARANTINED":
             stats["quarantined"] += 1
         if is_revision:
@@ -555,10 +847,32 @@ def etf_pit(db: Session, etf_security_id: str, cutoff: datetime, *,
     return {"etf_security_id": etf_security_id, "adjustment": adjustment,
             "cutoff": cutoff.isoformat(), "items": items,
             "conflicts": conflicts, "missing": missing,
-            "research_eligible": bool(items) and not conflicts}
+            # UNKNOWN adjustment is diagnostic/raw coverage only, never
+            # formal research eligible.
+            "research_eligible": bool(items) and not conflicts
+            and adjustment != "UNKNOWN",
+            "research_blocker": ("ADJUSTMENT_UNKNOWN"
+                                 if adjustment == "UNKNOWN" else None)}
 
 
 # --- 3. premium / discount base ----------------------------------------------
+def _finite_decimal(v) -> Decimal | None:
+    if v is None or isinstance(v, bool):
+        return None
+    try:
+        d = Decimal(str(v))
+    except Exception:
+        return None
+    return d if d.is_finite() else None
+
+
+def _valid_currency(c) -> str | None:
+    if not c or not isinstance(c, str):
+        return None
+    c = c.strip().upper()
+    return c if re.fullmatch(r"[A-Z]{3}", c) and c != "UNKNOWN" else None
+
+
 def compute_premium(*, premium_kind: str, cutoff: datetime,
                     price: Decimal | None, price_currency: str | None,
                     price_date: date | None,
@@ -569,69 +883,116 @@ def compute_premium(*, premium_kind: str, cutoff: datetime,
                     nav_currency: str | None, nav_date: date | None,
                     nav_available_at: datetime | None,
                     nav_at: datetime | None = None,
+                    price_session: str | None = None,
+                    nav_session: str | None = None,
                     iopv_tolerance_seconds: int = 900) -> dict:
-    """Pure premium calculation with explicit blockers.
+    """Pure premium calculation with explicit blockers (R1 hardened).
 
-    premium_kind HISTORICAL_NAV pairs an unadjusted close with the unit
-    NAV of the same date; IOPV pairs an intraday price with an IOPV of
-    the same session (timestamps within tolerance). Accumulated NAV is
-    never comparable. Any blocker -> premium None; blockers are stable
-    enum strings (PREMIUM_BLOCKERS). Future NAV (available_at >= cutoff,
-    strict) and NAV dated after the price date are leakage/mismatch and
-    always block, however plausible the number looks."""
+    Values not knowable strictly before the cutoff (available_at >=
+    cutoff, or availability unknown) are CLEARED from the result, not
+    merely blocked from the calculation: a future NAV/price never
+    appears in any numeric output field. Currencies must be
+    independently evidenced on both sides; unknown/missing/mismatched
+    currency, missing dates, unknown NAV kind, accumulated NAV,
+    adjusted/UNKNOWN price basis and non-finite values all block.
+    IOPV additionally requires observation timestamps and a shared
+    session, both observations strictly before the cutoff and never
+    available before they were observed."""
     if premium_kind not in ("HISTORICAL_NAV", "IOPV"):
         raise ValueError("premium_kind must be HISTORICAL_NAV or IOPV")
     cutoff = _aware(cutoff)
     blockers: list[str] = []
+
+    def _add(b):
+        if b not in blockers:
+            blockers.append(b)
+
+    price_d, nav_d = _finite_decimal(price), _finite_decimal(nav)
+    price_visible = price_d is not None and price_d > 0 \
+        and price_available_at is not None \
+        and _aware(price_available_at) < cutoff
+    nav_visible = nav_d is not None and nav_d > 0 \
+        and nav_available_at is not None \
+        and _aware(nav_available_at) < cutoff
     if price is None:
-        blockers.append("PRICE_MISSING")
-    elif Decimal(price) <= 0:
-        blockers.append("PRICE_INVALID")
+        _add("PRICE_MISSING")
+    elif price_d is None or price_d <= 0:
+        _add("PRICE_INVALID")
     if price_adjustment == "UNKNOWN":
-        blockers.append("ADJUSTMENT_UNKNOWN")
+        _add("ADJUSTMENT_UNKNOWN")
     elif price_adjustment != "NONE":
-        blockers.append("ADJUSTED_PRICE_NOT_COMPARABLE")
+        _add("ADJUSTED_PRICE_NOT_COMPARABLE")
     if price_available_at is None:
-        blockers.append("PRICE_AVAILABILITY_UNKNOWN")
+        _add("PRICE_AVAILABILITY_UNKNOWN")
     elif not _aware(price_available_at) < cutoff:
-        blockers.append("FUTURE_PRICE_LEAKAGE")
+        _add("FUTURE_PRICE_LEAKAGE")
+    if price_date is None:
+        _add("PRICE_DATE_MISSING")
     if nav is None:
-        blockers.append("NAV_MISSING")
-    elif Decimal(nav) <= 0:
-        blockers.append("NAV_INVALID")
+        _add("NAV_MISSING")
+    elif nav_d is None or nav_d <= 0:
+        _add("NAV_INVALID")
     if nav_kind == "ACCUMULATED_NAV":
-        blockers.append("ACCUMULATED_NAV_NOT_COMPARABLE")
+        _add("ACCUMULATED_NAV_NOT_COMPARABLE")
     elif premium_kind == "HISTORICAL_NAV" and nav_kind == "IOPV":
-        blockers.append("IOPV_NOT_HISTORICAL_NAV")
-    elif premium_kind == "IOPV" and nav_kind != "IOPV":
-        blockers.append("NAV_NOT_IOPV")
+        _add("IOPV_NOT_HISTORICAL_NAV")
+    elif premium_kind == "IOPV" and nav_kind == "UNIT_NAV":
+        _add("NAV_NOT_IOPV")
+    elif nav_kind not in ("UNIT_NAV", "IOPV"):
+        _add("NAV_KIND_UNKNOWN")
     if nav_available_at is None:
-        blockers.append("NAV_AVAILABILITY_UNKNOWN")
+        _add("NAV_AVAILABILITY_UNKNOWN")
     elif not _aware(nav_available_at) < cutoff:
-        blockers.append("FUTURE_NAV_LEAKAGE")
-    if price_date is not None and nav_date is not None \
-            and nav_date != price_date:
-        blockers.append("NAV_DATE_MISMATCH")
-    if price_currency and nav_currency and price_currency != nav_currency:
-        # Cross-border: no FX conversion is invented here; an HKD/USD
-        # NAV against a CNY price is not comparable as-is.
-        blockers.append("CURRENCY_MISMATCH")
+        _add("FUTURE_NAV_LEAKAGE")
+    if nav_date is None:
+        _add("NAV_DATE_MISSING")
+    elif price_date is not None and nav_date != price_date:
+        _add("NAV_DATE_MISMATCH")
+    p_cur, n_cur = _valid_currency(price_currency), _valid_currency(nav_currency)
+    if p_cur is None or n_cur is None:
+        _add("CURRENCY_UNKNOWN")
+    elif p_cur != n_cur:
+        # No FX rate is guessed and no default CNY is assumed.
+        _add("CURRENCY_MISMATCH")
     if premium_kind == "IOPV":
         if price_at is None or nav_at is None:
-            blockers.append("IOPV_TIME_UNKNOWN")
-        elif abs((_aware(price_at) - _aware(nav_at)).total_seconds()) \
-                > iopv_tolerance_seconds:
-            blockers.append("IOPV_TIME_MISMATCH")
+            _add("IOPV_TIME_UNKNOWN")
+        else:
+            p_at, n_at = _aware(price_at), _aware(nav_at)
+            if not p_at < cutoff or not n_at < cutoff:
+                _add("IOPV_FUTURE_OBSERVATION")
+            if price_available_at is not None \
+                    and _aware(price_available_at) < p_at:
+                _add("IOPV_TIME_MISMATCH")
+            if nav_available_at is not None \
+                    and _aware(nav_available_at) < n_at:
+                _add("IOPV_TIME_MISMATCH")
+            if abs((p_at - n_at).total_seconds()) > iopv_tolerance_seconds:
+                _add("IOPV_TIME_MISMATCH")
+            if p_at.date() != n_at.date() and not (
+                    price_session and price_session == nav_session):
+                _add("IOPV_TIME_MISMATCH")
+        if not price_session or not nav_session:
+            _add("IOPV_SESSION_UNKNOWN")
+        elif price_session != nav_session:
+            _add("IOPV_SESSION_MISMATCH")
     premium = None
     if not blockers:
-        premium = Decimal(price) / Decimal(nav) - Decimal(1)
+        premium = price_d / nav_d - Decimal(1)
+        if not premium.is_finite():
+            premium = None
+            _add("NAV_INVALID")
     return {"premium_kind": premium_kind, "premium": premium,
             "status": "OK" if premium is not None else "BLOCKED",
             "blockers": blockers,
-            "price": price, "comparable_nav": nav, "nav_kind": nav_kind,
+            # Invisible/invalid values are cleared, never exposed.
+            "price": price_d if price_visible else None,
+            "comparable_nav": nav_d if nav_visible else None,
+            "nav_kind": nav_kind,
             "price_date": str(price_date) if price_date else None,
             "nav_date": str(nav_date) if nav_date else None,
-            "currency": price_currency,
+            "currency": p_cur if p_cur == n_cur else None,
+            "price_currency": p_cur, "nav_currency": n_cur,
             "cutoff": cutoff.isoformat()}
 
 
@@ -639,15 +1000,18 @@ def premium_for(db: Session, etf_security_id: str, trade_date: date,
                 cutoff: datetime, *,
                 premium_kind: str = "HISTORICAL_NAV",
                 iopv: dict | None = None) -> dict:
-    """Query-service premium for one ETF/date/cutoff.
+    """Query-service premium for one ETF/date/cutoff (R1 hardened).
 
-    Price: PIT-selected unadjusted close (adjustment NONE only). NAV:
-    D02-A fund NAV versions for the ETF fund code, production PIT,
-    unit NAV of the same nav_date; accumulated NAV is never substituted.
-    A NAV version that exists but is only available at/after the cutoff
-    reports FUTURE_NAV_LEAKAGE (not NAV_MISSING). IOPV has no governed
-    source table yet: without an explicit iopv observation the result
-    is BLOCKED/IOPV_SOURCE_MISSING, never faked from NAV."""
+    Price: PIT-selected unadjusted close (adjustment NONE only); a bar
+    that exists only at/after the cutoff reports FUTURE_PRICE_LEAKAGE
+    without exposing its value. NAV identity comes only from an
+    evidenced nav_identity_pit link (never the bare code): without it
+    the result is BLOCKED/IDENTITY_UNVERIFIED and no NAV value is
+    queried or exposed. NAV currency is the link's independently
+    evidenced currency, never copied from the price. IOPV has no
+    governed intraday source: formal IOPV is always BLOCKED here and an
+    external dict can never attach a fake intraday timestamp to a daily
+    close."""
     market, code = parse_etf_identity(etf_security_id)
     cutoff = _aware(cutoff)
     pit = etf_pit(db, etf_security_id, cutoff, adjustment="NONE",
@@ -660,63 +1024,98 @@ def premium_for(db: Session, etf_security_id: str, trade_date: date,
         row = pit["items"][0]["row"]
         price, price_currency = row.close, row.currency
         price_avail = _aware(row.available_at)
+    else:
+        # Existence only (boolean): the future value is never read out.
+        future_price = db.scalar(select(Quant2EtfDailyVersion.id).where(
+            Quant2EtfDailyVersion.etf_security_id == etf_security_id,
+            Quant2EtfDailyVersion.trade_date == trade_date,
+            Quant2EtfDailyVersion.adjustment == "NONE",
+            Quant2EtfDailyVersion.quality_status.in_(VALID_QUALITY),
+            Quant2EtfDailyVersion.basis_level.in_(("A", "B")),
+            Quant2EtfDailyVersion.available_at.is_not(None),
+            Quant2EtfDailyVersion.available_at >= cutoff).limit(1))
+        if future_price is not None:
+            extra_blockers.append("FUTURE_PRICE_LEAKAGE")
     if premium_kind == "IOPV":
-        if iopv is None:
-            return {"etf_security_id": etf_security_id,
-                    "trade_date": str(trade_date),
-                    "premium_kind": "IOPV", "premium": None,
-                    "status": "BLOCKED",
-                    "blockers": extra_blockers + ["IOPV_SOURCE_MISSING"],
-                    "cutoff": cutoff.isoformat()}
-        out = compute_premium(
-            premium_kind="IOPV", cutoff=cutoff, price=price,
-            price_currency=price_currency, price_date=trade_date,
-            price_available_at=price_avail, price_adjustment="NONE",
-            price_at=iopv.get("price_at"), nav=iopv.get("value"),
-            nav_kind="IOPV", nav_currency=iopv.get("currency"),
-            nav_date=iopv.get("date", trade_date),
-            nav_available_at=iopv.get("available_at"),
-            nav_at=iopv.get("at"))
-        out["blockers"] = extra_blockers + out["blockers"]
-        if extra_blockers:
-            out["premium"], out["status"] = None, "BLOCKED"
-        out.update(etf_security_id=etf_security_id,
-                   trade_date=str(trade_date))
-        return out
-    nav_value = nav_avail = None
-    nav_detail = nav_pit_detailed(db, code, cutoff, mode="production")
-    if any(c["nav_date"] == str(trade_date)
-           for c in nav_detail["conflicts"]):
-        extra_blockers.append("NAV_CONFLICT")
-    for item in nav_detail["items"]:
-        if item["row"].nav_date == trade_date:
-            nav_value = item["row"].unit_nav
-            nav_avail = _aware(item["row"].available_at)
-            break
-    if nav_value is None and "NAV_CONFLICT" not in extra_blockers:
-        # Distinguish "no NAV at all" from "NAV exists but was not yet
-        # disclosed at the cutoff" (future leakage if used).
-        future = db.scalars(select(Quant2FundNavVersion).where(
-            Quant2FundNavVersion.fund_code == code,
-            Quant2FundNavVersion.nav_date == trade_date)).all()
-        if any(r.available_at is not None
-               and not _aware(r.available_at) < cutoff for r in future):
-            nav_avail = max(_aware(r.available_at) for r in future
-                            if r.available_at is not None)
-            nav_value = future[0].unit_nav  # value withheld by blocker
+        # No governed intraday price/IOPV source exists yet: formal IOPV
+        # stays BLOCKED. The iopv argument is deliberately not honoured
+        # (a daily close must not masquerade as an intraday price).
+        return {"etf_security_id": etf_security_id,
+                "trade_date": str(trade_date), "market": market,
+                "premium_kind": "IOPV", "premium": None,
+                "status": "BLOCKED",
+                "blockers": extra_blockers + ["IOPV_NOT_GOVERNED",
+                                              "IOPV_SOURCE_MISSING"],
+                "price": price if price_avail is not None
+                and price_avail < cutoff else None,
+                "comparable_nav": None, "nav_kind": "IOPV",
+                "price_date": str(trade_date), "nav_date": None,
+                "currency": None, "price_currency": price_currency,
+                "nav_currency": None, "cutoff": cutoff.isoformat()}
+    identity = nav_identity_pit(db, etf_security_id, trade_date, cutoff)
+    nav_value = nav_avail = nav_currency = None
+    if identity["status"] == "DATA_SOURCE_CONFLICT":
+        extra_blockers.append("IDENTITY_CONFLICT")
+    elif identity["status"] != "KNOWN":
+        extra_blockers.append("IDENTITY_UNVERIFIED")
+    else:
+        nav_currency = identity.get("nav_currency")
+        fund_code = identity["fund_code"]
+        nav_detail = nav_pit_detailed(db, fund_code, cutoff,
+                                      mode="production")
+        if any(c["nav_date"] == str(trade_date)
+               for c in nav_detail["conflicts"]):
+            extra_blockers.append("NAV_CONFLICT")
+        for item in nav_detail["items"]:
+            if item["row"].nav_date == trade_date:
+                nav_value = item["row"].unit_nav
+                nav_avail = _aware(item["row"].available_at)
+                break
+        if nav_value is None and "NAV_CONFLICT" not in extra_blockers:
+            # Existence only: a NAV disclosed at/after the cutoff is
+            # leakage if used; its value is never read into the result.
+            future_nav = db.scalar(select(Quant2FundNavVersion.id).where(
+                Quant2FundNavVersion.fund_code == fund_code,
+                Quant2FundNavVersion.nav_date == trade_date,
+                Quant2FundNavVersion.quality_status.in_(VALID_QUALITY),
+                Quant2FundNavVersion.basis_level.in_(("A", "B")),
+                Quant2FundNavVersion.available_at.is_not(None),
+                Quant2FundNavVersion.available_at >= cutoff).limit(1))
+            if future_nav is not None:
+                extra_blockers.append("FUTURE_NAV_LEAKAGE")
+                nav_avail = cutoff  # sentinel: not visible before cutoff
     out = compute_premium(
         premium_kind="HISTORICAL_NAV", cutoff=cutoff, price=price,
         price_currency=price_currency, price_date=trade_date,
         price_available_at=price_avail, price_adjustment="NONE",
         nav=nav_value, nav_kind="UNIT_NAV",
-        nav_currency=price_currency, nav_date=trade_date,
+        nav_currency=nav_currency,
+        nav_date=trade_date if nav_value is not None else None,
         nav_available_at=nav_avail)
-    out["blockers"] = extra_blockers + [
-        b for b in out["blockers"] if b not in extra_blockers]
+    # When identity is unverified/conflicted no NAV was queried: report
+    # NAV_MISSING alongside the identity blocker, and drop the synthetic
+    # date/currency blockers that would imply a NAV was examined.
+    blockers = list(extra_blockers)
+    for b in out["blockers"]:
+        if b in blockers:
+            continue
+        if ("IDENTITY_UNVERIFIED" in extra_blockers
+                or "IDENTITY_CONFLICT" in extra_blockers) and b in (
+                "NAV_DATE_MISSING", "NAV_AVAILABILITY_UNKNOWN",
+                "CURRENCY_UNKNOWN"):
+            continue
+        blockers.append(b)
+    out["blockers"] = blockers
     if extra_blockers:
         out["premium"], out["status"] = None, "BLOCKED"
+    if "IDENTITY_UNVERIFIED" in extra_blockers \
+            or "IDENTITY_CONFLICT" in extra_blockers:
+        out["comparable_nav"] = None
+        out["nav_currency"] = None
     out.update(etf_security_id=etf_security_id,
-               trade_date=str(trade_date), market=market)
+               trade_date=str(trade_date), market=market,
+               identity_status=identity["status"],
+               fund_code=identity.get("fund_code"))
     return out
 
 
@@ -735,11 +1134,15 @@ def collect_etf(db: Session, provider, etf_security_id: str, *,
     if source_kind not in SOURCE_INTERFACES:
         raise ValueError(f"unknown source_kind {source_kind}")
     meta = SOURCE_INTERFACES[source_kind]
+    # Verified provider markets only: unverified overseas paths are
+    # refused before any fetch, and mainland interface data can never
+    # be written under an overseas identity.
+    if market not in meta["markets"]:
+        raise ValueError(
+            f"{source_kind} verified markets {meta['markets']} do not "
+            f"include {market}; overseas collection refused/isolated")
     if source_kind == "akshare_sina":
-        provider_code = {"CN_SH": "sh", "CN_SZ": "sz"}.get(market)
-        if provider_code is None:
-            raise ValueError("sina ETF interface covers CN_SH/CN_SZ only")
-        provider_code += code
+        provider_code = {"CN_SH": "sh", "CN_SZ": "sz"}[market] + code
     else:
         provider_code = code
     started = datetime.now(timezone.utc)
@@ -789,14 +1192,20 @@ def collect_etf(db: Session, provider, etf_security_id: str, *,
     # never ingested as a final daily bar: mainland rows whose market
     # close has not passed at fetch time are excluded and counted.
     excluded_incomplete = 0
+    future_rows = [r for r in rows
+                   if r["trade_date"] > fetched.astimezone(
+                       timezone.utc).date()]
+    if future_rows:
+        excluded_incomplete += len(future_rows)
+        rows = [r for r in rows if r not in future_rows]
     if market in MAINLAND_MARKETS:
         complete = [r for r in rows
                     if fetched >= market_close_available(r["trade_date"])]
-        excluded_incomplete = len(rows) - len(complete)
+        excluded_incomplete += len(rows) - len(complete)
         rows = complete
     stats = ingest_etf_daily(
         db, etf_security_id, rows, source=source_kind, fetched_at=fetched,
-        adjustment=meta["adjustment"], currency="CNY",
+        adjustment=meta["adjustment"], currency=meta["currency"],
         volume_unit=meta["volume_unit"], amount_unit=meta["amount_unit"],
         collection_run_id=run.id)
     run.status = "SUCCESS"
