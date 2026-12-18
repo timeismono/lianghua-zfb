@@ -2,7 +2,7 @@ from sqlalchemy import select
 
 from app.models import UserSession
 from app.security import digest_secret
-from conftest import login
+from tests.conftest import login
 
 
 def csrf(client):

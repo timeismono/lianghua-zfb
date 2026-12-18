@@ -1,7 +1,7 @@
 import json
 
 from app.api import local_quotes
-from conftest import login
+from tests.conftest import login
 
 
 def test_snapshot(client, tmp_path, monkeypatch):

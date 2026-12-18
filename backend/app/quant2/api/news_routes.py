@@ -407,14 +407,6 @@ def news_backfill_legacy_links(db: Session = Depends(get_db),
     (mentions -> fetched_at; UNKNOWN_DISCLOSED_ON stays NULL)."""
     return time_engine.backfill_legacy_link_availability(db)
 
-@router.get("/quant2/news/{news_id}")
-def news_detail(news_id: str, db: Session = Depends(get_db),
-                user: User = Depends(get_current_user)):
-    row = db.get(Quant2NewsItem, news_id)
-    if row is None:
-        raise HTTPException(404, "news not found")
-    return _item_out(db, row)
-
 @router.get("/quant2/news/fund-impact/{fund_code}")
 def news_fund_impact(fund_code: str, limit: int = Query(50, ge=1, le=200),
                      db: Session = Depends(get_db),
@@ -436,7 +428,17 @@ def news_fund_impact(fund_code: str, limit: int = Query(50, ge=1, le=200),
                        "available_at_basis": r.available_at_basis,
                        "execution_date": r.execution_date.isoformat() if r.execution_date else None,
                        "confirm_date": r.confirm_date.isoformat() if r.confirm_date else None,
-                       "calendar_basis": r.calendar_basis} for r in rows]}
+                       "calendar_basis": r.calendar_basis,
+                       # R1: legacy rows without the marking are
+                       # research-only by default (never upgraded).
+                       "calendar_status": (r.components or {}).get(
+                           "calendar_status", "CONDITIONAL"),
+                       "execution_date_research_only": (r.components or {}).get(
+                           "execution_date_research_only", True),
+                       "execution_date_verified": (r.components or {}).get(
+                           "execution_date_verified", False),
+                       "formal_use_allowed": (r.components or {}).get(
+                           "formal_use_allowed", False)} for r in rows]}
 
 # ---------------- collection ----------------
 @router.get("/quant2/news/collection/status")

@@ -143,6 +143,12 @@ def compute_fund_impacts(db: Session, item: Quant2NewsItem) -> list[Quant2NewsFu
                 "formula": "weight/100*direction*intensity*credibility"
                            "*identity_conf*disclosure_factor",
                 "research_only": True,
+                "calendar_status": timing.calendar_status,
+                "calendar_basis": timing.calendar_basis,
+                # R1: execution_date safety marking, persisted with row.
+                "execution_date_research_only": timing.research_only,
+                "execution_date_verified": timing.execution_date_verified,
+                "formal_use_allowed": timing.formal_use_allowed,
                 "note": "not formal scoring, not a trading signal; "
                         "mention count != return impact",
             },

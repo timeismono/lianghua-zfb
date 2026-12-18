@@ -791,3 +791,186 @@ class Quant2NewsFundImpact(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
     __table_args__ = (UniqueConstraint("news_id", "fund_code", "security_id", "model_version",
                                        name="uq_q2_news_fund_impact"),)
+
+
+# --- S02.4-A D01 trading calendar infrastructure (research layer) ---
+class Quant2CalendarSnapshot(Base):
+    """One append-only fetch batch of a calendar source (raw response kept).
+
+    A re-fetch never overwrites an earlier snapshot. R4.1: de-duplication
+    is only against the CURRENT latest snapshot in the per-(market,source)
+    predecessor chain (predecessor_key unique, linear chain); a payload
+    equal to an older version but different from the latest (A->B->A)
+    creates a new snapshot. History is never updated or deleted.
+    """
+    __tablename__ = "quant2_calendar_snapshots"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    market: Mapped[str] = mapped_column(String(16), nullable=False, index=True)  # SSE/SZSE/BSE/HKEX
+    source: Mapped[str] = mapped_column(String(60), nullable=False, index=True)
+    source_tier: Mapped[str] = mapped_column(String(16), nullable=False, default="THIRD_PARTY")  # OFFICIAL/THIRD_PARTY
+    source_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    calendar_basis: Mapped[str] = mapped_column(String(60), nullable=False)
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    available_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    available_at_basis: Mapped[str] = mapped_column(String(40), nullable=False, default="UNKNOWN")
+    basis_level: Mapped[str] = mapped_column(String(1), nullable=False, default="D")
+    coverage_start: Mapped[date | None] = mapped_column(Date, nullable=True)
+    coverage_end: Mapped[date | None] = mapped_column(Date, nullable=True)
+    record_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    raw_payload: Mapped[str | None] = mapped_column(Text, nullable=True)
+    raw_payload_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    quality_status: Mapped[str] = mapped_column(String(24), nullable=False, default="UNKNOWN")
+    # R4-02/R4-03: authority is separate from completeness/quality.
+    authority_level: Mapped[str] = mapped_column(String(32), nullable=False, default="UNKNOWN")
+    verification_status: Mapped[str] = mapped_column(String(16), nullable=False, default="PENDING")
+    announcement_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    # R4-01 observation timing chain (all UTC, timezone-aware).
+    request_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    response_received_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    validated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    persisted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    observed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # R4.1 linear version chain: predecessor_key is the previous snapshot
+    # id, or 'GENESIS|<market>|<source>' for the first. Unique, so two
+    # concurrent ingests cannot both supersede the same latest snapshot.
+    predecessor_key: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    detail: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    __table_args__ = (
+        UniqueConstraint("predecessor_key", name="uq_q2_cal_snap_predecessor"),
+        CheckConstraint("authority_level IN ('OFFICIAL_VERIFIED','THIRD_PARTY_VERIFIED','THIRD_PARTY_UNVERIFIED','UNKNOWN')", name="ck_q2_cal_snap_authority"),
+        CheckConstraint("verification_status IN ('PENDING','VERIFIED','REJECTED')", name="ck_q2_cal_snap_verification"),
+        CheckConstraint("market IN ('SSE','SZSE','BSE','HKEX')", name="ck_q2_cal_snap_market"),
+        CheckConstraint("source_tier IN ('OFFICIAL','THIRD_PARTY')", name="ck_q2_cal_snap_tier"),
+        CheckConstraint("basis_level IN ('A','B','C','D')", name="ck_q2_cal_snap_basis_level"),
+    )
+
+
+class Quant2TradingCalendar(Base):
+    """Append-only calendar version rows (A02 dictionary section 1, D01).
+
+    One row per (source, market, trade_date) *version*: historical revisions
+    are new rows with their own available_at, never updates. PIT selection
+    (calendar_service.pit_query) returns, per trade_date, the latest valid
+    version with available_at strictly before the as_of cutoff, applying the
+    pre-declared source priority across sources. is_open is nullable: an
+    unverified date is stored quarantined with is_open NULL rather than
+    asserted open/closed. All timestamps UTC; trade_date is the market-local
+    (Asia/Shanghai / Asia/Hong_Kong) natural date.
+    """
+    __tablename__ = "quant2_trading_calendar"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    market: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
+    trade_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    is_open: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    session_type: Mapped[str] = mapped_column(String(24), nullable=False, default="UNKNOWN")
+    # FULL / HALF_DAY / CLOSED / UNKNOWN
+    day_type: Mapped[str] = mapped_column(String(32), nullable=False, default="UNKNOWN")
+    # TRADING / WEEKEND / HOLIDAY / HOLIDAY_OR_SUSPENDED / MAKEUP_WORKDAY /
+    # SUSPENDED_SPECIAL / UNKNOWN
+    holiday_name: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    source: Mapped[str] = mapped_column(String(60), nullable=False, index=True)
+    source_tier: Mapped[str] = mapped_column(String(16), nullable=False, default="THIRD_PARTY")
+    source_record_id: Mapped[str] = mapped_column(String(120), nullable=False, index=True)
+    version: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    snapshot_id: Mapped[str | None] = mapped_column(
+        ForeignKey("quant2_calendar_snapshots.id", ondelete="RESTRICT"), nullable=True, index=True)
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    available_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    available_at_basis: Mapped[str] = mapped_column(String(40), nullable=False, default="UNKNOWN")
+    basis_level: Mapped[str] = mapped_column(String(1), nullable=False, default="D")
+    calendar_basis: Mapped[str] = mapped_column(String(60), nullable=False)
+    quality_status: Mapped[str] = mapped_column(String(24), nullable=False, default="UNKNOWN", index=True)
+    quality_detail: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    raw_payload_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    authority_level: Mapped[str] = mapped_column(String(32), nullable=False, default="UNKNOWN", index=True)
+    verification_status: Mapped[str] = mapped_column(String(16), nullable=False, default="PENDING")
+    observed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    detail: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    __table_args__ = (
+        # R4.1.1: authority/verification are part of version identity,
+        # so a same-payload authority upgrade is a new version row,
+        # not a unique-constraint collision (migration 0015).
+        UniqueConstraint("source", "market", "source_record_id", "version",
+                         "available_at", "raw_payload_hash",
+                         "authority_level", "verification_status",
+                         name="uq_q2_trading_calendar_version"),
+        Index("ix_q2_trading_calendar_pit", "market", "trade_date", "available_at"),
+        CheckConstraint("market IN ('SSE','SZSE','BSE','HKEX')", name="ck_q2_cal_market"),
+        CheckConstraint("source_tier IN ('OFFICIAL','THIRD_PARTY')", name="ck_q2_cal_tier"),
+        CheckConstraint("basis_level IN ('A','B','C','D')", name="ck_q2_cal_basis_level"),
+        CheckConstraint("(basis_level = 'D') = (available_at IS NULL)",
+                        name="ck_q2_cal_d_level_null_available"),
+        CheckConstraint("authority_level IN ('OFFICIAL_VERIFIED','THIRD_PARTY_VERIFIED','THIRD_PARTY_UNVERIFIED','UNKNOWN')", name="ck_q2_cal_authority"),
+        CheckConstraint("verification_status IN ('PENDING','VERIFIED','REJECTED')", name="ck_q2_cal_verification"),
+    )
+
+
+class Quant2CalendarAnnouncement(Base):
+    """R4-03 official-announcement evidence (candidate until reviewed).
+
+    R4.1 evidence semantics: document_hash / structured_payload_sha256 is
+    the server-computed SHA256 of the canonicalised STRUCTURED
+    transcription, NOT the byte-level hash of an original exchange PDF.
+    source_document_sha256 is set only when real original-document bytes
+    were supplied to the server; otherwise it stays NULL and must never
+    be inferred from the URL or a client-supplied hash. A client-supplied
+    hash is never proof. Rows are never overwritten:
+    a re-submission with different content under the same announcement
+    number is a conflict, and review history lives in the append-only
+    reviews table.
+    """
+    __tablename__ = "quant2_calendar_announcements"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    market: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
+    exchange: Mapped[str] = mapped_column(String(16), nullable=False)
+    announcement_id: Mapped[str] = mapped_column(String(120), nullable=False, index=True)
+    source_url: Mapped[str] = mapped_column(String(500), nullable=False)
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    document_content: Mapped[str] = mapped_column(Text, nullable=False)
+    document_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    verification_status: Mapped[str] = mapped_column(String(16), nullable=False, default="PENDING", index=True)
+    verified_by: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    submitted_by: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    # R4.1 evidence typing (see class docstring).
+    evidence_type: Mapped[str] = mapped_column(String(32), nullable=False, default="STRUCTURED_TRANSCRIPTION")
+    structured_payload_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    source_document_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    announcement_number: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    reviewed_by: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    verification_method: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    detail: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    __table_args__ = (
+        UniqueConstraint("market", "announcement_id", name="uq_q2_cal_announcement"),
+        CheckConstraint("evidence_type IN ('STRUCTURED_TRANSCRIPTION','ORIGINAL_DOCUMENT')", name="ck_q2_cal_ann_evidence_type"),
+        CheckConstraint("(evidence_type = 'ORIGINAL_DOCUMENT') = (source_document_sha256 IS NOT NULL)", name="ck_q2_cal_ann_original_hash"),
+        CheckConstraint("market IN ('SSE','SZSE','BSE','HKEX')", name="ck_q2_cal_ann_market"),
+        CheckConstraint("verification_status IN ('PENDING','VERIFIED','REJECTED')", name="ck_q2_cal_ann_verification"),
+    )
+
+
+class Quant2CalendarAnnouncementReview(Base):
+    """Append-only review history; reviews are never updated/deleted.
+    R4.1: at most ONE terminal decision per announcement (unique
+    announcement_pk), enforced by the database under concurrency."""
+    __tablename__ = "quant2_calendar_announcement_reviews"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    announcement_pk: Mapped[str] = mapped_column(
+        ForeignKey("quant2_calendar_announcements.id", ondelete="RESTRICT"),
+        nullable=False, index=True)
+    decision: Mapped[str] = mapped_column(String(16), nullable=False)  # VERIFIED/REJECTED
+    reviewer: Mapped[str] = mapped_column(String(80), nullable=False)
+    reviewed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    note: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    __table_args__ = (
+        UniqueConstraint("announcement_pk", name="uq_q2_cal_review_one_decision"),
+        CheckConstraint("decision IN ('VERIFIED','REJECTED')", name="ck_q2_cal_review_decision"),
+    )

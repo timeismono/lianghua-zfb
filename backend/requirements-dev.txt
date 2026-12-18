@@ -1,3 +1,9 @@
 -r requirements.txt
 pytest==9.0.2
 httpx==0.28.1
+# tests import pandas directly (test_quant2_data_center); previously only
+# transitive via akshare in requirements.txt and undeclared for tests
+pandas==2.3.3
+# embedded PostgreSQL for real multi-connection concurrency tests
+# (D01.2-R4.1; NOT a Docker PostgreSQL substitute)
+pgserver==0.1.4

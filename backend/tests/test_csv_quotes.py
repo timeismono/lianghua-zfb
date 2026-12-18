@@ -1,4 +1,4 @@
-from conftest import login
+from tests.conftest import login
 
 URL = "/api/v1/daily-quotes/csv"
 HISTORY = "/api/v1/daily-quotes"

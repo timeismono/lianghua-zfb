@@ -49,6 +49,10 @@ class Settings(BaseSettings):
     news_429_cooldown_seconds: float = 900.0
     # S02.3-E02: published->fetched lag beyond this = historical backfill
     news_realtime_max_lag_hours: float = 72.0
+    # R4-03: comma-separated usernames allowed to review official
+    # calendar announcements. Empty (default) = nobody may verify:
+    # fail-closed, ordinary login never upgrades data to official.
+    calendar_reviewer_usernames: str = ""
 
 
 settings = Settings()

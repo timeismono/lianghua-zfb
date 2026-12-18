@@ -1,7 +1,7 @@
 import json
 
 from app.api import daily_quotes
-from conftest import login
+from tests.conftest import login
 
 
 def test_daily_import(client, tmp_path, monkeypatch):

@@ -5,7 +5,7 @@ import pytest
 
 from app import quant_service
 from app.models import DailyQuote, Fund, QuantJob
-from conftest import login
+from tests.conftest import login
 
 START = date(2024, 1, 2)
 CUTOFF = "2024-02-15T00:00:00+00:00"

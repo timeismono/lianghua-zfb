@@ -18,6 +18,8 @@ dependencies = [
 dev = [
   "pytest==9.0.2",
   "httpx==0.28.1",
+  "pandas==2.3.3",  # direct test import; see requirements-dev.txt
+  "pgserver==0.1.4",  # embedded PG concurrency tests; not Docker
 ]
 
 [tool.pytest.ini_options]

@@ -10,7 +10,7 @@ import pytest
 from app.api import daily_quotes
 from app.models import DailyQuote, Fund
 from app.quant_data import adapt, series
-from conftest import login
+from tests.conftest import login
 
 START = date(2024, 1, 2)
 CUTOFF = datetime(2024, 2, 20, tzinfo=timezone.utc)

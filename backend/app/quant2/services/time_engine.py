@@ -30,14 +30,21 @@ Credibility rules:
 Calendar honesty: trading_rules default calendar is weekday-only with
 basis 'weekday_only_holidays_not_configured' until an authoritative
 holiday feed is injected; every execution_date carries that basis.
+D01.2-FINAL-REVIEW-R1: a weekday-only execution_date is research_only,
+execution_date_verified=False and backtest_usable=False - it is NOT a
+verified execution date and must not enter formal factor panel, label,
+backtest return accounting or training chains. Only a strict-evidence
+calendar (calendar_service.build_trading_calendar) verifies dates.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta, timezone
 
 from app.config import settings
-from app.trading_rules import (DEFAULT_CALENDAR, SHANGHAI, TradingCalendar,
+from app.trading_rules import (DEFAULT_CALENDAR, SHANGHAI,
+                               FormalCalendarRequiredError, TradingCalendar,
+                               _FORMAL_PROVENANCE, _has_formal_provenance,
                                execution_for_signal)
 
 BASIS_FIRST_OBSERVED = "FIRST_OBSERVED"
@@ -96,8 +103,15 @@ class SignalTiming:
     execution_date: date | None       # first trade_date (NAV date) allowed
     confirm_date: date | None         # T+1 confirmation
     calendar_basis: str
-    backtest_usable: bool
-    note: str
+    calendar_status: str = "CONDITIONAL"  # OK evidenced / CONDITIONAL fallback
+    backtest_usable: bool = False
+    note: str = ""
+    # R1 date-safety marking (see module docstring).
+    research_only: bool = True
+    execution_date_verified: bool = False
+    formal_use_allowed: bool = False
+    _formal_provenance: object | None = field(
+        default=None, repr=False, compare=False)
 
 
 def signal_timing(available_at: datetime | None, basis: str,
@@ -107,19 +121,31 @@ def signal_timing(available_at: datetime | None, basis: str,
     day's NAV; weekends/holidays per calendar, never natural +1)."""
     if available_at is None:
         return SignalTiming(None, None, basis, None, None, calendar.basis,
-                            False,
+                            calendar.status, False,
                             "available_at unknown (e.g. undisclosed holding): "
                             "research clue only, never backtest-usable, "
                             "no high-confidence signal")
     avail = _aware(available_at)
     timing = execution_for_signal(avail, data_available_at=avail,
                                   calendar=calendar)
+    verified = calendar.formal_use_allowed
     return SignalTiming(
         signal_created_at=avail, available_at=avail, available_at_basis=basis,
         execution_date=timing.trade_date, confirm_date=timing.confirm_date,
-        calendar_basis=calendar.basis, backtest_usable=True,
+        calendar_basis=calendar.basis, calendar_status=calendar.status,
+        # R1: previously True even on the weekday-only calendar - a
+        # silent upgrade of an unverified date. Now verified-only.
+        backtest_usable=verified,
+        research_only=not verified,
+        execution_date_verified=verified,
+        formal_use_allowed=verified,
+        _formal_provenance=_FORMAL_PROVENANCE if verified else None,
         note=("execution via unified trading_rules: 15:00 Asia/Shanghai "
-              f"cutoff, calendar_basis={calendar.basis}"))
+              f"cutoff, calendar_basis={calendar.basis}"
+              + ("" if verified else
+                 "; RESEARCH ONLY: weekday-only/unevidenced calendar, "
+                 "execution_date is not verified and must not enter "
+                 "formal factor/label/backtest/training chains")))
 
 
 def holding_link_availability(news_available_at: datetime | None,
@@ -137,10 +163,27 @@ def holding_link_availability(news_available_at: datetime | None,
 
 
 def usable_at(available_at: datetime | None, as_of: datetime) -> bool:
-    """Backtest guard: data usable at as_of only if available by then."""
+    """Backtest guard: data usable at as_of only if available strictly
+    before the as_of cutoff (A02 PIT: available_at < cutoff; equality
+    is leakage - R1 aligned this from <=)."""
     if available_at is None:
         return False
-    return _aware(available_at) <= _aware(as_of)
+    return _aware(available_at) < _aware(as_of)
+
+
+def assert_formal_signal_timing(timing: SignalTiming,
+                                purpose: str = "formal chain") -> SignalTiming:
+    """Guard: reject research-only news execution dates from formal
+    factor panel / label / backtest accounting / training chains."""
+    if not timing.formal_use_allowed or not timing.execution_date_verified \
+            or timing.research_only or not _has_formal_provenance(timing):
+        raise FormalCalendarRequiredError(
+            f"BLOCKED: {purpose} received research-only signal timing "
+            f"(calendar_basis={timing.calendar_basis!r}, "
+            f"calendar_status={timing.calendar_status}, "
+            f"execution_date={timing.execution_date}); weekday-only "
+            "dates are not verified execution dates.")
+    return timing
 
 
 def backfill_legacy_link_availability(db) -> dict:

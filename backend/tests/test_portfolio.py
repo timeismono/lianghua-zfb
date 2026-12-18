@@ -1,5 +1,5 @@
 from app.models import DailyQuote
-from conftest import login
+from tests.conftest import login
 from datetime import date
 
 URL = "/api/v1/portfolio"
