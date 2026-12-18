@@ -138,15 +138,16 @@ def test_b01_market_close_a_level_timely_and_cross_verified(db_session_factory):
             2026, 12, 17, 8, 0, tzinfo=UTC))["items"] == []
         assert len(svc.index_pit(db, CSI300, datetime(
             2026, 12, 17, 8, 0, 1, tzinfo=UTC))["items"]) == 1
-        # dual-source-agreed historical original also earns MARKET_CLOSE
+        # R1.2: current dual-source agreement never upgrades historical
+        # backfill to A/MARKET_CLOSE (not historical-version evidence)
         svc.ingest_index_daily(
             db, CSI300, [_bar(date(2019, 6, 3))], source="akshare_sina",
             fetched_at=T0, cross_verified_dates={date(2019, 6, 3)})
         old = db.scalar(select(Quant2IndexDailyVersion).where(
             Quant2IndexDailyVersion.trade_date == date(2019, 6, 3)))
-        assert old.basis_level == "A"
-        assert old.available_at.replace(tzinfo=UTC) == datetime(
-            2019, 6, 3, 8, 0, tzinfo=UTC)
+        assert old.basis_level == "B"
+        assert old.evidence_class == "BACKFILL_UNVERIFIED"
+        assert old.available_at.replace(tzinfo=UTC) == T0
 
 
 def test_b01_idempotent_and_aba_revisions(db_session_factory):

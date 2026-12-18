@@ -24,7 +24,7 @@ from app.quant2.services import index_foundation_service as svc
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = Path(os.environ.get(
     "D02B01_ACCEPTANCE_SCRIPT",
-    ROOT / "docs/quant/d02/D02-B01-R1.1-Docker-PG-Acceptance.ps1"))
+    ROOT / "docs/quant/d02/D02-B01-R1.2-Docker-PG-Acceptance.ps1"))
 UTC = timezone.utc
 T0 = datetime(2026, 12, 18, 3, 0, tzinfo=UTC)
 CSI300 = "CSI:000300"
@@ -266,16 +266,16 @@ def test_r11_script_tests_context_isolation():
     assert "volume\", \"prune\"" not in s
     # business database never connected; PASS only after cleanup
     assert "if ($script:MainOk -and $script:CleanupOk)" in s
-    assert s.count("D02B01_R11_DOCKER_POSTGRESQL_ACCEPTANCE_PASS") == 1
-    assert s.count("D02B01_R11_DOCKER_POSTGRESQL_PREFLIGHT_PASS") == 1
+    assert s.count("D02B01_R12_DOCKER_POSTGRESQL_ACCEPTANCE_PASS") == 1
+    assert s.count("D02B01_R12_DOCKER_POSTGRESQL_PREFLIGHT_PASS") == 1
 
 
 def test_r11_script_nodes_markers_and_mount():
     s = _script()
     nodes = re.findall(r'"tests/test_quant2_d02b01_\w+\.py::', s)
-    assert len(nodes) == 28
-    assert "(28 required; JUnit expected must equal seen)" in s
-    assert "exactly 28 required nodes (17 retained + 3 R1 + 8 R1.1)" in s
+    assert len(nodes) == 31
+    assert "(31 required; JUnit expected must equal seen)" in s
+    assert "exactly 31 required nodes (17 retained + 3 R1 + 8 R1.1 + 3 R1.2)" in s
     # 17 original nodes retained verbatim
     for name in ("test_b01_seed_identity_and_alias_mapping",
                  "test_b01_pg_constraints_real",
@@ -283,7 +283,7 @@ def test_r11_script_nodes_markers_and_mount():
         assert name in s
     # script-static tests read the hash-verified read-only mount
     assert "D02B01_ACCEPTANCE_SCRIPT=/accept-script/" in s
-    assert ":/accept-script/D02-B01-R1.1-Docker-PG-Acceptance.ps1:ro" in s
+    assert ":/accept-script/D02-B01-R1.2-Docker-PG-Acceptance.ps1:ro" in s
     assert "D02B01_PG_TEST_URL" in s
     # candidate lock exact: git SHA + head + LF script SHA256
     assert "git HEAD equals ExpectedGitSha" in s

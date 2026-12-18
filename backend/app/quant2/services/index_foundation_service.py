@@ -5,8 +5,9 @@ Frozen A02 rules (see docs/quant/d02/D02-B01-PIT-ALIGNMENT.md):
   trade_date 16:00 Asia/Shanghai, conservative, movable later only.
   Overseas / night-session / special sessions never reuse 16:00.
 - Four evidence classes for historical bars: ORIGINAL_RULE (timely
-  observation, or dual-source-agreed original with stability evidence),
-  BACKFILL_UNVERIFIED (single-source backfill indistinguishable from a
+  observation only; current dual-source agreement is recorded evidence
+  but never proves the historical version, so it cannot upgrade
+  backfill), BACKFILL_UNVERIFIED (backfill indistinguishable from a
   pre-observation revision -> first-observed B, never backfilled to
   16:00), REVISION (later changed payload, own available_at), and
   D_UNKNOWN / BACKCALC_PRE_LAUNCH (D level, available_at NULL).
@@ -325,10 +326,11 @@ def ingest_index_daily(db: Session, index_id: str, rows: list[dict], *,
     """Append-only ingest with evidence classification.
 
     cross_verified_dates: trade_dates where an independent second source
-    was actually fetched and agreed within registered tolerances before
-    this ingest -- the stability evidence that lets an original bar use
-    MARKET_CLOSE. Without it, historical backfill stays B-level
-    first-observed. A changed payload is a REVISION with its own
+    currently agrees. Recorded in detail only: present-day agreement
+    does not prove which version was available historically, so it
+    never upgrades backfill to A/MARKET_CLOSE (R1.2). Historical
+    backfill stays B-level first-observed. A changed payload is a
+    REVISION with its own
     available_at; it never inherits the original 16:00.
     Time leakage (final bar fetched before its market close) fails the
     whole batch: nothing is written."""
@@ -379,11 +381,6 @@ def ingest_index_daily(db: Session, index_id: str, rows: list[dict], *,
             evidence, basis, level, avail, quality = (
                 "REVISION", "FIRST_OBSERVED", "A", fetched, "WARNING")
             detail = {"reason": "changed payload after first observation"}
-        elif td in cross:
-            evidence, basis, level, avail, quality = (
-                "ORIGINAL_RULE", "MARKET_CLOSE", "A",
-                market_close_available(td), "PASS")
-            detail = {"stability_evidence": "dual_source_agreement"}
         elif fetched < datetime.combine(
                 td + timedelta(days=TIMELY_WINDOW_DAYS), time(0, 0),
                 tzinfo=SHANGHAI).astimezone(timezone.utc):
@@ -395,8 +392,11 @@ def ingest_index_daily(db: Session, index_id: str, rows: list[dict], *,
             evidence, basis, level, avail, quality = (
                 "BACKFILL_UNVERIFIED", "BACKFILL_FIRST_OBSERVED", "B",
                 fetched, "WARNING")
-            detail = {"reason": "single-source backfill; original vs "
-                                "pre-observation revision indistinguishable"}
+            detail = {"reason": "backfill; original vs pre-observation "
+                                "revision indistinguishable",
+                      "cross_source_current_agreement": td in cross,
+                      "basis_upgrade": "NONE_CURRENT_AGREEMENT_NOT_"
+                                       "HISTORICAL_EVIDENCE"}
         if problem:
             quality = "INVALID"
             detail = {**detail, "ohlc_problem": problem}
@@ -639,7 +639,8 @@ def calendar_reconciliation(db: Session, profile, collected_dates: set,
                 "total_calendar_days": total_days, "evidenced_days": 0,
                 "expected_trading_days": 0, "closed_days": 0,
                 "unknown_days": total_days, "missing_dates": [],
-                "missing_count": 0, "collected_on_closed_count": 0,
+                "missing_count": 0, "expected_trading_dates": [],
+                "collected_on_closed_count": 0,
                 "collected_on_unknown_count": len(
                     [d for d in collected_dates if start <= d <= end]),
                 "basis": "authoritative_calendar_unavailable"}
@@ -664,6 +665,7 @@ def calendar_reconciliation(db: Session, profile, collected_dates: set,
         "markets": list(markets), "total_calendar_days": total_days,
         "evidenced_days": len(expected) + len(closed),
         "expected_trading_days": len(expected),
+        "expected_trading_dates": [str(d) for d in sorted(expected)],
         "closed_days": len(closed), "unknown_days": len(unknown),
         "missing_dates": [str(d) for d in missing[:1000]],
         "missing_dates_truncated": len(missing) > 1000,
@@ -711,6 +713,12 @@ def cross_source_evidence(primary_rows: list[dict],
             td = r["trade_date"]
             if td in by_date:
                 prev = by_date[td]
+                if prev is None:
+                    # Already isolated by an earlier duplicate conflict:
+                    # stays isolated, never re-admitted, no .get on None.
+                    dup_conflicts.append({"trade_date": str(td),
+                                          "side": side})
+                    continue
                 keys = ("open", "high", "low", "close", "volume", "amount",
                         "change_pct")
                 if any(prev.get(k) != r.get(k) for k in keys):
@@ -917,9 +925,23 @@ def coverage_report(db: Session, *, cutoff: datetime | None = None) -> dict:
                                     if collected_dates else None),
                 "authoritative_expected_trading_days":
                     calendar["expected_trading_days"],
+                # Numerator is the intersection with authoritative
+                # confirmed trading days in the same range; partial
+                # calendar evidence is PARTIAL and ratio can never
+                # exceed 100% (R1.2).
+                "authoritative_numerator": len(historical_dates & {
+                    date.fromisoformat(d) for d in
+                    calendar.get("expected_trading_dates", [])}),
                 "authoritative_ratio": (
-                    len(historical_dates) / calendar["expected_trading_days"]
+                    len(historical_dates & {
+                        date.fromisoformat(d) for d in
+                        calendar.get("expected_trading_dates", [])})
+                    / calendar["expected_trading_days"]
                     if calendar["expected_trading_days"] else None),
+                "authoritative_coverage_status": (
+                    "UNKNOWN" if not calendar["expected_trading_days"]
+                    else "PARTIAL" if calendar["unknown_days"]
+                    else "AUTHORITATIVE"),
                 "calendar_status": calendar["status"]},
             "AUTHORITATIVE_CALENDAR_COVERAGE": _metric(
                 calendar["evidenced_days"], calendar["total_calendar_days"],
@@ -982,9 +1004,9 @@ def collect_index(db: Session, provider, index_id: str, *,
                   source_kind: str = "akshare_sina",
                   cross_rows: list[dict] | None = None,
                   cross_source: str | None = None) -> dict:
-    """One low-frequency collection attempt with a recorded run. When
-    cross_rows from an independent source are supplied, agreeing dates
-    earn ORIGINAL_RULE evidence; disagreement stays B + conflict."""
+    """One low-frequency collection attempt with a recorded run.
+    Cross-source rows are recorded as current-agreement evidence only;
+    they never upgrade historical backfill to A (R1.2)."""
     if source_kind not in SOURCE_INTERFACES:
         raise ValueError(f"unknown source_kind {source_kind}")
     meta = SOURCE_INTERFACES[source_kind]
@@ -1032,16 +1054,9 @@ def collect_index(db: Session, provider, index_id: str, *,
             cross_rows, primary_source=source_kind,
             secondary_source=cross_source, index_id=index_id,
             return_basis="PRICE")
-        if cross_evidence["independence_status"] == "INDEPENDENT_UPSTREAMS":
-            bad = {c["trade_date"] for c in cross_evidence["conflicts"]}
-            bad |= {c["trade_date"]
-                    for c in cross_evidence["duplicate_conflicts"]}
-            bad |= {c["trade_date"]
-                    for c in cross_evidence["identity_conflicts"]}
-            mine = {r["trade_date"] for r in rows}
-            cross_dates = {r["trade_date"] for r in cross_rows
-                           if r["trade_date"] in mine
-                           and str(r["trade_date"]) not in bad}
+        # Current agreement is evidence for the record only, never an
+        # A-level admission list; ingest keeps historical rows B-level.
+        cross_dates = set()
     stats = ingest_index_daily(
         db, index_id, rows, source=source_kind, fetched_at=fetched,
         volume_unit=meta["volume_unit"], amount_unit=meta["amount_unit"],
@@ -1057,7 +1072,9 @@ def collect_index(db: Session, provider, index_id: str, *,
     run.completed_at = datetime.now(timezone.utc)
     run.detail = {**run.detail, "ingest": stats,
                   "cross_source": cross_source,
-                  "cross_verified_dates": len(cross_dates),
+                  "cross_verified_dates": 0,
+                  "cross_current_agreement_dates":
+                      cross_evidence["agreed_dates"] if cross_evidence else 0,
                   "cross_evidence": cross_evidence}
     db.commit()
     return {"status": "SUCCESS", "run_id": run.id, "rows": len(rows),
