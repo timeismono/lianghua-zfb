@@ -974,3 +974,187 @@ class Quant2CalendarAnnouncementReview(Base):
         UniqueConstraint("announcement_pk", name="uq_q2_cal_review_one_decision"),
         CheckConstraint("decision IN ('VERIFIED','REJECTED')", name="ck_q2_cal_review_decision"),
     )
+
+
+# --- D02-A fund profile / NAV PIT foundation (additive, switches default off) ---
+class Quant2FundProfileVersion(Base):
+    """SCD Type 2 profile history (A02 dictionary 3.1/3.1.1, D02-A A1/A2/A8).
+
+    Append-only versions; attribute change closes the old version and opens
+    a new one in the same transaction. valid_to NULL = current version
+    (partial unique). PostgreSQL exclusion constraint (migration 0016)
+    forbids overlapping [valid_from, valid_to) intervals per fund.
+    OBSERVED valid_from is never backfilled to a guessed effective date.
+    Liquidated/merged funds are retained (status), never deleted.
+    """
+    __tablename__ = "quant2_fund_profile_versions"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    fund_code: Mapped[str] = mapped_column(String(12), ForeignKey("quant2_funds.code", ondelete="RESTRICT"), nullable=False, index=True)
+    valid_from: Mapped[date] = mapped_column(Date, nullable=False)
+    valid_to: Mapped[date | None] = mapped_column(Date, nullable=True)
+    valid_from_basis: Mapped[str] = mapped_column(String(16), nullable=False, default="OBSERVED")  # DISCLOSED/OBSERVED
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    fund_type_raw: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    canonical_category: Mapped[str] = mapped_column(String(32), nullable=False, default="UNKNOWN", index=True)
+    classification_version: Mapped[str] = mapped_column(String(24), nullable=False, default="d02a-v1")
+    calendar_product: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    calendar_product_source: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    calendar_product_confidence: Mapped[str] = mapped_column(String(16), nullable=False, default="UNKNOWN")
+    # Non-formal until R1/R2 owner rulings: never a formal open-day conclusion.
+    calendar_product_formal: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    company: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    share_class: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    manager_names: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    manager_since: Mapped[date | None] = mapped_column(Date, nullable=True)
+    scale_cny: Mapped[Decimal | None] = mapped_column(Numeric(24, 2), nullable=True)
+    scale_as_of: Mapped[date | None] = mapped_column(Date, nullable=True)
+    benchmark_name: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    risk_level: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="ACTIVE", index=True)
+    # ACTIVE/LIQUIDATED/MERGED/TRANSFORMED/SUSPENDED_SUBSCRIPTION/SUSPENDED/UNKNOWN
+    status_event_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    management_fee_pct: Mapped[Decimal | None] = mapped_column(Numeric(8, 4), nullable=True)
+    custody_fee_pct: Mapped[Decimal | None] = mapped_column(Numeric(8, 4), nullable=True)
+    subscription_fee_pct: Mapped[Decimal | None] = mapped_column(Numeric(8, 4), nullable=True)
+    redemption_fee_pct: Mapped[Decimal | None] = mapped_column(Numeric(8, 4), nullable=True)
+    source: Mapped[str] = mapped_column(String(60), nullable=False)
+    source_record_id: Mapped[str] = mapped_column(String(120), nullable=False, index=True)
+    version: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    raw_payload_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    available_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    available_at_basis: Mapped[str] = mapped_column(String(40), nullable=False, default="UNKNOWN")
+    basis_level: Mapped[str] = mapped_column(String(1), nullable=False, default="D")
+    quality_status: Mapped[str] = mapped_column(String(24), nullable=False, default="UNKNOWN")
+    detail: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    __table_args__ = (
+        CheckConstraint("valid_to IS NULL OR valid_to > valid_from", name="ck_q2_profile_interval"),
+        CheckConstraint("valid_from_basis IN ('DISCLOSED','OBSERVED')", name="ck_q2_profile_vfb"),
+        CheckConstraint("(available_at IS NULL) = (basis_level = 'D')", name="ck_q2_profile_avail_d"),
+        CheckConstraint("NOT calendar_product_formal OR calendar_product_confidence = 'VERIFIED'",
+                        name="ck_q2_profile_cal_formal"),
+        Index("uq_q2_profile_current", "fund_code", unique=True,
+              postgresql_where=__import__("sqlalchemy").text("valid_to IS NULL"),
+              sqlite_where=__import__("sqlalchemy").text("valid_to IS NULL")),
+        Index("ix_q2_profile_fund_valid", "fund_code", "valid_from"),
+    )
+
+
+class Quant2FundProfileObservation(Base):
+    """Raw profile observation log (D02-A A1/A3): every enrich observation is
+    retained, including same-day conflicts quarantined instead of silently
+    overwriting (date intervals cannot express same-day change order)."""
+    __tablename__ = "quant2_fund_profile_observations"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    fund_code: Mapped[str] = mapped_column(String(12), nullable=False, index=True)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    source: Mapped[str] = mapped_column(String(60), nullable=False)
+    outcome: Mapped[str] = mapped_column(String(32), nullable=False)
+    # NEW_VERSION/UNCHANGED/SAME_DAY_CONFLICT/CROSS_SOURCE_CONFLICT/INVALID
+    raw_payload: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    raw_payload_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    profile_version_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    detail: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class Quant2FundNavVersion(Base):
+    """Append-only NAV versions (D02-A A4). Revisions are new rows; the
+    legacy quant2_fund_nav row is only a current materialisation.
+    Production PIT uses available_at/basis (A/B only); ASSUMED_T_PLUS_N
+    research values live in assumed_* fields and never upgrade basis.
+    A revision never reuses an earlier version's assumed available_at."""
+    __tablename__ = "quant2_fund_nav_versions"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    fund_code: Mapped[str] = mapped_column(String(12), ForeignKey("quant2_funds.code", ondelete="RESTRICT"), nullable=False, index=True)
+    nav_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    unit_nav: Mapped[Decimal] = mapped_column(Numeric(18, 6), nullable=False)
+    accumulated_nav: Mapped[Decimal | None] = mapped_column(Numeric(18, 6), nullable=True)
+    daily_growth_pct: Mapped[Decimal | None] = mapped_column(Numeric(10, 4), nullable=True)
+    source: Mapped[str] = mapped_column(String(60), nullable=False)
+    source_record_id: Mapped[str] = mapped_column(String(160), nullable=False, index=True)
+    version: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    raw_payload_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    disclosed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    disclosed_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    available_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    available_at_basis: Mapped[str] = mapped_column(String(40), nullable=False, default="UNKNOWN")
+    basis_level: Mapped[str] = mapped_column(String(1), nullable=False, default="D")
+    assumed_available_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    assumed_n: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    assumed_calendar_basis: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    is_revision: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    quality_status: Mapped[str] = mapped_column(String(24), nullable=False, default="UNKNOWN")
+    detail: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    __table_args__ = (
+        CheckConstraint("unit_nav > 0", name="ck_q2_navver_positive"),
+        CheckConstraint("(available_at IS NULL) = (basis_level = 'D')", name="ck_q2_navver_avail_d"),
+        Index("ix_q2_navver_fund_date_avail", "fund_code", "nav_date", "available_at"),
+    )
+
+
+class Quant2FundDividend(Base):
+    """Dividend events (D02-A A5). Upstream per-10-shares amount converted to
+    per-share; original unit/value retained verbatim."""
+    __tablename__ = "quant2_fund_dividends"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    fund_code: Mapped[str] = mapped_column(String(12), ForeignKey("quant2_funds.code", ondelete="RESTRICT"), nullable=False, index=True)
+    record_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    ex_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    pay_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    cash_per_share: Mapped[Decimal] = mapped_column(Numeric(18, 8), nullable=False)
+    raw_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 8), nullable=True)
+    raw_unit: Mapped[str] = mapped_column(String(40), nullable=False, default="PER_10_SHARES")
+    raw_text: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    share_conversion_factor: Mapped[Decimal | None] = mapped_column(Numeric(18, 8), nullable=True)
+    source: Mapped[str] = mapped_column(String(60), nullable=False)
+    source_record_id: Mapped[str] = mapped_column(String(160), nullable=False, index=True)
+    version: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    raw_payload_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    available_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    available_at_basis: Mapped[str] = mapped_column(String(40), nullable=False, default="UNKNOWN")
+    basis_level: Mapped[str] = mapped_column(String(1), nullable=False, default="D")
+    quality_status: Mapped[str] = mapped_column(String(24), nullable=False, default="UNKNOWN")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    __table_args__ = (
+        UniqueConstraint("fund_code", "ex_date", "source", "raw_payload_hash", name="uq_q2_dividend"),
+        CheckConstraint("cash_per_share >= 0", name="ck_q2_dividend_nonneg"),
+    )
+
+
+class Quant2FundFeeTier(Base):
+    """Versioned fee tiers (D02-A A6). Current snapshots never backfill
+    history; parse failures are quarantined rows, cost stays incomplete."""
+    __tablename__ = "quant2_fund_fee_tiers"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    fund_code: Mapped[str] = mapped_column(String(12), ForeignKey("quant2_funds.code", ondelete="RESTRICT"), nullable=False, index=True)
+    fee_type: Mapped[str] = mapped_column(String(24), nullable=False, index=True)  # SUBSCRIPTION/REDEMPTION
+    amount_min_cny: Mapped[Decimal | None] = mapped_column(Numeric(24, 2), nullable=True)
+    amount_max_cny: Mapped[Decimal | None] = mapped_column(Numeric(24, 2), nullable=True)
+    holding_days_min: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    holding_days_max: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    rate_pct: Mapped[Decimal | None] = mapped_column(Numeric(8, 4), nullable=True)
+    fixed_fee_cny: Mapped[Decimal | None] = mapped_column(Numeric(24, 2), nullable=True)
+    original_rate_pct: Mapped[Decimal | None] = mapped_column(Numeric(8, 4), nullable=True)
+    discounted_rate_pct: Mapped[Decimal | None] = mapped_column(Numeric(8, 4), nullable=True)
+    raw_text: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    valid_from: Mapped[date] = mapped_column(Date, nullable=False)
+    valid_to: Mapped[date | None] = mapped_column(Date, nullable=True)
+    valid_from_basis: Mapped[str] = mapped_column(String(16), nullable=False, default="OBSERVED")
+    source: Mapped[str] = mapped_column(String(60), nullable=False)
+    raw_payload_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    available_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    available_at_basis: Mapped[str] = mapped_column(String(40), nullable=False, default="UNKNOWN")
+    basis_level: Mapped[str] = mapped_column(String(1), nullable=False, default="D")
+    quality_status: Mapped[str] = mapped_column(String(24), nullable=False, default="UNKNOWN")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    __table_args__ = (
+        CheckConstraint("valid_to IS NULL OR valid_to > valid_from", name="ck_q2_fee_interval"),
+        CheckConstraint("fee_type IN ('SUBSCRIPTION','REDEMPTION')", name="ck_q2_fee_type"),
+    )

@@ -235,3 +235,68 @@ class AkshareProvider(DataProvider):
                 weight_pct=_dec(r.get("占净值比例")), shares=_dec(r.get("持股数")),
                 market_value_cny=_dec(r.get("持仓市值")), disclosed_on=disclosed))
         return out
+    # --- D02-A probed interfaces (2026-12-18 live probe, akshare 1.20.81) ---
+    def get_fund_overview(self, code: str) -> FundRecord:
+        """fund_overview_em: 1x18 (name/type/scale+as_of/manager/fees/benchmark)."""
+        import re as _re
+        df = self._call("fund_overview_em", symbol=code)
+        if df is None or len(df) == 0:
+            raise ProviderUnavailable(f"fund {code}: overview empty")
+        r = df.iloc[0]
+        name = str(r.get("基金简称") or "").strip()
+        if not name or name == code:
+            raise ProviderUnavailable(f"fund {code}: overview no real name")
+        scale, scale_as_of = None, None
+        m = _re.search(r"([\d,.]+)\s*(亿|万)?元?.*?截止至：(\d{4})年(\d{2})月(\d{2})日",
+                       str(r.get("净资产规模") or ""))
+        if m:
+            mult = {"亿": Decimal(10) ** 8, "万": Decimal(10) ** 4}.get(m.group(2), Decimal(1))
+            scale = (_dec(m.group(1)) or Decimal(0)) * mult or None
+            scale_as_of = date(int(m.group(3)), int(m.group(4)), int(m.group(5)))
+        def _pct(col):
+            mm = _re.search(r"([\d.]+)\s*%", str(r.get(col) or ""))
+            return Decimal(mm.group(1)) if mm else None
+        est = _re.search(r"(\d{4})年(\d{2})月(\d{2})日", str(r.get("成立日期/规模") or ""))
+        return FundRecord(
+            code=code, name=name, fund_type=str(r.get("基金类型") or "") or None,
+            company=str(r.get("基金管理人") or "") or None,
+            manager=str(r.get("基金经理人") or "") or None,
+            established_on=date(int(est.group(1)), int(est.group(2)), int(est.group(3))) if est else None,
+            scale_cny=scale, scale_as_of=scale_as_of,
+            share_class=infer_share_class(name),
+            management_fee_pct=_pct("管理费率"), custody_fee_pct=_pct("托管费率"),
+            benchmark_name=str(r.get("业绩比较基准") or "") or None)
+    def get_fund_dividends(self, code: str) -> list[dict]:
+        """fund_open_fund_info_em 分红送配详情: 每10份派现金X元 (raw kept)."""
+        import re as _re
+        df = self._call("fund_open_fund_info_em", symbol=code, indicator="分红送配详情")
+        out = []
+        for _, r in df.iterrows():
+            raw_text = str(r.get("每10份分红") or "")
+            m = _re.search(r"每10份派现金\s*([\d.]+)\s*元", raw_text)
+            out.append({"record_date": _date(r.get("权益登记日")),
+                        "ex_date": _date(r.get("除息日")),
+                        "pay_date": _date(r.get("分红发放日")),
+                        "raw_amount": Decimal(m.group(1)) if m else None,
+                        "raw_unit": "PER_10_SHARES", "raw_text": raw_text})
+        return out
+    def get_fund_fee_tiers_raw(self, code: str) -> list[tuple[str, str, str]]:
+        """fund_fee_em 申购/赎回费率 raw (fee_type, scope, rate) rows."""
+        out = []
+        for fee_type, indicators, scope_col, rate_col in (
+                ("SUBSCRIPTION", ("申购费率", "申购费率（前端）"),
+                 "适用金额", "原费率|天天基金优惠费率"),
+                ("REDEMPTION", ("赎回费率",), "适用期限", "赎回费率")):
+            df, last_err = None, None
+            for indicator in indicators:
+                try:
+                    df = self._call("fund_fee_em", symbol=code, indicator=indicator)
+                    break
+                except ProviderUnavailable as e:
+                    last_err = e
+            if df is None:
+                raise last_err
+            for _, r in df.iterrows():
+                out.append((fee_type, str(r.get(scope_col) or ""),
+                            str(r.get(rate_col) or "")))
+        return out

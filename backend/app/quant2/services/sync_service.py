@@ -130,6 +130,13 @@ def sync_nav(db: Session, provider: DataProvider, codes: list[str],
                 profile.quality_status = "PASS"
             run.fetched += len(rows)
             findings = check_nav_series(code, rows)
+            # D02-A A4: append-only NAV versions for valid rows only;
+            # legacy row below is only the current materialisation.
+            from .fund_foundation_service import ingest_nav_versions
+            valid_rows = [r for r in rows if row_status(
+                findings, f"{code}:{r.nav_date.isoformat()}") != INVALID]
+            ingest_nav_versions(db, code, valid_rows, source=provider.name,
+                                observed_at=_now(), commit=False)
             for f in findings:
                 db.add(Quant2DataQuality(entity_type="fund_nav", entity_key=f["entity_key"],
                                          check_name=f["check"], status=f["status"],

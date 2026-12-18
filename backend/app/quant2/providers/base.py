@@ -24,6 +24,7 @@ class FundRecord:
     share_class: str | None = None
     management_fee_pct: Decimal | None = None; custody_fee_pct: Decimal | None = None
     subscription_fee_pct: Decimal | None = None; redemption_fee_pct: Decimal | None = None
+    benchmark_name: str | None = None; scale_as_of: date | None = None
 
 @dataclass
 class NavRecord:
