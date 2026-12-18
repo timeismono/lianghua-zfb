@@ -303,7 +303,58 @@ sys.exit(1 if problems else 0)
 Set-Content -Path (Join-Path $script:HelperDir "check_junit.py") `
   -Encoding ASCII -Value $checkJunitPy
 
-# Fixed required test nodes: the 28 D02-B04 corporate-action tests
+# D02-B04-R1 unified schema acceptance contract. This is the single
+# object list the Docker script verifies against the real PostgreSQL
+# system catalog; backend/tests/test_quant2_d02b04_r1_schema_contract.py
+# parses these exact entries and reconciles them with the ORM models
+# and migration 0023, so the three cannot drift silently again.
+# NOTE (R1 root cause): there is deliberately NO
+# ix_q2_factor_verify_identity index. The factor-evidence table has
+# no source/source_record_id/version columns and its query path is
+# security_id (covered by ix_..._security_id and the PIT composite);
+# ck_q2_factor_verify_identity is a CHECK constraint, verified below
+# as CHECK, never as an index.
+$script:SchemaContract = @(
+  "TABLE|public|quant2_corporate_action_versions",
+  "TABLE|public|quant2_factor_verification_evidence",
+  "PK|public|quant2_corporate_action_versions|quant2_corporate_action_versions_pkey|id",
+  "PK|public|quant2_factor_verification_evidence|quant2_factor_verification_evidence_pkey|id",
+  "INDEX|public|quant2_corporate_action_versions|ix_q2_corp_action_identity|source,source_record_id,version|nonunique|btree",
+  "INDEX|public|quant2_corporate_action_versions|ix_q2_corp_action_pit|security_id,ex_date,available_at|nonunique|btree",
+  "INDEX|public|quant2_corporate_action_versions|ix_quant2_corporate_action_versions_code|code|nonunique|btree",
+  "INDEX|public|quant2_corporate_action_versions|ix_quant2_corporate_action_versions_collection_run_id|collection_run_id|nonunique|btree",
+  "INDEX|public|quant2_corporate_action_versions|ix_quant2_corporate_action_versions_ex_date|ex_date|nonunique|btree",
+  "INDEX|public|quant2_corporate_action_versions|ix_quant2_corporate_action_versions_market|market|nonunique|btree",
+  "INDEX|public|quant2_corporate_action_versions|ix_quant2_corporate_action_versions_raw_payload_hash|raw_payload_hash|nonunique|btree",
+  "INDEX|public|quant2_corporate_action_versions|ix_quant2_corporate_action_versions_security_id|security_id|nonunique|btree",
+  "INDEX|public|quant2_corporate_action_versions|ix_quant2_corporate_action_versions_source|source|nonunique|btree",
+  "INDEX|public|quant2_corporate_action_versions|ix_quant2_corporate_action_versions_source_record_id|source_record_id|nonunique|btree",
+  "INDEX|public|quant2_factor_verification_evidence|ix_q2_factor_verify_pit|security_id,factor_effective_date,verification_cutoff|nonunique|btree",
+  "INDEX|public|quant2_factor_verification_evidence|ix_quant2_factor_verification_evidence_code|code|nonunique|btree",
+  "INDEX|public|quant2_factor_verification_evidence|ix_quant2_factor_verification_evidence_evidence_hash|evidence_hash|nonunique|btree",
+  "INDEX|public|quant2_factor_verification_evidence|ix_quant2_factor_verification_evidence_factor_effective_date|factor_effective_date|nonunique|btree",
+  "INDEX|public|quant2_factor_verification_evidence|ix_quant2_factor_verification_evidence_factor_version_id|factor_version_id|nonunique|btree",
+  "INDEX|public|quant2_factor_verification_evidence|ix_quant2_factor_verification_evidence_market|market|nonunique|btree",
+  "INDEX|public|quant2_factor_verification_evidence|ix_quant2_factor_verification_evidence_security_id|security_id|nonunique|btree",
+  "CHECK|public|quant2_corporate_action_versions|ck_q2_corp_action_avail_d",
+  "CHECK|public|quant2_corporate_action_versions|ck_q2_corp_action_cash_nonneg",
+  "CHECK|public|quant2_corporate_action_versions|ck_q2_corp_action_evidence",
+  "CHECK|public|quant2_corporate_action_versions|ck_q2_corp_action_identity",
+  "CHECK|public|quant2_corporate_action_versions|ck_q2_corp_action_market",
+  "CHECK|public|quant2_corporate_action_versions|ck_q2_corp_action_rights_price_pos",
+  "CHECK|public|quant2_corporate_action_versions|ck_q2_corp_action_status",
+  "CHECK|public|quant2_corporate_action_versions|ck_q2_corp_action_type",
+  "CHECK|public|quant2_corporate_action_versions|ck_q2_corp_action_verification",
+  "CHECK|public|quant2_factor_verification_evidence|ck_q2_factor_verify_formal_gate",
+  "CHECK|public|quant2_factor_verification_evidence|ck_q2_factor_verify_identity",
+  "CHECK|public|quant2_factor_verification_evidence|ck_q2_factor_verify_market",
+  "FKCOUNT|public|quant2_corporate_action_versions|0",
+  "FKCOUNT|public|quant2_factor_verification_evidence|0",
+  "UNIQUECOUNT|public|quant2_corporate_action_versions|0",
+  "UNIQUECOUNT|public|quant2_factor_verification_evidence|0"
+)
+
+# Fixed required test nodes: 28 D02-B04 + 9 D02-B04-R1 contract tests
 # (JUnit expected must equal seen). Script-static test reads this
 # script via the hash-verified read-only mount at
 # $env:D02B04_ACCEPTANCE_SCRIPT inside the test container.
@@ -335,7 +386,16 @@ $script:RequiredNodes = @(
   "tests/test_quant2_d02b04_corp_action.py::test_b04_migration_head_roundtrip_nonempty_blocked",
   "tests/test_quant2_d02b04_corp_action.py::test_b04_pg_constraints_real",
   "tests/test_quant2_d02b04_corp_action.py::test_b04_frozen_spec_unchanged",
-  "tests/test_quant2_d02b04_corp_action.py::test_b04_script_nodes_and_head"
+  "tests/test_quant2_d02b04_corp_action.py::test_b04_script_nodes_and_head",
+  "tests/test_quant2_d02b04_r1_schema_contract.py::test_b04r1_contract_objects_exist_in_orm",
+  "tests/test_quant2_d02b04_r1_schema_contract.py::test_b04r1_contract_object_types_distinct",
+  "tests/test_quant2_d02b04_r1_schema_contract.py::test_b04r1_contract_schema_and_table",
+  "tests/test_quant2_d02b04_r1_schema_contract.py::test_b04r1_contract_index_columns_order",
+  "tests/test_quant2_d02b04_r1_schema_contract.py::test_b04r1_orm_migration_consistent",
+  "tests/test_quant2_d02b04_r1_schema_contract.py::test_b04r1_pg_catalog_matches_contract",
+  "tests/test_quant2_d02b04_r1_schema_contract.py::test_b04r1_wrong_index_name_detected",
+  "tests/test_quant2_d02b04_r1_schema_contract.py::test_b04r1_missing_index_not_pass",
+  "tests/test_quant2_d02b04_r1_schema_contract.py::test_b04r1_script_nodes_match_actual"
 )
 $script:NodesFile = Join-Path $script:HelperDir "required_nodes.txt"
 Set-Content -Path $script:NodesFile -Encoding ASCII `
@@ -432,6 +492,8 @@ function Build-Manifest {
                       "backend/tests/test_quant2_d02b03_stock.py",
                       "backend/alembic/versions/0019_quant2_d02b01_index.py",
                       "backend/alembic/versions/0020_quant2_d02b02_etf.py",
+                      "backend/alembic/versions/0021_quant2_d02b02_r1.py",
+                      "backend/tests/test_quant2_d02b04_r1_schema_contract.py",
                       "backend/alembic/versions/0022_quant2_d02b03_stock.py",
                       "backend/tests/test_quant2_d02b04_corp_action.py",
                       "backend/alembic/versions/0023_quant2_d02b04_corp_action.py",
@@ -524,6 +586,8 @@ try {
                       "backend/tests/test_quant2_d02b03_stock.py",
                      "backend/alembic/versions/0019_quant2_d02b01_index.py",
                      "backend/alembic/versions/0020_quant2_d02b02_etf.py",
+                     "backend/alembic/versions/0021_quant2_d02b02_r1.py",
+                     "backend/tests/test_quant2_d02b04_r1_schema_contract.py",
                      "backend/alembic/versions/0022_quant2_d02b03_stock.py",
                      "backend/tests/test_quant2_d02b04_corp_action.py",
                      "backend/alembic/versions/0023_quant2_d02b04_corp_action.py")) {
@@ -546,7 +610,7 @@ try {
     Assert-True ($null -ne $hit) `
       ("test file reads D02B04_PG_TEST_URL " + $rel)
   }
-  Assert-True (@($script:RequiredNodes).Count -eq 28) "exactly 28 required D02-B04 nodes"
+  Assert-True (@($script:RequiredNodes).Count -eq 37) "exactly 37 required D02-B04+R1 nodes"
   $dockerVer = Invoke-Native "docker version" "docker" @(
     "version", "--format", "{{.Server.Version}}")
   $script:DockerOk = $true
@@ -814,32 +878,72 @@ try {
   [void](Invoke-Candidate "alembic check after roundtrip" @(
     "-m", "alembic", "check") $null)
 
-  # ---- real B04 constraints at head (checks + PIT indexes) ----
-  $n = Iso-Sql $TestDb ("select count(*) from " +
-    "information_schema.tables where table_schema='public' " +
-    "and table_name in " + $d02Tables)
-  Assert-True ($n -eq "2") "two D02-B04 tables exist at head"
-  foreach ($idx in @("ix_q2_corp_action_pit",
-                     "ix_q2_corp_action_identity",
-                     "ix_q2_factor_verify_pit",
-                     "ix_q2_factor_verify_identity")) {
-    $idxDef = Iso-Sql $TestDb ("select indexdef from pg_indexes " +
-      "where indexname = '" + $idx + "'")
-    Log-Line ("pit_indexdef " + $idx + "=" + $idxDef)
-    Assert-True ($idxDef -match 'CREATE INDEX') ($idx + " is an index")
+  # ---- D02-B04-R1 schema contract vs real PG system catalog ----
+  # Every entry is verified with its exact object TYPE, schema,
+  # table and (for indexes/PK) ordered columns. A CHECK constraint
+  # can never satisfy an INDEX entry and vice versa.
+  foreach ($entry in $script:SchemaContract) {
+    $f = @($entry -split "\|")
+    $kind = $f[0]
+    if ($kind -eq "TABLE") {
+      $n = Iso-Sql $TestDb ("select count(*) from " +
+        "information_schema.tables where table_schema='" + $f[1] +
+        "' and table_name='" + $f[2] + "'")
+      Assert-True ($n -eq "1") ("contract table exists " + $entry)
+    } elseif ($kind -eq "INDEX") {
+      $sql = "select n.nspname||'|'||t.relname||'|'||i.relname||'|'||" +
+        "string_agg(a.attname,',' order by k.ord)||'|'||" +
+        "case when x.indisunique then 'unique' else 'nonunique' end||" +
+        "'|'||am.amname from pg_index x " +
+        "join pg_class i on i.oid=x.indexrelid " +
+        "join pg_class t on t.oid=x.indrelid " +
+        "join pg_namespace n on n.oid=t.relnamespace " +
+        "join pg_am am on am.oid=i.relam " +
+        "cross join lateral unnest(x.indkey) with ordinality " +
+        "as k(attnum,ord) " +
+        "join pg_attribute a on a.attrelid=t.oid and a.attnum=k.attnum " +
+        "where i.relname='" + $f[3] + "' group by 1,2,3,5,6"
+      $got = Iso-Sql $TestDb $sql
+      $want = $f[1] + "|" + $f[2] + "|" + $f[3] + "|" + $f[4] +
+        "|" + $f[5] + "|" + $f[6]
+      Log-Line ("contract_index " + $entry + " catalog=" + $got)
+      Assert-True ($got -eq $want) ("contract index exact " + $entry)
+    } elseif ($kind -eq "CHECK" -or $kind -eq "PK") {
+      $ctype = "c"
+      if ($kind -eq "PK") { $ctype = "p" }
+      $sql = "select n.nspname||'|'||t.relname||'|'||c.conname " +
+        "from pg_constraint c join pg_class t on t.oid=c.conrelid " +
+        "join pg_namespace n on n.oid=t.relnamespace " +
+        "where c.conname='" + $f[3] + "' and c.contype::text='" +
+        $ctype + "'"
+      $got = Iso-Sql $TestDb $sql
+      $want = $f[1] + "|" + $f[2] + "|" + $f[3]
+      Assert-True ($got -eq $want) ("contract constraint exact " + $entry)
+      if ($kind -eq "PK") {
+        $cols = Iso-Sql $TestDb ("select string_agg(a.attname,',' " +
+          "order by k.ord) from pg_constraint c " +
+          "join pg_class t on t.oid=c.conrelid " +
+          "cross join lateral unnest(c.conkey) with ordinality " +
+          "as k(attnum,ord) join pg_attribute a " +
+          "on a.attrelid=t.oid and a.attnum=k.attnum " +
+          "where c.conname='" + $f[3] + "'")
+        Assert-True ($cols -eq $f[4]) ("contract pk columns " + $entry)
+      }
+    } elseif ($kind -eq "FKCOUNT" -or $kind -eq "UNIQUECOUNT") {
+      $ctype = "f"
+      if ($kind -eq "UNIQUECOUNT") { $ctype = "u" }
+      $n = Iso-Sql $TestDb ("select count(*) from pg_constraint c " +
+        "join pg_class t on t.oid=c.conrelid " +
+        "join pg_namespace n on n.oid=t.relnamespace " +
+        "where n.nspname='" + $f[1] + "' and t.relname='" + $f[2] +
+        "' and c.contype::text='" + $ctype + "'")
+      Assert-True ($n -eq $f[3]) ("contract count exact " + $entry)
+    } else {
+      throw ("ASSERT FAILED: unknown schema contract kind " + $entry)
+    }
   }
-  foreach ($ck in @("ck_q2_corp_action_avail_d",
-                    "ck_q2_corp_action_type",
-                    "ck_q2_corp_action_identity",
-                    "ck_q2_corp_action_evidence",
-                    "ck_q2_corp_action_verification",
-                    "ck_q2_factor_verify_formal_gate",
-                    "ck_q2_corp_action_cash_nonneg",
-                    "ck_q2_factor_verify_identity")) {
-    $n = Iso-Sql $TestDb ("select count(*) from pg_constraint " +
-      "where conname = '" + $ck + "' and contype::text = 'c'")
-    Assert-True ($n -eq "1") ("check constraint exists " + $ck)
-  }
+  Log-Line ("ASSERT PASS: schema contract entries verified " +
+    @($script:SchemaContract).Count)
 
   # ---- required tests, JUnit exported to controlled host dir ----
   $pytestArgs = @("-m", "pytest") + $script:RequiredNodes + @(
