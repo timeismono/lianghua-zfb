@@ -114,6 +114,22 @@ SOURCE_INTERFACES = {
                    "upstream_authorisation": "UNVERIFIED"},
 }
 
+# Provider label != independent upstream. Two labels fed by the same
+# upstream (e.g. akshare_sina and sina) are ONE source for cross-source
+# evidence. Unregistered sources have unverified independence and can
+# never count as dual-source agreement (R1.1 P1-01).
+SOURCE_UPSTREAMS = {
+    "akshare_sina": "sina", "sina": "sina",
+    "akshare_em": "eastmoney", "em": "eastmoney",
+    "eastmoney": "eastmoney",
+    "akshare_csindex": "csindex", "csindex": "csindex",
+    "akshare_cni": "cni", "cni": "cni",
+}
+
+
+def upstream_of(source: str) -> str | None:
+    return SOURCE_UPSTREAMS.get(source)
+
 
 def _aware(dt: datetime) -> datetime:
     return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
@@ -419,32 +435,60 @@ def _rel_agree(a, b, rel) -> bool:
     return denom > 0 and abs(a - b) / denom <= rel
 
 
-def bars_agree(rows: list) -> bool:
-    """Field-level cross-source agreement. OHLC/change_pct absolute
-    tolerances; volume/amount relative and only under identical known
-    units (different/unknown units are never compared directly, and a
-    structurally missing amount does not fabricate agreement -- it is
-    disclosed via field completeness, not counted as agreeing)."""
+def bars_agreement_detail(rows: list) -> dict:
+    """Field-level agreement detail (R1.1 P1-01).
+
+    FULL only when every registered field (OHLC, change_pct, volume,
+    amount) was actually compared within tolerance under identical
+    known units. Missing fields or unknown units are PARTIAL at best
+    -- never silently counted as agreeing, and never upgraded to a
+    complete-bar claim. Present-but-different known units, missing
+    OHLC, or any beyond-tolerance field is CONFLICT."""
+    compared, incomparable, conflict = [], [], []
     for field, tol in FIELD_TOLERANCES.items():
         vals = [getattr(r, field) for r in rows]
         if any(v is None for v in vals):
             if field in ("open", "high", "low", "close"):
-                return False
+                conflict.append(field)
+            else:
+                incomparable.append(field)
             continue
+        compared.append(field)
         if max(vals) - min(vals) > tol:
-            return False
+            conflict.append(field)
     for field, unit_field, rel in (("volume", "volume_unit", VOLUME_REL_TOLERANCE),
                                    ("amount", "amount_unit", AMOUNT_REL_TOLERANCE)):
         vals = [(getattr(r, field), getattr(r, unit_field)) for r in rows]
         present = [(v, u) for v, u in vals if v is not None]
-        if len(present) < 2:
+        if len(present) < len(vals) or len(present) < 2:
+            incomparable.append(field)
             continue
-        if len({u for _, u in present}) > 1 or present[0][1] == "UNKNOWN":
-            return False
+        units = {u for _, u in present}
+        if len(units) > 1:
+            conflict.append(field)  # different known units never compared
+            continue
+        if present[0][1] == "UNKNOWN":
+            incomparable.append(field)  # unverified unit: not agreement
+            continue
+        compared.append(field)
         base = present[0][0]
         if any(not _rel_agree(base, v, rel) for v, _ in present[1:]):
-            return False
-    return True
+            conflict.append(field)
+    if conflict:
+        status = "CONFLICT"
+    elif incomparable:
+        status = "PARTIAL_FIELDS_AGREED"
+    else:
+        status = "FULL_FIELDS_AGREED"
+    return {"status": status, "compared_fields": compared,
+            "incomparable_fields": incomparable,
+            "conflict_fields": conflict}
+
+
+def bars_agree(rows: list) -> bool:
+    """No field-level conflict (partial agreement is not a conflict,
+    but it is also not complete-bar agreement; see detail)."""
+    return bars_agreement_detail(rows)["status"] != "CONFLICT"
 
 
 def _approved_priorities(db: Session, on: date) -> dict[str, int]:
@@ -457,6 +501,78 @@ def _approved_priorities(db: Session, on: date) -> dict[str, int]:
         if r.effective_to is None or on < r.effective_to:
             out[r.source] = r.priority
     return out
+
+
+def _select_date(db: Session, td: date, rows: list) -> dict:
+    """Select one trade_date from rows already PIT-filtered for a
+    cutoff. Returns {"item": ...} or {"conflict": ...}. Cross-source
+    agreement requires >=2 distinct registered independent upstreams
+    and identical index/date/return-basis; partial-field agreement is
+    labelled partial and never counts as complete-bar agreement."""
+    by_source: dict[str, list] = {}
+    for r in rows:
+        by_source.setdefault(r.source, []).append(r)
+    winners = []
+    for source in sorted(by_source):
+        items_s = by_source[source]
+        top_avail = max(_aware(r.available_at) for r in items_s)
+        top = [r for r in items_s if _aware(r.available_at) == top_avail]
+        if len({r.raw_payload_hash for r in top}) > 1:
+            return {"conflict": {"trade_date": str(td),
+                                 "reason": "DATA_SOURCE_CONFLICT",
+                                 "detail": "same-time differing versions",
+                                 "sources": sorted(by_source)}}
+        winners.append(sorted(top, key=lambda r: r.id)[0])
+    if len({w.return_basis for w in winners}) > 1 or \
+            len({w.index_id for w in winners}) > 1:
+        return {"conflict": {"trade_date": str(td),
+                             "reason": "DATA_SOURCE_CONFLICT",
+                             "detail": "index/return-basis mismatch",
+                             "sources": sorted(w.source for w in winners)}}
+    detail = bars_agreement_detail(winners) if len(winners) > 1 else {
+        "status": "SINGLE_SOURCE", "compared_fields": [],
+        "incomparable_fields": [], "conflict_fields": []}
+    upstreams = [upstream_of(w.source) for w in winners]
+    independent = len({u for u in upstreams if u}) >= 2 and \
+        all(u is not None for u in upstreams)
+    if len(winners) > 1 and detail["status"] == "CONFLICT":
+        priorities = _approved_priorities(db, td)
+        if all(w.source in priorities for w in winners):
+            winners.sort(key=lambda w: (priorities[w.source], w.source, w.id))
+            return {"item": {"row": winners[0],
+                             "conflict_resolved_by_priority": True,
+                             "sources": sorted(w.source for w in winners),
+                             "upstreams": sorted({u for u in upstreams if u}),
+                             "cross_source_status": "CONFLICT_RESOLVED_BY_PRIORITY",
+                             "cross_source_agreed": False,
+                             "cross_source_partial_agreed": False,
+                             "compared_fields": detail["compared_fields"],
+                             "incomparable_fields": detail["incomparable_fields"],
+                             "conflict_fields": detail["conflict_fields"]}}
+        return {"conflict": {"trade_date": str(td),
+                             "reason": "DATA_SOURCE_CONFLICT",
+                             "sources": sorted(w.source for w in winners),
+                             "conflict_fields": detail["conflict_fields"]}}
+    if len(winners) == 1:
+        status = "SINGLE_SOURCE"
+    elif not independent:
+        status = ("SINGLE_UPSTREAM_MULTIPLE_PROVIDERS"
+                  if len({u for u in upstreams if u}) == 1
+                  and all(u is not None for u in upstreams)
+                  else "INDEPENDENCE_UNVERIFIED")
+    else:
+        status = detail["status"]
+    winners.sort(key=lambda w: (w.source, w.id))
+    return {"item": {"row": winners[0],
+                     "sources": sorted(w.source for w in winners),
+                     "upstreams": sorted({u for u in upstreams if u}),
+                     "cross_source_status": status,
+                     "cross_source_agreed": status == "FULL_FIELDS_AGREED",
+                     "cross_source_partial_agreed":
+                         status == "PARTIAL_FIELDS_AGREED",
+                     "compared_fields": detail["compared_fields"],
+                     "incomparable_fields": detail["incomparable_fields"],
+                     "conflict_fields": detail["conflict_fields"]}}
 
 
 def index_pit(db: Session, index_id: str, cutoff: datetime, *,
@@ -481,40 +597,11 @@ def index_pit(db: Session, index_id: str, cutoff: datetime, *,
         by_date.setdefault(r.trade_date, []).append(r)
     items, conflicts = [], []
     for td in sorted(by_date):
-        by_source: dict[str, list] = {}
-        for r in by_date[td]:
-            by_source.setdefault(r.source, []).append(r)
-        winners, same_time_conflict = [], False
-        for source in sorted(by_source):
-            items_s = by_source[source]
-            top_avail = max(_aware(r.available_at) for r in items_s)
-            top = [r for r in items_s if _aware(r.available_at) == top_avail]
-            if len({r.raw_payload_hash for r in top}) > 1:
-                same_time_conflict = True
-                break
-            winners.append(sorted(top, key=lambda r: r.id)[0])
-        if same_time_conflict:
-            conflicts.append({"trade_date": str(td),
-                              "reason": "DATA_SOURCE_CONFLICT",
-                              "detail": "same-time differing versions"})
-            continue
-        if len(winners) > 1 and not bars_agree(winners):
-            priorities = _approved_priorities(db, td)
-            if all(w.source in priorities for w in winners):
-                winners.sort(key=lambda w: (priorities[w.source], w.source, w.id))
-                chosen = winners[0]
-                items.append({"row": chosen,
-                              "conflict_resolved_by_priority": True,
-                              "sources": sorted(w.source for w in winners)})
-                continue
-            conflicts.append({"trade_date": str(td),
-                              "reason": "DATA_SOURCE_CONFLICT",
-                              "sources": sorted(w.source for w in winners)})
-            continue
-        winners.sort(key=lambda w: (w.source, w.id))
-        items.append({"row": winners[0],
-                      "sources": sorted(w.source for w in winners),
-                      "cross_source_agreed": len(winners) > 1})
+        out = _select_date(db, td, by_date[td])
+        if "item" in out:
+            items.append(out["item"])
+        else:
+            conflicts.append(out["conflict"])
     return {"index_id": index_id, "cutoff": cutoff.isoformat(),
             "items": items, "conflicts": conflicts,
             "research_eligible": bool(items) and not conflicts}
@@ -590,24 +677,72 @@ def calendar_reconciliation(db: Session, profile, collected_dates: set,
 def cross_source_evidence(primary_rows: list[dict],
                           secondary_rows: list[dict], *,
                           primary_source: str,
-                          secondary_source: str) -> dict:
-    """Field-level evidence over the actual common scope only.
+                          secondary_source: str,
+                          index_id: str | None = None,
+                          return_basis: str | None = None) -> dict:
+    """Field-level evidence over the actual common scope only (R1.1).
 
-    OHLC/change_pct compare under registered tolerances when both sides
-    carry the field. Volume/amount compare only under identical known
-    units; unknown/different units are incomparable, never agreement.
-    This records evidence scope; it does not upgrade any historical
+    Independence is by registered upstream, not provider label: the
+    same upstream on both sides is never dual-source evidence, and
+    unregistered sources are INDEPENDENCE_UNVERIFIED. Identity
+    (index_id / return_basis, when carried) must match; duplicate
+    same-date rows that disagree are isolated as conflicts, never
+    silently overwritten. FULL agreement requires every registered
+    field compared under identical known units; anything less is
+    PARTIAL. This records evidence; it never upgrades a historical
     row's basis level by itself."""
-    primary = {r["trade_date"]: r for r in primary_rows}
-    secondary = {r["trade_date"]: r for r in secondary_rows}
-    common = sorted(set(primary) & set(secondary))
-    agreed, conflicts, incomparable = [], [], []
+    up_p, up_s = upstream_of(primary_source), upstream_of(secondary_source)
+    independent = bool(up_p and up_s and up_p != up_s)
+    independence = ("INDEPENDENT_UPSTREAMS" if independent else
+                    "SAME_UPSTREAM" if up_p and up_p == up_s
+                    else "INDEPENDENCE_UNVERIFIED")
+
+    def _index(rows, side):
+        by_date, dup_conflicts, identity_conflicts = {}, [], []
+        for r in rows:
+            if index_id is not None and r.get("index_id") not in (None, index_id):
+                identity_conflicts.append({"trade_date": str(r["trade_date"]),
+                                           "side": side, "field": "index_id"})
+                continue
+            if return_basis is not None and r.get("return_basis") not in (None, return_basis):
+                identity_conflicts.append({"trade_date": str(r["trade_date"]),
+                                           "side": side, "field": "return_basis"})
+                continue
+            td = r["trade_date"]
+            if td in by_date:
+                prev = by_date[td]
+                keys = ("open", "high", "low", "close", "volume", "amount",
+                        "change_pct")
+                if any(prev.get(k) != r.get(k) for k in keys):
+                    dup_conflicts.append({"trade_date": str(td), "side": side})
+                    by_date[td] = None  # isolated, never overwritten
+                continue
+            by_date[td] = r
+        return by_date, dup_conflicts, identity_conflicts
+
+    primary, dup_p, id_p = _index(primary_rows, "primary")
+    secondary, dup_s, id_s = _index(secondary_rows, "secondary")
+    dup_conflicts = dup_p + dup_s
+    identity_conflicts = id_p + id_s
+    common = sorted(td for td in set(primary) & set(secondary)
+                    if primary[td] is not None and secondary[td] is not None)
+    full, partial, conflicts, incomparable = [], [], [], []
     fields_compared: dict[str, int] = {}
     for td in common:
         a, b = primary[td], secondary[td]
-        bad, compared = [], 0
+        if a.get("index_id") and b.get("index_id") and a["index_id"] != b["index_id"]:
+            identity_conflicts.append({"trade_date": str(td), "field": "index_id"})
+            continue
+        if a.get("return_basis") and b.get("return_basis") and a["return_basis"] != b["return_basis"]:
+            identity_conflicts.append({"trade_date": str(td), "field": "return_basis"})
+            continue
+        bad, compared, incomp = [], 0, []
         for field, tol in FIELD_TOLERANCES.items():
             if a.get(field) is None or b.get(field) is None:
+                if field in ("open", "high", "low", "close"):
+                    bad.append(field)
+                else:
+                    incomp.append(field)
                 continue
             compared += 1
             fields_compared[field] = fields_compared.get(field, 0) + 1
@@ -617,12 +752,16 @@ def cross_source_evidence(primary_rows: list[dict],
                 ("volume", "volume_unit", VOLUME_REL_TOLERANCE),
                 ("amount", "amount_unit", AMOUNT_REL_TOLERANCE)):
             if a.get(field) is None or b.get(field) is None:
+                incomp.append(field)
                 continue
             ua, ub = a.get(unit_field, "UNKNOWN"), b.get(unit_field, "UNKNOWN")
-            if ua == "UNKNOWN" or ua != ub:
+            if ua != ub and "UNKNOWN" not in (ua, ub):
+                bad.append(field)  # different known units: conflict
+                continue
+            if ua == "UNKNOWN" or ub == "UNKNOWN":
                 incomparable.append({"trade_date": str(td), "field": field,
-                                     "primary_unit": ua,
-                                     "secondary_unit": ub})
+                                     "primary_unit": ua, "secondary_unit": ub})
+                incomp.append(field)
                 continue
             compared += 1
             fields_compared[field] = fields_compared.get(field, 0) + 1
@@ -630,15 +769,30 @@ def cross_source_evidence(primary_rows: list[dict],
                 bad.append(field)
         if bad:
             conflicts.append({"trade_date": str(td), "fields": bad})
+        elif not independent:
+            pass  # same/unverified upstream: compared, never agreed
+        elif incomp:
+            partial.append(td)
         elif compared:
-            agreed.append(td)
+            full.append(td)
+    agreed = full + partial
     return {
         "primary_source": primary_source,
         "secondary_source": secondary_source,
+        "primary_upstream": up_p,
+        "secondary_upstream": up_s,
+        "independence_status": independence,
         "common_dates": len(common),
         "agreed_dates": len(agreed),
+        "full_agreed_dates": len(full),
+        "partial_agreed_dates": len(partial),
+        "agreement_status": ("FULL_FIELDS_AGREED" if full and not partial
+                             else "PARTIAL_FIELDS_AGREED" if agreed
+                             else "NO_AGREEMENT"),
         "conflict_dates": len(conflicts),
         "conflicts": conflicts,
+        "duplicate_conflicts": dup_conflicts,
+        "identity_conflicts": identity_conflicts,
         "conflict_rate": (len(conflicts) / len(common)) if common else None,
         "fields_compared": fields_compared,
         "incomparable_field_observations": len(incomparable),
@@ -688,15 +842,40 @@ def coverage_report(db: Session, *, cutoff: datetime | None = None) -> dict:
         # Five coverage bases, never conflated (R1 P1): B-level backfill
         # is current-visible only; historical PIT requires an A-level
         # ORIGINAL_RULE row available by its own market-close rule moment.
-        historical_dates = {
-            i["row"].trade_date for i in pit["items"]
-            if i["row"].basis_level == "A"
-            and i["row"].evidence_class == "ORIGINAL_RULE"
-            and i["row"].available_at is not None
-            and _aware(i["row"].available_at)
-            <= market_close_available(i["row"].trade_date)}
+        # Historical PIT (R1.1 P1-02): evaluate each trade_date at its
+        # own historical cutoff (just after the 16:00 rule moment),
+        # selecting among versions legally available then -- NOT the
+        # current latest version. A later revision therefore cannot
+        # erase originally-valid historical coverage, and B-level
+        # backfill (available at first observation, long after the
+        # historical cutoff) never counts.
+        rows_by_date: dict[date, list] = {}
+        for r in rows:
+            rows_by_date.setdefault(r.trade_date, []).append(r)
+        historical_dates = set()
+        for td, day_rows in rows_by_date.items():
+            hist_cutoff = market_close_available(td) + timedelta(microseconds=1)
+            if hist_cutoff > cutoff:
+                continue
+            eligible = [r for r in day_rows
+                        if r.quality_status in VALID_QUALITY
+                        and r.basis_level in ("A", "B")
+                        and r.available_at is not None
+                        and _aware(r.available_at) < hist_cutoff]
+            if not eligible:
+                continue
+            sel = _select_date(db, td, eligible)
+            if "item" not in sel:
+                continue
+            w = sel["item"]["row"]
+            if (w.basis_level == "A"
+                    and w.evidence_class == "ORIGINAL_RULE"
+                    and _aware(w.available_at) <= market_close_available(td)):
+                historical_dates.add(td)
         cross_dates = {i["row"].trade_date for i in pit["items"]
                        if i.get("cross_source_agreed")}
+        cross_partial_dates = {i["row"].trade_date for i in pit["items"]
+                               if i.get("cross_source_partial_agreed")}
         cal_start = min(qualified_dates) if qualified_dates else (
             min(collected_dates) if collected_dates else None)
         cal_end = max(qualified_dates) if qualified_dates else (
@@ -726,19 +905,34 @@ def coverage_report(db: Session, *, cutoff: datetime | None = None) -> dict:
             "CURRENT_VISIBLE_COVERAGE": _metric(
                 len(qualified_dates), len(collected_dates),
                 "production_pit_selected_at_cutoff_including_b_backfill"),
-            "HISTORICAL_PIT_COVERAGE": _metric(
-                len(historical_dates), len(qualified_dates),
-                "a_original_rule_available_by_market_close_only"),
+            "HISTORICAL_PIT_COVERAGE": {
+                **_metric(len(historical_dates), len(qualified_dates),
+                          "a_original_rule_selected_at_historical_cutoff"),
+                # Collected-share and authoritative-calendar completeness
+                # are different denominators, reported separately; the
+                # calendar ratio stays None (UNKNOWN) without formal
+                # expected-trading-day evidence.
+                "collected_denominator": len(collected_dates),
+                "collected_ratio": (len(historical_dates) / len(collected_dates)
+                                    if collected_dates else None),
+                "authoritative_expected_trading_days":
+                    calendar["expected_trading_days"],
+                "authoritative_ratio": (
+                    len(historical_dates) / calendar["expected_trading_days"]
+                    if calendar["expected_trading_days"] else None),
+                "calendar_status": calendar["status"]},
             "AUTHORITATIVE_CALENDAR_COVERAGE": _metric(
                 calendar["evidenced_days"], calendar["total_calendar_days"],
                 calendar["basis"]),
-            "CROSS_SOURCE_VERIFIED_COVERAGE": _metric(
-                len(cross_dates), len(qualified_dates),
-                "pit_dates_with_independent_sources_agreeing_field_level"),
+            "CROSS_SOURCE_VERIFIED_COVERAGE": {
+                **_metric(len(cross_dates), len(qualified_dates),
+                          "pit_dates_full_field_agreement_independent_upstreams"),
+                "partial_field_dates": len(cross_partial_dates),
+                "partial_basis": "partial_fields_agreed_not_complete_bar"},
         }
         if qualified_dates and len(cross_dates) == len(qualified_dates):
             cross_validation = "DUAL_SOURCE_VERIFIED"
-        elif cross_dates:
+        elif cross_dates or cross_partial_dates:
             cross_validation = "PARTIAL_DUAL_SOURCE"
         else:
             cross_validation = "INSUFFICIENT_SINGLE_SOURCE"
@@ -755,6 +949,7 @@ def coverage_report(db: Session, *, cutoff: datetime | None = None) -> dict:
             "coverage_bases": coverage_bases,
             "historical_pit_dates": len(historical_dates),
             "cross_source_verified_dates": len(cross_dates),
+            "cross_source_partial_dates": len(cross_partial_dates),
             "cross_source_verified": bool(cross_dates),
             "cross_validation": cross_validation,
             "calendar_reconciliation": calendar,
@@ -827,22 +1022,26 @@ def collect_index(db: Session, provider, index_id: str, *,
                 "error": run.error}
     fetched = datetime.now(timezone.utc)
     cross_dates = set()
-    if cross_rows:
-        mine = {r["trade_date"]: r for r in rows}
-        for cr in cross_rows:
-            mr = mine.get(cr["trade_date"])
-            if mr is None:
-                continue
-            probe = [type("B", (), {**{k: mr.get(k) for k in (
-                "open", "high", "low", "close", "volume", "amount",
-                "change_pct")}, "volume_unit": meta["volume_unit"],
-                "amount_unit": meta["amount_unit"]})(),
-                     type("B", (), {**{k: cr.get(k) for k in (
-                "open", "high", "low", "close", "volume", "amount",
-                "change_pct")}, "volume_unit": cr.get("volume_unit", "UNKNOWN"),
-                "amount_unit": cr.get("amount_unit", "UNKNOWN")})()]
-            if bars_agree(probe):
-                cross_dates.add(cr["trade_date"])
+    cross_evidence = None
+    if cross_rows and cross_source:
+        # Same-upstream or unverified-independence rows can never earn
+        # ORIGINAL_RULE for historical backfill (R1.1 P1-01).
+        cross_evidence = cross_source_evidence(
+            [{**r, "volume_unit": meta["volume_unit"],
+              "amount_unit": meta["amount_unit"]} for r in rows],
+            cross_rows, primary_source=source_kind,
+            secondary_source=cross_source, index_id=index_id,
+            return_basis="PRICE")
+        if cross_evidence["independence_status"] == "INDEPENDENT_UPSTREAMS":
+            bad = {c["trade_date"] for c in cross_evidence["conflicts"]}
+            bad |= {c["trade_date"]
+                    for c in cross_evidence["duplicate_conflicts"]}
+            bad |= {c["trade_date"]
+                    for c in cross_evidence["identity_conflicts"]}
+            mine = {r["trade_date"] for r in rows}
+            cross_dates = {r["trade_date"] for r in cross_rows
+                           if r["trade_date"] in mine
+                           and str(r["trade_date"]) not in bad}
     stats = ingest_index_daily(
         db, index_id, rows, source=source_kind, fetched_at=fetched,
         volume_unit=meta["volume_unit"], amount_unit=meta["amount_unit"],
@@ -858,7 +1057,8 @@ def collect_index(db: Session, provider, index_id: str, *,
     run.completed_at = datetime.now(timezone.utc)
     run.detail = {**run.detail, "ingest": stats,
                   "cross_source": cross_source,
-                  "cross_verified_dates": len(cross_dates)}
+                  "cross_verified_dates": len(cross_dates),
+                  "cross_evidence": cross_evidence}
     db.commit()
     return {"status": "SUCCESS", "run_id": run.id, "rows": len(rows),
             "ingest": stats}
