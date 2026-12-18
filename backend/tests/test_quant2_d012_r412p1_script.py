@@ -191,3 +191,65 @@ def test_manifest_completeness_and_pass_gate():
     # syntax precheck via the real PowerShell parser
     assert "Language.Parser]::ParseFile" in TEXT
     assert "0 syntax errors" in TEXT
+
+
+def test_snap_scalar_single_row_not_first_character():
+    # No call site may index a possibly-unrolled Snap-Query result.
+    assert "[0].Trim()" not in TEXT
+    assert "function Snap-Scalar($Sql, $Name)" in TEXT
+    assert "$rows = @(Snap-Query $Sql)" in TEXT
+    assert "$rows.Count -eq 1" in TEXT
+    assert "([string]$rows[0]).Trim()" in TEXT
+    # snapshot id, table digest, schema, constraints, alembic version
+    assert TEXT.count("Snap-Scalar ") >= 5
+    for label in ('"snapshot id"', '"table digest "',
+                  '"schema digest"', '"constraint digest"',
+                  '"alembic version"'):
+        assert label in TEXT, label
+
+    # Mirror of the PowerShell semantics: a single row unrolls to a
+    # bare string; @() collection keeps the whole value, while a
+    # naive [0] on the string would yield one character.
+    def snap_scalar(rows):
+        collected = [rows] if isinstance(rows, str) else list(rows)
+        assert len(collected) == 1
+        return str(collected[0]).strip()
+
+    snap_id = "00000003-0000001A-1"
+    assert snap_id[0] == "0"  # the old bug: first character only
+    assert snap_scalar(snap_id) == snap_id
+    assert snap_scalar(["  abc123  "]) == "abc123"
+    for bad in ([], ["a", "b"]):
+        try:
+            snap_scalar(bad)
+        except AssertionError:
+            pass
+        else:
+            raise AssertionError("multi/empty rows must fail")
+
+
+def test_isolated_volume_cleanup_no_prune_business_kept():
+    assert '@("rm", "-f", "-v", $PgContainer)' in TEXT
+    assert "prune" not in TEXT
+    assert "verify isolated volume gone" in TEXT
+    assert "isolated volume remains" in TEXT
+    assert "verify business volume kept" in TEXT
+    assert "business volume missing" in TEXT
+    assert "isolated volume is not a business volume" in TEXT
+    # volumes are captured per container, never enumerated globally
+    assert '"volume", "ls"' not in TEXT
+    assert '"volume", "rm"' not in TEXT
+
+
+def test_business_tmp_backup_cleanup_recorded_paths_only():
+    assert '$script:BizTmpFiles = @("/tmp/" + $backupName)' in TEXT
+    assert "remove business tmp backup" in TEXT
+    assert "verify business tmp backup gone" in TEXT
+    assert "refusing unrecorded tmp path" in TEXT
+    # no wildcard or recursive deletion inside the business container
+    assert "/tmp/*" not in TEXT
+    assert '"rm", "-rf"' not in TEXT
+    # controlled-dir formal backup is retained and verified, not deleted
+    assert "$script:RetainedBackup = $backupFile" in TEXT
+    assert "retained controlled backup kept" in TEXT
+    assert "retained controlled backup missing" in TEXT

@@ -54,6 +54,11 @@ $script:NetworkCreated = $false
 $script:MainOk = $false
 $script:CleanupOk = $false
 $script:Failure = ""
+$script:BizContainer = ""
+$script:PgVolumes = @()
+$script:BizVolumes = @()
+$script:BizTmpFiles = @()
+$script:RetainedBackup = ""
 
 New-Item -ItemType Directory -Force -Path $ControlDir | Out-Null
 
@@ -422,6 +427,28 @@ try {
     "--label", ("r412p1.run=" + $RunId),
     "--env-file", $pgCred, $bizImage))
   $script:PgStarted = $true
+  function Volume-Names($Container) {
+    $m = (Invoke-Native "inspect container mounts" "docker" @(
+      "inspect", "-f",
+      "{{range .Mounts}}{{.Type}}:{{.Name}} {{end}}",
+      $Container)).StdOut.Trim()
+    $names = @()
+    foreach ($tok in ($m -split "\s+")) {
+      if ($tok -like "volume:*") {
+        $n = $tok.Substring(7)
+        if ($n) { $names += $n }
+      }
+    }
+    return $names
+  }
+  $script:PgVolumes = @(Volume-Names $PgContainer)
+  $script:BizVolumes = @(Volume-Names $script:BizContainer)
+  foreach ($v in $script:PgVolumes) {
+    Assert-True ($script:BizVolumes -notcontains $v) `
+      "isolated volume is not a business volume"
+  }
+  Log-Line ("isolated_volumes=" +
+    ($script:PgVolumes -join ","))
   $ready = $false
   for ($i = 0; $i -lt 60; $i++) {
     $r = Invoke-Native "wait isolated postgres ready" "docker" @(
@@ -632,12 +659,24 @@ try {
     }
     return $lines
   }
+  # PowerShell unrolls a single-row Snap-Query result to a bare
+  # string, so (Snap-Query ...)[0] would index the first
+  # CHARACTER. Snap-Scalar collects explicitly with @(),
+  # asserts exactly one row, and converts to a trimmed string.
+  function Snap-Scalar($Sql, $Name) {
+    $rows = @(Snap-Query $Sql)
+    Assert-True ($rows.Count -eq 1) `
+      ("snapshot scalar single row: " + $Name)
+    return ([string]$rows[0]).Trim()
+  }
   $backupName = "backup-r412p1-" + $RunId + ".dump"
+  $script:BizTmpFiles = @("/tmp/" + $backupName)
   $backupFile = Join-Path $ControlDir $backupName
   try {
     [void](Snap-Query ("BEGIN TRANSACTION ISOLATION LEVEL " +
       "REPEATABLE READ READ ONLY;"))
-    $snapId = (Snap-Query "SELECT pg_export_snapshot();")[0].Trim()
+    $snapId = Snap-Scalar "SELECT pg_export_snapshot();" `
+      "snapshot id"
     Assert-True ($snapId -match '^[0-9A-Fa-f-]+$') `
       "exported a consistent snapshot id"
     Log-Line ("snapshot_id=" + $snapId)
@@ -654,19 +693,20 @@ try {
     $snapValues = @{}
     foreach ($t in $coverTables) {
       if ($present -contains $t) {
-        $snapValues[$t] = (Snap-Query ((Table-Digest-Sql $t) +
-          ";"))[0].Trim()
+        $snapValues[$t] = Snap-Scalar ((Table-Digest-Sql $t) +
+          ";") ("table digest " + $t)
       } else {
         $snapValues[$t] = $null
         Log-Line ("table_not_present table=" + $t)
       }
     }
-    $snapSchema = (Snap-Query ($schemaSql + ";"))[0].Trim()
-    $snapConstraints = (Snap-Query ($constraintSql + ";"))[0].Trim()
+    $snapSchema = Snap-Scalar ($schemaSql + ";") "schema digest"
+    $snapConstraints = Snap-Scalar ($constraintSql + ";") `
+      "constraint digest"
     $snapAlembic = $null
     if ($present -contains "alembic_version") {
-      $snapAlembic = (Snap-Query ("select version_num from " +
-        "alembic_version;"))[0].Trim()
+      $snapAlembic = Snap-Scalar ("select version_num from " +
+        "alembic_version;") "alembic version"
     }
     [void](Snap-Query "ROLLBACK;")
   } finally {
@@ -691,6 +731,7 @@ try {
     -Algorithm SHA256).Hash.ToLower()
   Log-Line ("backup_bytes=" + $backupItem.Length +
     " backup_sha256=" + $backupHash + " backup_path=" + $backupFile)
+  $script:RetainedBackup = $backupFile
 
   # Restore only into the isolated instance; reconcile exactly
   # against the same-snapshot values captured above.
@@ -770,16 +811,64 @@ catch {
 }
 finally {
   $cleanupErrors = @()
+  if ($script:BizContainer -and $script:BizTmpFiles.Count -gt 0) {
+    foreach ($f in $script:BizTmpFiles) {
+      try {
+        if ($f -notmatch ('^/tmp/backup-r412p1-' +
+            '[A-Za-z0-9-]+\.dump$')) {
+          $cleanupErrors += ("refusing unrecorded tmp path " + $f)
+          continue
+        }
+        [void](Invoke-Native "remove business tmp backup" "docker" `
+          @("exec", $script:BizContainer, "rm", "-f", "--", $f))
+        $chk = Invoke-Native "verify business tmp backup gone" `
+          "docker" @("exec", $script:BizContainer, "test",
+            "!", "-e", $f) -AllowExit @(0, 1)
+        if ($chk.ExitCode -ne 0) {
+          $cleanupErrors += ("business tmp backup remains " + $f)
+        } else {
+          Log-Line ("cleanup business tmp backup removed " + $f)
+        }
+      } catch {
+        $cleanupErrors += ("business tmp cleanup failed: " +
+          (Protect-Text $_.Exception.Message))
+      }
+    }
+  }
+  if ($script:RetainedBackup) {
+    if (Test-Path $script:RetainedBackup) {
+      Log-Line ("retained controlled backup kept " +
+        $script:RetainedBackup)
+    } else {
+      $cleanupErrors += "retained controlled backup missing"
+    }
+  }
   if ($script:PgStarted) {
     try {
       $r = Invoke-Native "remove isolated postgres container" "docker" `
-        @("rm", "-f", $PgContainer) -AllowExit @(0, 1)
+        @("rm", "-f", "-v", $PgContainer) -AllowExit @(0, 1)
       $chk = Invoke-Native "verify isolated container gone" "docker" `
         @("inspect", $PgContainer) -AllowExit @(0, 1)
       if ($chk.ExitCode -eq 0) {
         $cleanupErrors += "isolated container still exists"
       } else {
         Log-Line "cleanup isolated container removed"
+      }
+      foreach ($v in $script:PgVolumes) {
+        $vchk = Invoke-Native "verify isolated volume gone" "docker" `
+          @("volume", "inspect", $v) -AllowExit @(0, 1)
+        if ($vchk.ExitCode -eq 0) {
+          $cleanupErrors += ("isolated volume remains " + $v)
+        } else {
+          Log-Line ("cleanup isolated volume removed " + $v)
+        }
+      }
+      foreach ($v in $script:BizVolumes) {
+        $vchk = Invoke-Native "verify business volume kept" "docker" `
+          @("volume", "inspect", $v) -AllowExit @(0, 1)
+        if ($vchk.ExitCode -ne 0) {
+          $cleanupErrors += ("business volume missing " + $v)
+        }
       }
     } catch {
       $cleanupErrors += ("container cleanup failed: " +
@@ -819,8 +908,9 @@ finally {
   }
   if ($cleanupErrors.Count -eq 0) {
     $script:CleanupOk = $true
-    Log-Line ("ASSERT PASS: isolated container, network, and " +
-      "credential files cleaned")
+    Log-Line ("ASSERT PASS: isolated container and volumes, " +
+      "network, business tmp backup, and credential files " +
+      "cleaned; business volumes and retained backup kept")
   } else {
     foreach ($e in $cleanupErrors) {
       Log-Line ("CLEANUP FAILED: " + $e)
