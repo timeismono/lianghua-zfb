@@ -84,6 +84,7 @@ PREMIUM_BLOCKERS = (
     "PRICE_DATE_MISSING", "NAV_DATE_MISSING", "NAV_KIND_UNKNOWN",
     "IOPV_SESSION_UNKNOWN", "IOPV_SESSION_MISMATCH",
     "IOPV_FUTURE_OBSERVATION", "IOPV_NOT_GOVERNED",
+    "PRICE_TIME_IMPOSSIBLE", "NAV_TIME_IMPOSSIBLE",
 )
 
 SOURCE_INTERFACES = {
@@ -298,10 +299,20 @@ def _versioned_covering_winners(rows, query_date):
                     for r in top):
                 conflict = True
             slot_winners.append(sorted(top, key=lambda r: r.id)[0])
+        # R1.1: supersession is directional. A slot is superseded only
+        # by a strictly newer winner; an older correction must not kill
+        # a later re-correction back to the original valid_from
+        # (A->B->A / A->B->C->A would otherwise cancel both slots and
+        # leave no usable version). Same-time supersession does not
+        # decide: tied differing payloads stay conflicts below.
+        slot_by_vf = {str(w.valid_from): w for w in slot_winners}
         superseded = set()
         for w in slot_winners:
             for vf in (w.detail or {}).get("supersedes_valid_from") or []:
-                superseded.add(vf)
+                target = slot_by_vf.get(vf)
+                if target is not None and target is not w and \
+                        _aware(w.available_at) > _aware(target.available_at):
+                    superseded.add(vf)
         covering = [w for w in slot_winners
                      if str(w.valid_from) not in superseded
                      and w.valid_from <= query_date
@@ -417,14 +428,22 @@ def register_nav_identity_link(db: Session, etf_security_id: str, *,
     if (fund_code is None) != (relation_type == "UNKNOWN"):
         raise ValueError("UNKNOWN link requires fund_code=None and a known "
                          "link requires a fund_code")
+    # Blank evidence is no evidence (R1.1): whitespace-only source or
+    # currency evidence must not register as a verified link.
+    if not (evidence_source or "").strip():
+        raise ValueError("evidence_source must be non-blank")
+    if not (source or "").strip():
+        raise ValueError("source must be non-blank")
+    evidence_source = evidence_source.strip()
     if nav_currency is not None:
         nav_currency = nav_currency.strip().upper()
         if not re.fullmatch(r"[A-Z]{3}", nav_currency) \
                 or nav_currency == "UNKNOWN":
             raise ValueError("nav_currency must be a verified 3-letter code")
-        if not nav_currency_source:
+        if not (nav_currency_source or "").strip():
             raise ValueError("nav_currency requires nav_currency_source "
                              "(independent currency evidence)")
+        nav_currency_source = nav_currency_source.strip()
     if quality_status not in VALID_QUALITY + ("QUARANTINED", "INVALID"):
         raise ValueError(f"quality_status invalid: {quality_status}")
     if fund_code is not None:
@@ -442,8 +461,14 @@ def register_nav_identity_link(db: Session, etf_security_id: str, *,
             raise ValueError(
                 "feeder (ETF_LINK) fund must not be linked as the listed "
                 "ETF NAV identity")
-        if profile is not None and category not in (
-                "ETF", "QDII", "COMMODITY", "UNKNOWN"):
+        # R1.1: known non-ETF category is refused with or without a
+        # versioned profile; UNKNOWN category is not verified ETF
+        # identity and must stay UNKNOWN/BLOCKED, never auto-verified.
+        if category == "UNKNOWN":
+            raise ValueError(
+                "fund category UNKNOWN; NAV identity cannot be verified "
+                "without category evidence (stays UNKNOWN/BLOCKED)")
+        if category not in ("ETF", "QDII", "COMMODITY"):
             raise ValueError(
                 f"fund category {category} is not a listed-ETF category; "
                 "NAV identity link refused")
@@ -520,13 +545,25 @@ def register_nav_identity_link(db: Session, etf_security_id: str, *,
         available_at=available, available_at_basis=basis,
         basis_level=level, quality_status=quality_status,
         detail={"is_revision": latest is not None,
-                "supersedes_valid_from": supersedes})
+                "supersedes_valid_from": supersedes,
+                # Manual registration is evidenced assertion, not
+                # independently verified data; keep them distinct.
+                "evidence_class": "MANUAL_REGISTRATION",
+                "independently_verified": False,
+                "category_evidence": (
+                    "versioned_profile" if fund_code is not None
+                    and db.scalar(select(Quant2FundProfileVersion).where(
+                        Quant2FundProfileVersion.fund_code == fund_code,
+                        Quant2FundProfileVersion.valid_to.is_(None)))
+                    is not None else "archive_raw_type")})
     db.add(row)
     db.commit()
     return {"outcome": "NEW_VERSION", "etf_security_id": etf_security_id,
             "version": row.version, "basis_level": level,
             "relation_type": relation_type, "fund_code": fund_code,
-            "nav_currency": nav_currency}
+            "nav_currency": nav_currency,
+            "evidence_class": "MANUAL_REGISTRATION",
+            "independently_verified": False}
 
 
 def nav_identity_pit(db: Session, etf_security_id: str, query_date: date,
@@ -908,12 +945,48 @@ def compute_premium(*, premium_kind: str, cutoff: datetime,
             blockers.append(b)
 
     price_d, nav_d = _finite_decimal(price), _finite_decimal(nav)
+    # R1.1: visibility requires the observation itself to be knowable:
+    # observed strictly before cutoff, not available before observed,
+    # observation time known (IOPV), and no impossible date/available
+    # combination. Otherwise the numeric value is cleared entirely.
+    price_time_ok = nav_time_ok = True
+    cutoff_date_sh = cutoff.astimezone(SHANGHAI).date()
+    for side, obs, avail, obs_date in (
+            ("price", price_at, price_available_at, price_date),
+            ("nav", nav_at, nav_available_at, nav_date)):
+        ok = True
+        if premium_kind == "IOPV" and obs is None:
+            ok = False
+        if obs is not None:
+            if not _aware(obs) < cutoff:
+                ok = False
+            if avail is not None and _aware(avail) < _aware(obs):
+                ok = False
+            if obs_date is not None and _aware(obs).astimezone(
+                    SHANGHAI).date() != obs_date:
+                ok = False
+                _add("IOPV_TIME_MISMATCH" if premium_kind == "IOPV"
+                     else f"{side.upper()}_TIME_IMPOSSIBLE")
+        if premium_kind == "HISTORICAL_NAV":
+            if obs_date is not None and obs_date > cutoff_date_sh:
+                ok = False
+                _add("FUTURE_PRICE_LEAKAGE" if side == "price"
+                     else "FUTURE_NAV_LEAKAGE")
+            if obs_date is not None and avail is not None and \
+                    _aware(avail) < datetime.combine(
+                        obs_date, time(0, 0), tzinfo=SHANGHAI):
+                ok = False
+                _add(f"{side.upper()}_TIME_IMPOSSIBLE")
+        if side == "price":
+            price_time_ok = ok
+        else:
+            nav_time_ok = ok
     price_visible = price_d is not None and price_d > 0 \
         and price_available_at is not None \
-        and _aware(price_available_at) < cutoff
+        and _aware(price_available_at) < cutoff and price_time_ok
     nav_visible = nav_d is not None and nav_d > 0 \
         and nav_available_at is not None \
-        and _aware(nav_available_at) < cutoff
+        and _aware(nav_available_at) < cutoff and nav_time_ok
     if price is None:
         _add("PRICE_MISSING")
     elif price_d is None or price_d <= 0:
@@ -969,13 +1042,17 @@ def compute_premium(*, premium_kind: str, cutoff: datetime,
                 _add("IOPV_TIME_MISMATCH")
             if abs((p_at - n_at).total_seconds()) > iopv_tolerance_seconds:
                 _add("IOPV_TIME_MISMATCH")
+                price_visible = nav_visible = False
             if p_at.date() != n_at.date() and not (
                     price_session and price_session == nav_session):
                 _add("IOPV_TIME_MISMATCH")
+                price_visible = nav_visible = False
         if not price_session or not nav_session:
             _add("IOPV_SESSION_UNKNOWN")
+            price_visible = nav_visible = False
         elif price_session != nav_session:
             _add("IOPV_SESSION_MISMATCH")
+            price_visible = nav_visible = False
     premium = None
     if not blockers:
         premium = price_d / nav_d - Decimal(1)
