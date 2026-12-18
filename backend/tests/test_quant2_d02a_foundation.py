@@ -207,7 +207,13 @@ def test_dividend_per10_conversion_and_total_return_vectors(db_session_factory):
     # ex-div: unit 2.0 -> 1.1 after 0.9 cash; reinvested index flat
     navs = [(date(2021, 2, 24), Decimal("2.0")), (date(2021, 2, 25), Decimal("1.1"))]
     divs = [{"ex_date": date(2021, 2, 25), "cash_per_share": Decimal("0.9")}]
-    tr = svc.total_return_series(navs, divs, events_complete=True)
+    ev = {"source": "akshare", "coverage_from": date(2021, 1, 1),
+          "coverage_to": date(2021, 12, 31), "event_count": 1, "conflicts": [],
+          "events_hash": svc._hash([{"ex_date": date(2021, 2, 25),
+                                     "hash": None, "version": None}])}
+    # caller boolean alone never suffices (R1 P1-01)
+    assert svc.total_return_series(navs, divs, events_complete=True)["return_basis"] == "UNIT_NAV"
+    tr = svc.total_return_series(navs, divs, completeness_evidence=ev)
     assert tr["return_basis"] == "TOTAL_RETURN_REINVESTED"
     assert abs(tr["series"][1]["period_return"]) < Decimal("0.000001")
     # multiple dividends + share conversion factor
@@ -216,7 +222,10 @@ def test_dividend_per10_conversion_and_total_return_vectors(db_session_factory):
     divs2 = [{"ex_date": date(2021, 6, 1), "cash_per_share": Decimal("0"),
               "share_conversion_factor": Decimal("2")},
              {"ex_date": date(2021, 12, 1), "cash_per_share": Decimal("0.05")}]
-    tr2 = svc.total_return_series(navs2, divs2, events_complete=True)
+    ev2 = dict(ev, event_count=2, events_hash=svc._hash([
+        {"ex_date": date(2021, 6, 1), "hash": None, "version": None},
+        {"ex_date": date(2021, 12, 1), "hash": None, "version": None}]))
+    tr2 = svc.total_return_series(navs2, divs2, completeness_evidence=ev2)
     assert tr2["series"][1]["total_return_index"] == Decimal("1.0")
     assert abs(tr2["series"][2]["total_return_index"] - Decimal("1.0")) < Decimal("0.000001")
     # incomplete events -> UNIT_NAV, never TOTAL_RETURN
@@ -250,10 +259,15 @@ def test_coverage_distinguishes_and_dedupes_share_classes(db_session_factory):
     with db_session_factory() as db:
         _fund(db)
         _fund(db, code="110012", name="易方达优质精选混合(QDII)C")
-        rows = [_nav(date(2026, 1, 1) + timedelta(days=i), "1.0") for i in range(300)]
+        # auditable subject identity evidence (never name inference)
+        for code in ("110011", "110012"):
+            svc.observe_profile(db, code, _rec(subject_id="subj-110011",
+                                               subject_id_source="test-evidence"),
+                                source="akshare", observed_at=T0)
+        rows = [_nav(date(2026, 3, 1) + timedelta(days=i), "1.0") for i in range(300)]
         for code in ("110011", "110012"):
             svc.ingest_nav_versions(db, code, rows, source="akshare", observed_at=T0)
-        rep = svc.coverage_report(db)
+        rep = svc.coverage_report(db, as_of=date(2026, 12, 26))
         qdii = rep["categories"]["QDII"]
         assert qdii["profiles"] == 2
         assert qdii["qualified_subjects"] == 1  # share classes deduped
@@ -268,10 +282,14 @@ def test_foundation_api_default_off_404(client):
 
 # --- real PostgreSQL constraints (embedded, NOT Docker) --------------------------------
 def _pg_engine():
+    import os
+    from sqlalchemy import create_engine
+    url = os.environ.get("D02A_PG_TEST_URL")
+    if url:  # Docker acceptance: real isolated PostgreSQL, no embedded fallback
+        return None, create_engine(url)
     pgserver = pytest.importorskip("pgserver", reason="BLOCKED: embedded PostgreSQL unavailable")
     import tempfile
     srv = pgserver.get_server(tempfile.mkdtemp(prefix="d02a-pg-"))
-    from sqlalchemy import create_engine
     return srv, create_engine(srv.get_uri().replace(
         "postgresql://", "postgresql+psycopg://", 1))
 
@@ -282,7 +300,7 @@ def test_pg_exclusion_partial_unique_concurrency():
         # Real migration path (0016): exclusion constraint where btree_gist
         # exists, trigger+advisory-lock fallback where it does not.
         import os, subprocess, sys
-        env = dict(os.environ, DATABASE_URL=str(engine.url))
+        env = dict(os.environ, DATABASE_URL=engine.url.render_as_string(hide_password=False))
         r = subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"],
                            capture_output=True, text=True, env=env,
                            cwd=os.path.join(os.path.dirname(__file__), ".."))
@@ -321,4 +339,6 @@ def test_pg_exclusion_partial_unique_concurrency():
             assert len(currents) == 1
             assert results.count("NEW_VERSION") >= 1
     finally:
-        engine.dispose(); srv.cleanup()
+        engine.dispose()
+        if srv is not None:
+            srv.cleanup()

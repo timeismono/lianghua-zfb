@@ -1121,9 +1121,11 @@ class Quant2FundDividend(Base):
     basis_level: Mapped[str] = mapped_column(String(1), nullable=False, default="D")
     quality_status: Mapped[str] = mapped_column(String(24), nullable=False, default="UNKNOWN")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    # No hash unique: A->B->A dividend revisions are distinct versions of
+    # one logical identity (source_record_id + version), never blocked.
     __table_args__ = (
-        UniqueConstraint("fund_code", "ex_date", "source", "raw_payload_hash", name="uq_q2_dividend"),
         CheckConstraint("cash_per_share >= 0", name="ck_q2_dividend_nonneg"),
+        Index("ix_q2_dividend_identity", "source", "source_record_id", "version"),
     )
 
 
@@ -1147,14 +1149,18 @@ class Quant2FundFeeTier(Base):
     valid_to: Mapped[date | None] = mapped_column(Date, nullable=True)
     valid_from_basis: Mapped[str] = mapped_column(String(16), nullable=False, default="OBSERVED")
     source: Mapped[str] = mapped_column(String(60), nullable=False)
+    source_record_id: Mapped[str] = mapped_column(String(160), nullable=False, default="", index=True)
+    version: Mapped[str] = mapped_column(String(80), nullable=False, default="")
     raw_payload_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     available_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     available_at_basis: Mapped[str] = mapped_column(String(40), nullable=False, default="UNKNOWN")
     basis_level: Mapped[str] = mapped_column(String(1), nullable=False, default="D")
     quality_status: Mapped[str] = mapped_column(String(24), nullable=False, default="UNKNOWN")
+    detail: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
     __table_args__ = (
         CheckConstraint("valid_to IS NULL OR valid_to > valid_from", name="ck_q2_fee_interval"),
-        CheckConstraint("fee_type IN ('SUBSCRIPTION','REDEMPTION')", name="ck_q2_fee_type"),
+        # UNKNOWN only for quarantined parse failures retaining raw text.
+        CheckConstraint("fee_type IN ('SUBSCRIPTION','REDEMPTION','UNKNOWN')", name="ck_q2_fee_type"),
     )

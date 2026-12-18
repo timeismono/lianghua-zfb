@@ -75,22 +75,28 @@ def nav_pit(code: str, cutoff: datetime,
             mode: str = Query("production", pattern="^(production|assumed_research)$"),
             assumed_n: int | None = Query(None, ge=0, le=10),
             db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    rows = svc.nav_pit(db, code, cutoff, mode=mode, assumed_n=assumed_n)
+    out = svc.nav_pit_detailed(db, code, cutoff, mode=mode, assumed_n=assumed_n)
     return {"mode": mode, "assumed_n": assumed_n,
             "assumption_disclosure": ("ASSUMED_T_PLUS_N research only" if mode != "production" else None),
-            "items": [{"nav_date": str(r.nav_date), "unit_nav": str(r.unit_nav),
-                       "accumulated_nav": str(r.accumulated_nav) if r.accumulated_nav is not None else None,
-                       "available_at_basis": r.available_at_basis,
-                       "basis_level": r.basis_level, "is_revision": r.is_revision}
-                      for r in rows]}
+            "conflicts": out["conflicts"],
+            "items": [{"nav_date": str(i["row"].nav_date),
+                       "unit_nav": str(i["row"].unit_nav),
+                       "accumulated_nav": str(i["row"].accumulated_nav) if i["row"].accumulated_nav is not None else None,
+                       "available_at_basis": i["effective_basis"],
+                       "basis_level": i["effective_basis_level"],
+                       "effective_available_at": i["effective_available_at"].isoformat(),
+                       "assumed_n": i.get("assumed_n"),
+                       "assumed_calendar_basis": i.get("assumed_calendar_basis"),
+                       "is_revision": i["row"].is_revision}
+                      for i in out["items"]]}
 
 
 @router.get("/quant2/foundation/funds/{code}/dividends")
 def dividends(code: str, db: Session = Depends(get_db),
               user: User = Depends(get_current_user)):
-    rows = db.scalars(select(Quant2FundDividend).where(
-        Quant2FundDividend.fund_code == code).order_by(Quant2FundDividend.ex_date)).all()
-    return {"return_basis": "UNIT_NAV",
+    pit = svc.dividends_pit(db, code, datetime.now(timezone.utc))
+    rows = pit["items"]
+    return {"return_basis": "UNIT_NAV", "conflicts": pit["conflicts"],
             "note": "accumulated NAV is not TOTAL_RETURN without verified reconstruction",
             "items": [{"ex_date": str(r.ex_date), "record_date": str(r.record_date),
                        "pay_date": str(r.pay_date),
@@ -102,10 +108,10 @@ def dividends(code: str, db: Session = Depends(get_db),
 @router.get("/quant2/foundation/funds/{code}/fee-tiers")
 def fee_tiers(code: str, db: Session = Depends(get_db),
               user: User = Depends(get_current_user)):
-    rows = db.scalars(select(Quant2FundFeeTier).where(
-        Quant2FundFeeTier.fund_code == code,
-        Quant2FundFeeTier.valid_to.is_(None))).all()
-    return {"cost_status": svc.COST_MARKER if not rows else "TIERS_OBSERVED",
+    pit = svc.fee_tiers_pit(db, code, datetime.now(timezone.utc))
+    rows = pit["items"]
+    return {"cost_status": pit["cost_status"], "conflicts": pit["conflicts"],
+            "quarantined_count": pit["quarantined_count"],
             "items": [{"fee_type": r.fee_type, "rate_pct": str(r.rate_pct),
                        "fixed_fee_cny": str(r.fixed_fee_cny),
                        "amount_min_cny": str(r.amount_min_cny),
@@ -117,8 +123,9 @@ def fee_tiers(code: str, db: Session = Depends(get_db),
 
 
 @router.get("/quant2/foundation/coverage")
-def coverage(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    return svc.coverage_report(db)
+def coverage(as_of: date | None = None,
+             db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    return svc.coverage_report(db, as_of=as_of)
 
 
 class SyncFundIn(BaseModel):
@@ -141,8 +148,8 @@ def sync_dividends_fees(body: SyncFundIn, db: Session = Depends(get_db),
     provider, now = _provider(), datetime.now(timezone.utc)
     div = svc.ingest_dividends(db, body.code, provider.get_fund_dividends(body.code),
                                source=provider.name, observed_at=now)
-    tiers = [svc.parse_fee_tier_text(t, s, r)
-             for t, s, r in provider.get_fund_fee_tiers_raw(body.code)]
+    raw_rows = provider.get_fund_fee_tiers_raw(body.code)
+    tiers = [svc.parse_fee_tier_text(t, s, r) for t, s, r in raw_rows]
     fees = svc.ingest_fee_tiers(db, body.code, tiers, source=provider.name,
-                                observed_at=now)
+                                observed_at=now, raw_rows=raw_rows)
     return {"code": body.code, "dividends": div, "fee_tiers": fees}
