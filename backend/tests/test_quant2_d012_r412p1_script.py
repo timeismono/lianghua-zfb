@@ -478,3 +478,67 @@ def test_constraint_reconcile_script_contract():
     assert "constraints-restore.txt" in TEXT
     assert "/accept/constraint_reconcile.py" in TEXT
     assert '"constraint_reconcile.py"' in TEXT  # manifest helpers
+
+
+def _constraint_sql():
+    m = re.search(r"\$constraintSql = (.*?)\n  function Table-Digest",
+                  TEXT, re.S)
+    assert m, "constraintSql assignment not found"
+    return "".join(re.findall(r'"([^"]*)"', m.group(1)))
+
+
+def test_contype_cast_present_and_bare_form_absent():
+    # Owner-PC Docker PG 16.16 finding (Run 20261218091836-778849):
+    # text || pg_constraint.contype ("char") is ambiguous; the cast
+    # is required. Pin it so the fix cannot silently regress.
+    assert "c.contype::text || chr(31)" in TEXT
+    assert "c.contype || chr(31)" not in TEXT
+    assert "c.contype::text" in _constraint_sql()
+
+
+def test_constraint_sql_executes_on_real_postgresql(tmp_path):
+    """Execute the script's original structured constraint query on
+    a real PostgreSQL (embedded pgserver; NOT Docker, and not a
+    substitute for the owner-PC Docker acceptance already passed).
+    The pre-fix bare-contype form must fail with the ambiguous
+    operator error, proving the cast is load-bearing."""
+    import pytest
+    pgserver = pytest.importorskip(
+        "pgserver", reason="BLOCKED: embedded PostgreSQL "
+                           "unavailable; SQLite must not "
+                           "substitute for catalog SQL")
+    psycopg = pytest.importorskip("psycopg")
+    server = pgserver.get_server(str(tmp_path / "contype-pg"))
+    try:
+        with psycopg.connect(server.get_uri(),
+                             autocommit=True) as conn:
+            conn.execute(
+                "create table t (id int primary key, "
+                "status varchar check (status in "
+                "('active','inactive')), "
+                "constraint uq_t unique (status))")
+            conn.execute(
+                "create domain d_pos int check (value > 0)")
+            sql = _constraint_sql()
+            rows = [r[0].split(chr(31))
+                    for r in conn.execute(sql).fetchall()]
+            assert len(rows) == 4
+            assert all(len(r) == 10 for r in rows)
+            by_name = {r[4]: r for r in rows}
+            assert by_name["t_pkey"][5] == "p"
+            assert by_name["uq_t"][5] == "u"
+            assert by_name["t_status_check"][5] == "c"
+            assert by_name["d_pos_check"][1] == "domain"
+            assert by_name["d_pos_check"][5] == "c"
+            for r in rows:  # validated/deferrable/deferred + hex def
+                assert r[6] in ("true", "false")
+                assert r[7] in ("true", "false")
+                assert r[8] in ("true", "false")
+                bytes.fromhex(r[9])
+            old_sql = sql.replace("c.contype::text", "c.contype")
+            assert old_sql != sql
+            with pytest.raises(Exception) as excinfo:
+                conn.execute(old_sql).fetchall()
+            assert "not unique" in str(excinfo.value)
+    finally:
+        server.cleanup()

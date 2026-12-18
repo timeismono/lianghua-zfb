@@ -846,7 +846,7 @@ try {
     "when c.contypid <> 0 then 'domain' else 'other' end || " +
     "chr(31) || coalesce(rn.nspname, tn.nspname, '') || " +
     "chr(31) || coalesce(rc.relname, rt.typname, '') || " +
-    "chr(31) || c.conname || chr(31) || c.contype || chr(31) || " +
+    "chr(31) || c.conname || chr(31) || c.contype::text || chr(31) || " +
     "c.convalidated::text || chr(31) || " +
     "c.condeferrable::text || chr(31) || c.condeferred::text || " +
     "chr(31) || encode(convert_to(pg_get_constraintdef(c.oid), " +
