@@ -46,15 +46,20 @@ from app.models import (Quant2ConflictGovernanceVersion,
                         Quant2FactorVerificationEvidence,
                         Quant2SourceLineageVersion,
                         Quant2StockAdjustFactor, Quant2StockDailyVersion)
-from app.quant2.services.calendar_service import encode_source_record_id
+from app.quant2.services.calendar_service import (
+    decode_source_record_id, encode_source_record_id)
 from app.quant2.services.corporate_action_service import (
-    SAMPLE_ALLOWLIST, _aggregate_events, collect_corporate_actions)
+    SAMPLE_ALLOWLIST, SOURCE_INTERFACES, _aggregate_events,
+    collect_corporate_actions)
 from app.quant2.services.fund_foundation_service import _hash
 from app.quant2.services.stock_adjustment_service import (
     VALID_QUALITY, _aware, _finite, _next_version, collect_adjust_factors,
     collect_stock, parse_stock_identity)
 
-RULE_VERSION = "cross-source-v2"
+RULE_VERSION = "cross-source-v3"
+LEGACY_RULE_VERSIONS = ("cross-source-v2",)
+BOUND_MANIFEST_VERSION = 1
+EVIDENCE_DOMAINS = ("STOCK_DAILY", "ADJUST_FACTOR", "CORPORATE_ACTION")
 DATA_DOMAINS = ("STOCK_DAILY", "ADJUST_FACTOR", "CORPORATE_ACTION",
                 "FUND_NAV", "FUND_PROFILE", "ETF_DAILY", "INDEX_DAILY",
                 "COMMODITY", "UNKNOWN")
@@ -384,34 +389,53 @@ def _pit_visible(available_at, cutoff, *, basis_level=None,
     return True
 
 
-def _lineage_pick(rows, cutoff):
-    """Latest visible lineage version; same-instant differing claims
-    are a conflict sentinel (fail-closed), never an arbitrary pick."""
+def _lineage_pick_detail(rows, cutoff):
+    """Latest visible lineage version(s). Same-instant differing
+    claims are a conflict: every conflicting version is returned so
+    evidence can bind the complete proof, never an arbitrary pick."""
     vis = [r for r in rows if _pit_visible(
         r.available_at, cutoff, basis_level=r.basis_level)]
     if not vis:
-        return None, False
+        return None, False, []
     top = max(_aware(r.available_at) for r in vis)
-    winners = [r for r in vis if _aware(r.available_at) == top]
-    if len({r.raw_payload_hash for r in winners}) > 1:
-        return sorted(winners, key=lambda r: r.id)[0], True
-    return sorted(winners, key=lambda r: r.id)[0], False
+    winners = sorted(
+        [r for r in vis if _aware(r.available_at) == top],
+        key=lambda r: r.id)
+    conflict = len({r.raw_payload_hash for r in winners}) > 1
+    return winners[0], conflict, winners
 
 
-def _lineage_visible(db, provider_id, data_domain, cutoff):
+def _lineage_pick(rows, cutoff):
+    row, conflict, _winners = _lineage_pick_detail(rows, cutoff)
+    return row, conflict
+
+
+def _lineage_visible_detail(db, provider_id, data_domain, cutoff):
     rows = db.scalars(select(Quant2SourceLineageVersion).where(
         Quant2SourceLineageVersion.provider_id == provider_id,
         Quant2SourceLineageVersion.data_domain == data_domain)).all()
-    return _lineage_pick(rows, cutoff)
+    return _lineage_pick_detail(rows, cutoff)
 
 
-def _lineage_visible_any(db, provider_id, cutoff):
+def _lineage_visible(db, provider_id, data_domain, cutoff):
+    row, conflict, _winners = _lineage_visible_detail(
+        db, provider_id, data_domain, cutoff)
+    return row, conflict
+
+
+def _lineage_visible_any_detail(db, provider_id, cutoff):
     """Any-domain lineage: usable ONLY as negative evidence (same
     upstream => pseudo-independence), never to grant independence
     in a domain it does not describe."""
     rows = db.scalars(select(Quant2SourceLineageVersion).where(
         Quant2SourceLineageVersion.provider_id == provider_id)).all()
-    return _lineage_pick(rows, cutoff)
+    return _lineage_pick_detail(rows, cutoff)
+
+
+def _lineage_visible_any(db, provider_id, cutoff):
+    row, conflict, _winners = _lineage_visible_any_detail(
+        db, provider_id, cutoff)
+    return row, conflict
 
 
 def list_source_lineage(db: Session, cutoff: datetime | None = None):
@@ -446,31 +470,64 @@ def independence_assessment(db: Session, left_source: str,
     Same-instant conflicting lineage claims fail closed to UNKNOWN.
     Otherwise UNKNOWN and independent_source_count stays None."""
     cutoff = _aware(cutoff)
-    left, left_conflict = _lineage_visible(db, left_source,
-                                           data_domain, cutoff)
-    right, right_conflict = _lineage_visible(db, right_source,
-                                             data_domain, cutoff)
+    left, left_conflict, left_winners = _lineage_visible_detail(
+        db, left_source, data_domain, cutoff)
+    right, right_conflict, right_winners = _lineage_visible_detail(
+        db, right_source, data_domain, cutoff)
     # Negative evidence only: any-domain lineage may show both
     # providers reach the same upstream in another domain.
-    left_any, left_any_conflict = (left, left_conflict) if left \
-        else _lineage_visible_any(db, left_source, cutoff)
-    right_any, right_any_conflict = (right, right_conflict) if right \
-        else _lineage_visible_any(db, right_source, cutoff)
+    if left:
+        left_any, left_any_conflict, left_any_winners = (
+            left, left_conflict, left_winners)
+    else:
+        left_any, left_any_conflict, left_any_winners = \
+            _lineage_visible_any_detail(db, left_source, cutoff)
+    if right:
+        right_any, right_any_conflict, right_any_winners = (
+            right, right_conflict, right_winners)
+    else:
+        right_any, right_any_conflict, right_any_winners = \
+            _lineage_visible_any_detail(db, right_source, cutoff)
 
     def _bind(row):
         if row is None:
             return None
-        return {"id": row.id, "version": row.version,
+        return {"id": row.id, "provider_id": row.provider_id,
+                "version": row.version,
                 "data_domain": row.data_domain,
+                "interface": row.interface,
+                "source_family": row.source_family,
+                "source_role": row.source_role,
+                "semantic_basis": row.semantic_basis,
+                "units": row.units,
                 "upstream_source_id": row.upstream_source_id,
                 "independence_status": row.independence_status,
                 "independence_evidence_ref":
                 row.independence_evidence_ref,
                 "authorization_status": row.authorization_status,
                 "raw_payload_hash": row.raw_payload_hash,
+                "available_at_basis": row.available_at_basis,
+                "basis_level": row.basis_level,
                 "available_at": _aware(row.available_at).isoformat()
                 if row.available_at else None}
 
+    conflict_records = []
+    seen_conflicts = set()
+    for side, conflict, winners in (
+            ("left", left_conflict, left_winners),
+            ("right", right_conflict, right_winners),
+            ("left_any", left_any_conflict, left_any_winners),
+            ("right_any", right_any_conflict, right_any_winners)):
+        if conflict:
+            for row in winners:
+                # Domain-bound and any-domain views can surface the
+                # same conflicting versions; bind each record once.
+                key = (side.split("_")[0], row.id)
+                if key in seen_conflicts:
+                    continue
+                seen_conflicts.add(key)
+                conflict_records.append(
+                    {"side": side, **_bind(row)})
     detail = {
         "left_source": left_source, "right_source": right_source,
         "data_domain": data_domain,
@@ -482,6 +539,7 @@ def independence_assessment(db: Session, left_source: str,
         "lineage_conflict": bool(left_conflict or right_conflict
                                  or left_any_conflict
                                  or right_any_conflict),
+        "lineage_conflict_records": conflict_records,
         "lineage_visible_at_cutoff": bool(left and right)}
     same_upstream = bool(
         left_any is not None and right_any is not None
@@ -645,6 +703,1092 @@ def _class_for_verdict(verdict):
             "MISSING": "MISSING_DATA"}.get(verdict)
 
 
+# --- 3. complete bound-record manifest (D02-B05-R2) ---------------------------
+#
+# Every record that participated in a comparison is bound explicitly:
+# both main records, factor prev records, every corporate-action event
+# in an aggregate, same-instant version-conflict records, intermediate
+# factor steps, date-revision/cancellation/lag proof records, source
+# lineage versions (including same-upstream and conflict proof) and
+# B04 factor-verification proof. Absence is also explicit: a missing
+# side is a manifest entry with an absent_reason, never an omitted
+# binding. Reading, superseding, governance and coverage all share
+# _evidence_binding_problems(), which re-checks every entry against
+# the database (id, source_record_id, version, raw hash, available_at,
+# basis and quality) instead of trusting embedded timestamps.
+
+_BOUND_KIND_MODELS = {
+    "STOCK_DAILY": Quant2StockDailyVersion,
+    "ADJUST_FACTOR": Quant2StockAdjustFactor,
+    "CORPORATE_ACTION": Quant2CorporateActionVersion,
+    "SOURCE_LINEAGE": Quant2SourceLineageVersion,
+    "B04_FACTOR_VERIFICATION": Quant2FactorVerificationEvidence,
+}
+_BOUND_TIMINGS = ("VERIFICATION_CUTOFF", "CURRENT_SAFETY",
+                  "CURRENT_SOURCE_LAG_PROOF")
+
+
+def _dt_iso(value):
+    return _aware(value).isoformat() if value is not None else None
+
+
+def _parse_dt(value):
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return _aware(value)
+    if not isinstance(value, str):
+        return None
+    try:
+        return _aware(datetime.fromisoformat(
+            value.replace("Z", "+00:00")))
+    except ValueError:
+        return None
+
+
+def _canonical_bound_entry(role, kind, source, row,
+                           timing="VERIFICATION_CUTOFF"):
+    """Manifest entry generated from one database row. The same
+    generator is used at write time and to re-derive the expected
+    entry at read time, so any tampered field mismatches."""
+    if kind == "SOURCE_LINEAGE":
+        return {
+            "role": role, "record_kind": kind, "source": source,
+            "timing": timing, "record_id": row.id,
+            "provider_id": row.provider_id,
+            "data_domain": row.data_domain,
+            "interface": row.interface,
+            "source_family": row.source_family,
+            "source_role": row.source_role,
+            "semantic_basis": row.semantic_basis,
+            "units": row.units,
+            "upstream_source_id": row.upstream_source_id,
+            "independence_status": row.independence_status,
+            "independence_evidence_ref":
+                row.independence_evidence_ref,
+            "authorization_status": row.authorization_status,
+            "version": row.version,
+            "raw_payload_hash": row.raw_payload_hash,
+            "available_at": _dt_iso(row.available_at),
+            "available_at_basis": row.available_at_basis,
+            "basis_level": row.basis_level,
+            "quality_status": None}
+    if kind == "B04_FACTOR_VERIFICATION":
+        return {
+            "role": role, "record_kind": kind, "source": source,
+            "timing": timing, "record_id": row.id,
+            "security_id": row.security_id,
+            "effective_date": _s(row.factor_effective_date),
+            "verification_cutoff": _dt_iso(row.verification_cutoff),
+            "verified_at": _dt_iso(row.verified_at),
+            "available_at": _dt_iso(row.verified_at),
+            "dimensions": {
+                "convention": row.dim_convention,
+                "effective_date": row.dim_effective_date,
+                "event_mapping": row.dim_event_mapping,
+                "numeric": row.dim_numeric,
+                "source_authenticity": row.dim_source_authenticity,
+                "historical_availability":
+                    row.dim_historical_availability,
+                "revision_completeness":
+                    row.dim_revision_completeness},
+            "scope_current_semantics": row.scope_current_semantics,
+            "scope_current_visible": row.scope_current_visible,
+            "scope_historical_pit": row.scope_historical_pit,
+            "numeric_rel_diff": _s(row.numeric_rel_diff),
+            "tolerance": _s(row.tolerance),
+            "formal_research_eligible":
+                bool(row.formal_research_eligible),
+            "factor_version_id": row.factor_version_id,
+            "prev_factor_version_id": row.prev_factor_version_id,
+            "event_version_ids": list(row.event_version_ids or []),
+            "version": None,
+            "raw_payload_hash": row.evidence_hash,
+            "evidence_hash": row.evidence_hash,
+            "available_at_basis": "B04_VERIFIED_AT",
+            "basis_level": None, "quality_status": None}
+    entry = {
+        "role": role, "record_kind": kind, "source": source,
+        "timing": timing, "record_id": row.id,
+        "security_id": row.security_id,
+        "source_record_id": row.source_record_id,
+        "version": row.version,
+        "raw_payload_hash": row.raw_payload_hash,
+        "available_at": _dt_iso(row.available_at),
+        "available_at_basis": row.available_at_basis,
+        "basis_level": row.basis_level,
+        "quality_status": row.quality_status}
+    if kind == "STOCK_DAILY":
+        entry.update({
+            "trade_date": _s(row.trade_date),
+            "adjustment": row.adjustment,
+            "currency": row.currency,
+            "volume_unit": row.volume_unit,
+            "amount_unit": row.amount_unit})
+    elif kind == "ADJUST_FACTOR":
+        entry.update({
+            "effective_date": _s(row.effective_date),
+            "factor_convention": row.factor_convention,
+            "base_date": _s(row.base_date),
+            "verification_status": row.verification_status})
+    elif kind == "CORPORATE_ACTION":
+        entry.update({
+            "ex_date": _s(row.ex_date),
+            "announcement_date": _s(row.announcement_date),
+            "record_date": _s(row.record_date),
+            "implementation_date": _s(row.implementation_date),
+            "payment_date": _s(row.payment_date),
+            "event_type": row.event_type,
+            "event_subtype": row.event_subtype,
+            "event_status": row.event_status,
+            "cash_currency": row.cash_currency,
+            "cash_unit": row.cash_unit,
+            "ratio_unit": row.ratio_unit,
+            "verification_status": row.verification_status})
+    return entry
+
+
+def _bound_entry(role, kind, source, row=None, *,
+                 timing="VERIFICATION_CUTOFF", absent_reason=None):
+    if row is None:
+        return {"role": role, "record_kind": kind, "source": source,
+                "timing": timing, "record_id": None,
+                "absent_reason": absent_reason or "MISSING_AT_CUTOFF"}
+    return _canonical_bound_entry(role, kind, source, row, timing)
+
+
+def _entry_from_bind(role, kind, source, bind, timing):
+    """Manifest entry from an independence/B04 detail bind dict.
+    Validation re-derives the canonical entry from the database, so
+    a bind that was tampered with after creation mismatches."""
+    if not bind:
+        return _bound_entry(role, kind, source, timing=timing,
+                            absent_reason="NOT_VISIBLE_AT_CUTOFF")
+    entry = {"role": role, "record_kind": kind, "source": source,
+             "timing": timing, "record_id": bind.get("id")}
+    for key in ("provider_id", "data_domain", "interface",
+                "source_family", "source_role", "semantic_basis",
+                "units", "upstream_source_id", "independence_status",
+                "independence_evidence_ref", "authorization_status",
+                "version", "raw_payload_hash", "available_at",
+                "available_at_basis", "basis_level"):
+        if key in bind:
+            entry[key] = bind[key]
+    entry.setdefault("quality_status", None)
+    return entry
+
+
+def _b04_detail_ids(detail_b04):
+    if not isinstance(detail_b04, dict):
+        return []
+    ids = detail_b04.get("evidence_ids")
+    if isinstance(ids, list) and ids:
+        return [i for i in ids if isinstance(i, str)]
+    one = detail_b04.get("evidence_id")
+    return [one] if isinstance(one, str) and one else []
+
+
+def _proof_bound_entries(ev, db=None):
+    """Lineage + B04 manifest entries derived from the evidence's
+    own independence/detail claims. The stored manifest must match
+    this derivation exactly: deleting a proof entry, or deleting
+    the claim it proves, both fail validation. With db, entries are
+    expanded to the full canonical binding from the database row;
+    without db only role/record/kind/timing are derived."""
+    entries = []
+    indep = ev.get("independence_detail") or {}
+    for side, source in (("left", ev.get("left_source")),
+                         ("right", ev.get("right_source"))):
+        entries.append(_entry_from_bind(
+            f"{side.upper()}_LINEAGE", "SOURCE_LINEAGE", source,
+            indep.get(f"{side}_lineage"), "VERIFICATION_CUTOFF"))
+    same = indep.get("same_upstream_evidence") or {}
+    if isinstance(same, dict):
+        for side, source in (("left", ev.get("left_source")),
+                             ("right", ev.get("right_source"))):
+            if same.get(side):
+                entries.append(_entry_from_bind(
+                    f"{side.upper()}_SAME_UPSTREAM_LINEAGE",
+                    "SOURCE_LINEAGE", source, same.get(side),
+                    "VERIFICATION_CUTOFF"))
+    conflicts = indep.get("lineage_conflict_records") or []
+    if isinstance(conflicts, list):
+        counters = {}
+        for bind in conflicts:
+            if not isinstance(bind, dict):
+                continue
+            side = bind.get("side") or "left"
+            counters[side] = counters.get(side, 0) + 1
+            source = ev.get("left_source") if side.startswith("left") \
+                else ev.get("right_source")
+            entries.append(_entry_from_bind(
+                f"{side.upper()}_LINEAGE_CONFLICT_{counters[side]}",
+                "SOURCE_LINEAGE", source, bind,
+                "VERIFICATION_CUTOFF"))
+    if ev.get("data_domain") == "ADJUST_FACTOR":
+        detail = ev.get("detail") or {}
+        hist = detail.get("historical_b04")
+        if isinstance(hist, dict):
+            ids = _b04_detail_ids(hist)
+            if ids:
+                for i, eid in enumerate(ids, 1):
+                    role = "HISTORICAL_B04" if len(ids) == 1 \
+                        else f"HISTORICAL_B04_{i}"
+                    entries.append({
+                        "role": role,
+                        "record_kind": "B04_FACTOR_VERIFICATION",
+                        "source": "B04_FACTOR_VERIFICATION",
+                        "timing": "VERIFICATION_CUTOFF",
+                        "record_id": eid})
+            else:
+                entries.append(_bound_entry(
+                    "HISTORICAL_B04", "B04_FACTOR_VERIFICATION",
+                    "B04_FACTOR_VERIFICATION",
+                    absent_reason="NO_B04_EVIDENCE_VISIBLE_AT_CUTOFF"))
+        if ev.get("comparison_scope") == "CURRENT":
+            gate = detail.get("current_safety_gate")
+            if isinstance(gate, dict):
+                ids = _b04_detail_ids(gate.get("b04")) \
+                    or _b04_detail_ids(gate)
+                if ids:
+                    for i, eid in enumerate(ids, 1):
+                        role = "CURRENT_SAFETY_B04" if len(ids) == 1 \
+                            else f"CURRENT_SAFETY_B04_{i}"
+                        entries.append({
+                            "role": role,
+                            "record_kind": "B04_FACTOR_VERIFICATION",
+                            "source": "B04_FACTOR_VERIFICATION",
+                            "timing": "CURRENT_SAFETY",
+                            "record_id": eid})
+                else:
+                    entries.append(_bound_entry(
+                        "CURRENT_SAFETY_B04",
+                        "B04_FACTOR_VERIFICATION",
+                        "B04_FACTOR_VERIFICATION",
+                        timing="CURRENT_SAFETY",
+                        absent_reason=
+                        "NO_B04_EVIDENCE_VISIBLE_AT_OBSERVED"))
+    if db is not None:
+        expanded = []
+        for entry in entries:
+            if entry.get("record_id"):
+                model = _BOUND_KIND_MODELS.get(entry["record_kind"])
+                row = db.get(model, entry["record_id"]) \
+                    if model is not None else None
+                if row is not None:
+                    expanded.append(_canonical_bound_entry(
+                        entry["role"], entry["record_kind"],
+                        entry.get("source"), row, entry["timing"]))
+                    continue
+            expanded.append(entry)
+        return expanded
+    return entries
+
+
+def _legacy_manifest_records(db, ev):
+    """Reconstruct the bound-record manifest for pre-R2 evidence
+    (rule cross-source-v2, no stored manifest) from its columns and
+    detail. Reconstruction never invents a binding: a secondary
+    record that was not bound in the legacy detail stays unbound,
+    and any bound ref that mismatches the database fails."""
+    domain = ev.get("data_domain")
+    detail = ev.get("detail") or {}
+    entries = []
+
+    def from_ref(role, kind, source, ref):
+        if not ref or not ref.get("record_id"):
+            return _bound_entry(role, kind, source,
+                                absent_reason="MISSING_AT_CUTOFF")
+        model = _BOUND_KIND_MODELS[kind]
+        row = db.get(model, ref["record_id"])
+        if row is None:
+            return {"role": role, "record_kind": kind,
+                    "source": source, "timing": "VERIFICATION_CUTOFF",
+                    "record_id": ref["record_id"],
+                    "source_record_id": ref.get("source_record_id"),
+                    "version": ref.get("version"),
+                    "raw_payload_hash": ref.get("raw_payload_hash"),
+                    "available_at": ref.get("available_at"),
+                    "basis_level": ref.get("basis_level"),
+                    "quality_status": ref.get("quality_status"),
+                    "security_id": ev.get("security_id")}
+        entry = _canonical_bound_entry(role, kind, source, row)
+        # Keep the legacy claim visible to validation: if the stored
+        # ref disagrees with the database row, validation must fail
+        # rather than silently adopt the database values.
+        for key in ("source_record_id", "version",
+                    "raw_payload_hash", "basis_level",
+                    "quality_status"):
+            if ref.get(key) is not None and \
+                    ref.get(key) != entry.get(key):
+                entry[key] = ref[key]
+        ref_avail = _parse_dt(ref.get("available_at"))
+        if ref_avail is not None and \
+                ref_avail != _parse_dt(entry.get("available_at")):
+            entry["available_at"] = ref.get("available_at")
+        return entry
+
+    def main_ref(side):
+        return {"record_id": ev.get(f"{side}_record_id"),
+                "source_record_id":
+                    ev.get(f"{side}_source_record_id"),
+                "version": ev.get(f"{side}_version"),
+                "raw_payload_hash":
+                    ev.get(f"{side}_raw_payload_hash"),
+                "available_at": _dt_iso(ev.get(f"{side}_available_at"))}
+
+    if domain == "STOCK_DAILY":
+        for side in ("left", "right"):
+            entries.append(from_ref(
+                f"{side.upper()}_MAIN", domain,
+                ev.get(f"{side}_source"), main_ref(side)))
+    elif domain == "CORPORATE_ACTION":
+        for side in ("left", "right"):
+            records = detail.get(f"{side}_records")
+            source = ev.get(f"{side}_source")
+            if isinstance(records, list) and records:
+                for i, ref in enumerate(records, 1):
+                    entries.append(from_ref(
+                        f"{side.upper()}_EVENT_{i}", domain,
+                        source, ref))
+            elif ev.get(f"{side}_record_id"):
+                entries.append(from_ref(
+                    f"{side.upper()}_EVENT_1", domain, source,
+                    main_ref(side)))
+            else:
+                entries.append(_bound_entry(
+                    f"{side.upper()}_ABSENT", domain, source,
+                    absent_reason="MISSING_AT_CUTOFF"))
+    elif domain == "ADJUST_FACTOR":
+        bound = detail.get("bound_records") or {}
+        role_map = {"left_current": "LEFT_CURRENT",
+                    "left_prev": "LEFT_PREV",
+                    "right_current": "RIGHT_CURRENT",
+                    "right_prev": "RIGHT_PREV"}
+        for key, role in role_map.items():
+            side = key.split("_")[0]
+            ref = bound.get(key) if isinstance(bound, dict) else None
+            if ref is None and key.endswith("_current"):
+                ref = main_ref(side)
+            entries.append(from_ref(
+                role, domain, ev.get(f"{side}_source"), ref))
+        # Legacy B04 claim: timing is derived from the B04 row
+        # itself. A historical-scope row whose B04 proof only became
+        # available after the verification cutoff mixed current
+        # safety into the historical conclusion and fails closed.
+        b04_id = detail.get("b04_evidence_id")
+        if b04_id:
+            row = db.get(Quant2FactorVerificationEvidence, b04_id)
+            cutoff = _aware(ev["verification_cutoff"])
+
+            def _b04_entry(role, timing):
+                if row is not None:
+                    return _canonical_bound_entry(
+                        role, "B04_FACTOR_VERIFICATION",
+                        "B04_FACTOR_VERIFICATION", row, timing)
+                return {"role": role,
+                        "record_kind": "B04_FACTOR_VERIFICATION",
+                        "source": "B04_FACTOR_VERIFICATION",
+                        "timing": timing, "record_id": b04_id}
+
+            if row is not None and _aware(row.verified_at) < cutoff \
+                    and _aware(row.verification_cutoff) < cutoff:
+                entries.append(_b04_entry(
+                    "HISTORICAL_B04", "VERIFICATION_CUTOFF"))
+                if ev.get("comparison_scope") == "CURRENT":
+                    entries.append(_b04_entry(
+                        "CURRENT_SAFETY_B04", "CURRENT_SAFETY"))
+            else:
+                entries.append(_b04_entry(
+                    "CURRENT_SAFETY_B04", "CURRENT_SAFETY"))
+                entries.append(_bound_entry(
+                    "HISTORICAL_B04", "B04_FACTOR_VERIFICATION",
+                    "B04_FACTOR_VERIFICATION",
+                    absent_reason="LEGACY_B04_NOT_HISTORICAL"))
+        else:
+            entries.append(_bound_entry(
+                "HISTORICAL_B04", "B04_FACTOR_VERIFICATION",
+                "B04_FACTOR_VERIFICATION",
+                absent_reason="NO_B04_EVIDENCE_VISIBLE_AT_CUTOFF"))
+            if ev.get("comparison_scope") == "CURRENT":
+                entries.append(_bound_entry(
+                    "CURRENT_SAFETY_B04", "B04_FACTOR_VERIFICATION",
+                    "B04_FACTOR_VERIFICATION",
+                    timing="CURRENT_SAFETY",
+                    absent_reason="LEGACY_NO_CURRENT_SAFETY_RECORD"))
+    proof = _proof_bound_entries(
+        {**ev, "detail": {k: v for k, v in detail.items()
+                          if k not in ("historical_b04",
+                                       "current_safety_gate")}})
+    for entry in proof:
+        if entry.get("record_id"):
+            row = db.get(Quant2SourceLineageVersion,
+                         entry["record_id"])
+            if row is not None:
+                canon = _canonical_bound_entry(
+                    entry["role"], entry["record_kind"],
+                    entry["source"], row, entry["timing"])
+                for key, value in entry.items():
+                    if key not in ("role", "record_kind", "timing",
+                                   "source") and value is not None:
+                        canon[key] = value
+                entry = canon
+        entries.append(entry)
+    return entries
+
+
+def _b04_linked_problems(db, row):
+    """A B04 proof is only as good as the factor/event versions it
+    binds: every linked record must exist, belong to the same
+    security, and have been available before the B04 cutoff."""
+    problems = []
+    cutoff = _aware(row.verification_cutoff)
+    if row.factor_version_id:
+        factor = db.get(Quant2StockAdjustFactor,
+                        row.factor_version_id)
+        if factor is None or factor.security_id != row.security_id \
+                or factor.effective_date != \
+                row.factor_effective_date \
+                or not _pit_visible(
+                    factor.available_at, cutoff,
+                    basis_level=factor.basis_level,
+                    quality_status=factor.quality_status):
+            problems.append("B04 factor_version_id proof invalid")
+    if row.prev_factor_version_id:
+        prev = db.get(Quant2StockAdjustFactor,
+                      row.prev_factor_version_id)
+        if prev is None or prev.security_id != row.security_id \
+                or row.factor_effective_date is None \
+                or not prev.effective_date < \
+                row.factor_effective_date \
+                or not _pit_visible(
+                    prev.available_at, cutoff,
+                    basis_level=prev.basis_level,
+                    quality_status=prev.quality_status):
+            problems.append("B04 prev_factor_version_id proof invalid")
+    for eid in row.event_version_ids or []:
+        event = db.get(Quant2CorporateActionVersion, eid)
+        if event is None or event.security_id != row.security_id \
+                or event.ex_date != row.factor_effective_date \
+                or not _pit_visible(
+                    event.available_at, cutoff,
+                    basis_level=event.basis_level,
+                    quality_status=event.quality_status):
+            problems.append("B04 event_version_ids proof invalid")
+            break
+    return problems
+
+
+def _evidence_dict(row):
+    return {c.name: getattr(row, c.name)
+            for c in row.__table__.columns}
+
+
+def _main_manifest_entry(entries, ev, side):
+    domain = ev.get("data_domain")
+    roles = {"STOCK_DAILY": f"{side.upper()}_MAIN",
+             "ADJUST_FACTOR": f"{side.upper()}_CURRENT"}
+    if domain in roles:
+        for e in entries:
+            if e.get("role") == roles[domain]:
+                return e
+        return None
+    if domain == "CORPORATE_ACTION":
+        events = [e for e in entries
+                  if e.get("role", "").startswith(
+                      f"{side.upper()}_EVENT_")]
+        if events:
+            return sorted(events, key=lambda e: e["role"])[0]
+        for e in entries:
+            if e.get("role") == f"{side.upper()}_ABSENT":
+                return e
+    return None
+
+
+def _evidence_binding_problems(db, ev, *, verify_hash=True,
+                               _seen=None):
+    """Complete bound-record validation shared by evidence reading,
+    supersedes, governance and coverage. Returns a list of problems;
+    empty means every participating record is bound, present in the
+    database with matching id/version/hash/available_at/basis/
+    quality, and PIT-legal for its timing class."""
+    problems = []
+    seen = set(_seen or ())
+    if ev.get("id"):
+        if ev["id"] in seen:
+            return ["supersedes cycle"]
+        seen.add(ev["id"])
+    domain = ev.get("data_domain")
+    scope = ev.get("comparison_scope")
+    cutoff = ev.get("verification_cutoff")
+    observed = ev.get("observed_at")
+    if domain not in EVIDENCE_DOMAINS:
+        problems.append(f"unsupported evidence domain {domain}")
+    if scope not in ("CURRENT", "HISTORICAL_PIT"):
+        problems.append("invalid comparison scope")
+    if cutoff is None or observed is None:
+        problems.append("missing verification cutoff/observed_at")
+        return problems
+    cutoff, observed = _aware(cutoff), _aware(observed)
+    if not cutoff < observed:
+        problems.append(
+            "verification_cutoff must be strictly before observed_at")
+    if ev.get("available_at") is None or \
+            _aware(ev["available_at"]) != observed:
+        problems.append("evidence available_at must equal observed_at")
+    try:
+        market, code = parse_stock_identity(ev.get("security_id"))
+        if ev.get("market") != market or ev.get("code") != code:
+            problems.append("security identity mismatch")
+    except (ValueError, AttributeError):
+        problems.append("invalid security identity")
+    if ev.get("formal_research_eligible"):
+        problems.append("formal_research_eligible must be false")
+    profile = TOLERANCE_PROFILES.get(ev.get("tolerance_profile"))
+    if profile is None or profile.get("domain") != domain:
+        problems.append("tolerance profile/domain mismatch")
+    else:
+        stored = ev.get("tolerance_detail") or {}
+        for key, value in profile.items():
+            if key in ("source", "conditions"):
+                continue
+            if stored.get(key) != value:
+                problems.append("tolerance detail mismatch")
+                break
+    classes = ev.get("difference_classes") or []
+    if classes != sorted(set(classes)) or \
+            any(c not in DIFFERENCE_CLASSES for c in classes):
+        problems.append("difference classes invalid")
+    if ev.get("result_status") not in RESULT_STATUSES:
+        problems.append("result status invalid")
+    if ev.get("comparability_status") not in (
+            "COMPARABLE", "NOT_COMPARABLE", "UNKNOWN"):
+        problems.append("comparability status invalid")
+
+    detail = ev.get("detail") or {}
+    if not isinstance(detail, dict):
+        problems.append("detail must be an object")
+        detail = {}
+    manifest = detail.get("bound_record_manifest")
+    legacy = ev.get("rule_version") in LEGACY_RULE_VERSIONS
+    if ev.get("rule_version") not in (RULE_VERSION,) + \
+            LEGACY_RULE_VERSIONS:
+        problems.append("unknown rule version")
+    if isinstance(manifest, dict):
+        if manifest.get("version") != BOUND_MANIFEST_VERSION:
+            problems.append("bound manifest version invalid")
+        entries = manifest.get("records")
+        if not isinstance(entries, list) or not entries:
+            problems.append("bound manifest records missing")
+            entries = []
+        elif manifest.get("manifest_hash") != _hash(entries):
+            problems.append("bound manifest hash mismatch")
+    elif legacy:
+        entries = _legacy_manifest_records(db, ev)
+    else:
+        problems.append("bound record manifest missing")
+        entries = []
+
+    # Logical key: domain prefix + security + logical date.
+    logical_date = None
+    try:
+        parts = decode_source_record_id(ev.get("logical_key") or "")
+        prefix = {"STOCK_DAILY": "stock_daily",
+                  "CORPORATE_ACTION": "corporate_action",
+                  "ADJUST_FACTOR": "adjust_factor"}.get(domain)
+        if len(parts) != 3 or parts[0] != prefix or \
+                parts[1] != ev.get("security_id"):
+            problems.append("logical key mismatch")
+        else:
+            logical_date = date.fromisoformat(parts[2])
+    except (ValueError, AssertionError, IndexError):
+        problems.append("logical key undecodable")
+
+    roles = [e.get("role") for e in entries if isinstance(e, dict)]
+    if len(roles) != len(set(roles)):
+        problems.append("duplicate bound manifest role")
+    by_role = {e.get("role"): e for e in entries
+               if isinstance(e, dict)}
+
+    def require(role):
+        if role not in by_role:
+            problems.append(f"bound record missing: {role}")
+        return by_role.get(role)
+
+    if domain == "STOCK_DAILY":
+        require("LEFT_MAIN")
+        require("RIGHT_MAIN")
+    elif domain == "ADJUST_FACTOR":
+        for role in ("LEFT_CURRENT", "LEFT_PREV", "RIGHT_CURRENT",
+                     "RIGHT_PREV"):
+            require(role)
+        if not any(r == "HISTORICAL_B04" or
+                   (r or "").startswith("HISTORICAL_B04_")
+                   for r in roles):
+            problems.append("bound record missing: HISTORICAL_B04")
+        if scope == "CURRENT" and not any(
+                r == "CURRENT_SAFETY_B04" or
+                (r or "").startswith("CURRENT_SAFETY_B04_")
+                for r in roles):
+            problems.append(
+                "bound record missing: CURRENT_SAFETY_B04")
+        if scope == "HISTORICAL_PIT" and any(
+                (r or "").startswith("CURRENT_SAFETY_B04")
+                for r in roles):
+            problems.append(
+                "current safety proof mixed into historical evidence")
+    elif domain == "CORPORATE_ACTION":
+        for side in ("LEFT", "RIGHT"):
+            has_event = any((r or "").startswith(f"{side}_EVENT_")
+                            for r in roles)
+            has_absent = f"{side}_ABSENT" in by_role
+            if has_event == has_absent:
+                problems.append(
+                    f"{side} aggregate binding must be events xor "
+                    "explicit absent")
+    require("LEFT_LINEAGE")
+    require("RIGHT_LINEAGE")
+
+    # Proof entries derived from independence/detail claims must be
+    # present in the manifest with identical role/record binding.
+    expected_proof = _proof_bound_entries(ev)
+    if legacy and domain == "ADJUST_FACTOR":
+        expected_proof = [e for e in expected_proof
+                          if e["record_kind"] == "SOURCE_LINEAGE"]
+    for exp in expected_proof:
+        got = by_role.get(exp["role"])
+        if got is None:
+            problems.append(f"proof binding missing: {exp['role']}")
+        elif got.get("record_id") != exp.get("record_id") or \
+                got.get("record_kind") != exp.get("record_kind") or \
+                got.get("timing") != exp.get("timing"):
+            problems.append(f"proof binding mismatch: {exp['role']}")
+    proof_roles = {e["role"] for e in expected_proof}
+    for e in entries:
+        if e.get("record_kind") in ("SOURCE_LINEAGE",) and \
+                e.get("role") not in proof_roles:
+            problems.append(
+                f"unclaimed lineage binding: {e.get('role')}")
+        if e.get("record_kind") == "B04_FACTOR_VERIFICATION" and \
+                not legacy and e.get("role") not in proof_roles:
+            problems.append(
+                f"unclaimed B04 binding: {e.get('role')}")
+
+    # Per-entry database validation.
+    for e in entries:
+        if not isinstance(e, dict):
+            problems.append("bound manifest entry not an object")
+            continue
+        role, kind = e.get("role"), e.get("record_kind")
+        timing = e.get("timing")
+        if kind not in _BOUND_KIND_MODELS:
+            problems.append(f"{role}: unknown record kind")
+            continue
+        if timing not in _BOUND_TIMINGS:
+            problems.append(f"{role}: unknown timing class")
+            continue
+        if timing == "CURRENT_SAFETY" and not (
+                kind == "B04_FACTOR_VERIFICATION"
+                and scope == "CURRENT"):
+            problems.append(f"{role}: current-safety timing illegal")
+        if timing == "CURRENT_SOURCE_LAG_PROOF" and \
+                scope != "CURRENT":
+            problems.append(f"{role}: lag proof in historical scope")
+        side_source = None
+        if (role or "").startswith("LEFT"):
+            side_source = ev.get("left_source")
+        elif (role or "").startswith("RIGHT"):
+            side_source = ev.get("right_source")
+        if kind in EVIDENCE_DOMAINS and side_source is not None \
+                and e.get("source") != side_source:
+            problems.append(f"{role}: source mismatch")
+        if kind == "SOURCE_LINEAGE" and side_source is not None \
+                and e.get("source") != side_source:
+            problems.append(f"{role}: lineage provider mismatch")
+        if e.get("record_id") is None:
+            if not e.get("absent_reason"):
+                problems.append(f"{role}: absent without reason")
+            if e.get("raw_payload_hash") or e.get("version") or \
+                    e.get("available_at"):
+                problems.append(f"{role}: absent entry carries data")
+            continue
+        for key in ("version", "raw_payload_hash", "available_at",
+                    "basis_level"):
+            if kind == "B04_FACTOR_VERIFICATION" and key in (
+                    "version", "basis_level"):
+                continue
+            if e.get(key) is None:
+                problems.append(f"{role}: binding field missing {key}")
+        if kind in EVIDENCE_DOMAINS:
+            for key in ("security_id", "source_record_id",
+                        "available_at_basis", "quality_status"):
+                if e.get(key) is None:
+                    problems.append(
+                        f"{role}: binding field missing {key}")
+            if e.get("security_id") != ev.get("security_id"):
+                problems.append(f"{role}: security mismatch")
+            if e.get("basis_level") not in ("A", "B"):
+                problems.append(f"{role}: basis not A/B")
+            if e.get("quality_status") not in VALID_QUALITY:
+                problems.append(f"{role}: quality not valid")
+        avail = _parse_dt(e.get("available_at"))
+        if avail is None:
+            problems.append(f"{role}: available_at unparsable")
+            continue
+        if timing == "VERIFICATION_CUTOFF" and not avail < cutoff:
+            problems.append(
+                f"{role}: bound record not available before "
+                "verification cutoff")
+        if timing == "CURRENT_SAFETY" and not avail < observed:
+            problems.append(
+                f"{role}: current safety proof not available "
+                "before observed_at")
+        if timing == "CURRENT_SOURCE_LAG_PROOF" and not (
+                cutoff <= avail < observed):
+            problems.append(
+                f"{role}: lag proof timing inconsistent")
+        row = db.get(_BOUND_KIND_MODELS[kind], e["record_id"])
+        if row is None:
+            problems.append(f"{role}: bound record not in database")
+            continue
+        canon = _canonical_bound_entry(
+            role, kind, e.get("source"), row, timing)
+        for key in canon:
+            if key not in e:
+                problems.append(
+                    f"{role}: binding field missing {key}")
+        for key, value in e.items():
+            if key in ("role", "record_kind", "timing"):
+                continue
+            if key == "available_at":
+                if _parse_dt(value) != _parse_dt(canon.get(key)):
+                    problems.append(f"{role}: available_at mismatch")
+            elif canon.get(key) != value:
+                problems.append(f"{role}: {key} mismatch")
+        if kind in EVIDENCE_DOMAINS and row.source != e.get("source"):
+            problems.append(f"{role}: database source mismatch")
+        if kind == "SOURCE_LINEAGE":
+            if row.provider_id != e.get("source"):
+                problems.append(f"{role}: database provider mismatch")
+            if row.basis_level not in ("A", "B"):
+                problems.append(f"{role}: lineage basis not A/B")
+            if role in ("LEFT_LINEAGE", "RIGHT_LINEAGE") and \
+                    e.get("record_id") is not None and \
+                    row.data_domain != domain:
+                problems.append(f"{role}: lineage domain mismatch")
+        if kind == "B04_FACTOR_VERIFICATION":
+            if row.security_id != ev.get("security_id") or \
+                    row.factor_effective_date != logical_date:
+                problems.append(f"{role}: B04 identity mismatch")
+            if timing == "VERIFICATION_CUTOFF" and not (
+                    _aware(row.verification_cutoff) < cutoff
+                    and _aware(row.verified_at) < cutoff):
+                problems.append(
+                    f"{role}: B04 proof not historical at cutoff")
+            if timing == "CURRENT_SAFETY" and not (
+                    _aware(row.verification_cutoff) < observed
+                    and _aware(row.verified_at) < observed):
+                problems.append(
+                    f"{role}: B04 proof not current at observed_at")
+            problems.extend(
+                f"{role}: {p}" for p in _b04_linked_problems(db, row))
+        # Logical-date consistency per role.
+        if logical_date is not None and kind == domain:
+            if domain == "STOCK_DAILY" and \
+                    e.get("trade_date") != logical_date.isoformat():
+                problems.append(f"{role}: trade_date mismatch")
+            if domain == "ADJUST_FACTOR":
+                prev_date = detail.get("prev_effective_date")
+                if role in ("LEFT_CURRENT", "RIGHT_CURRENT") and \
+                        e.get("effective_date") != \
+                        logical_date.isoformat():
+                    problems.append(f"{role}: effective_date mismatch")
+                if role in ("LEFT_PREV", "RIGHT_PREV") and \
+                        e.get("record_id") is not None:
+                    if prev_date and e.get("effective_date") != \
+                            prev_date:
+                        problems.append(
+                            f"{role}: prev effective_date mismatch")
+                    if not e.get("effective_date") or \
+                            e["effective_date"] >= \
+                            logical_date.isoformat():
+                        problems.append(
+                            f"{role}: prev date not strictly before")
+                if "INTERMEDIATE" in (role or ""):
+                    eff = e.get("effective_date") or ""
+                    if not prev_date or not prev_date < eff < \
+                            logical_date.isoformat():
+                        problems.append(
+                            f"{role}: intermediate date out of range")
+            if domain == "CORPORATE_ACTION":
+                if "_EVENT_" in (role or "") and \
+                        e.get("ex_date") != logical_date.isoformat():
+                    problems.append(f"{role}: ex_date mismatch")
+                if "_REVISION_PRIOR_" in (role or "") and \
+                        e.get("ex_date") != logical_date.isoformat():
+                    problems.append(
+                        f"{role}: revision prior ex_date mismatch")
+                if "_LAG_PROOF_" in (role or "") and not (
+                        e.get("ex_date")
+                        and e["ex_date"] < logical_date.isoformat()):
+                    problems.append(f"{role}: lag proof ex_date wrong")
+
+    # Main columns must match the manifest main entries.
+    for side in ("left", "right"):
+        main = _main_manifest_entry(entries, ev, side)
+        if main is None:
+            problems.append(f"{side} main binding missing")
+            continue
+        if main.get("record_id") != ev.get(f"{side}_record_id"):
+            problems.append(f"{side} main record_id mismatch")
+        if main.get("record_id") is not None:
+            if main.get("source_record_id") != \
+                    ev.get(f"{side}_source_record_id"):
+                problems.append(f"{side} main source_record_id "
+                                "mismatch")
+            if main.get("version") != ev.get(f"{side}_version"):
+                problems.append(f"{side} main version mismatch")
+            if main.get("raw_payload_hash") != \
+                    ev.get(f"{side}_raw_payload_hash"):
+                problems.append(f"{side} main hash mismatch")
+            if _parse_dt(main.get("available_at")) != \
+                    _parse_dt(ev.get(f"{side}_available_at")):
+                problems.append(f"{side} main available_at mismatch")
+        elif ev.get(f"{side}_source_record_id") or \
+                ev.get(f"{side}_version") or \
+                ev.get(f"{side}_raw_payload_hash") or \
+                ev.get(f"{side}_available_at"):
+            problems.append(f"{side} absent main carries binding data")
+
+    # evidence_refs: every bound source record, nothing else.
+    source_ids = [e["record_id"] for e in entries
+                  if e.get("record_kind") in EVIDENCE_DOMAINS
+                  and e.get("record_id")]
+    refs = ev.get("evidence_refs") or []
+    if legacy and domain == "STOCK_DAILY" and refs == []:
+        pass  # pre-R2 stock evidence bound mains in columns only
+    elif list(refs) != source_ids:
+        problems.append("evidence_refs do not match bound records")
+
+    # Independence claim consistency.
+    indep = ev.get("independence_detail") or {}
+    if indep.get("left_source") != ev.get("left_source") or \
+            indep.get("right_source") != ev.get("right_source") or \
+            indep.get("data_domain") != domain:
+        problems.append("independence detail identity mismatch")
+    if ev.get("source_count") != 2:
+        problems.append("source_count must be 2")
+    status = ev.get("independence_status")
+    count = ev.get("independent_source_count")
+    left_lin = indep.get("left_lineage")
+    right_lin = indep.get("right_lineage")
+    if status == "INDEPENDENT_EVIDENCED":
+        if count != 2 or indep.get("lineage_conflict"):
+            problems.append("independent claim count/conflict wrong")
+        for bind, source in ((left_lin, ev.get("left_source")),
+                             (right_lin, ev.get("right_source"))):
+            if not bind or bind.get("provider_id") not in (
+                    None, source) or \
+                    bind.get("data_domain") != domain or \
+                    not bind.get("upstream_source_id") or \
+                    bind.get("independence_status") != \
+                    "INDEPENDENT_EVIDENCED" or \
+                    not bind.get("independence_evidence_ref") or \
+                    bind.get("authorization_status") == "BLOCKED":
+                problems.append("independent lineage proof invalid")
+                break
+        if left_lin and right_lin and \
+                left_lin.get("upstream_source_id") == \
+                right_lin.get("upstream_source_id"):
+            problems.append("independent upstreams identical")
+    elif status == "SAME_UPSTREAM":
+        if count != 1:
+            problems.append("same-upstream count must be 1")
+        same = indep.get("same_upstream_evidence") or {}
+        same_ok = ev.get("left_source") == ev.get("right_source") or (
+            isinstance(same, dict) and same.get("left")
+            and same.get("right")
+            and same["left"].get("upstream_source_id")
+            and same["left"].get("upstream_source_id")
+            == same["right"].get("upstream_source_id"))
+        if not same_ok:
+            problems.append("same-upstream proof invalid")
+    elif status == "UNKNOWN":
+        if count is not None:
+            problems.append("unknown independence count must be null")
+    else:
+        problems.append("independence status invalid")
+    if indep.get("lineage_conflict") and status != "UNKNOWN":
+        problems.append("lineage conflict must fail closed UNKNOWN")
+    if not legacy and indep.get("lineage_conflict") and not \
+            indep.get("lineage_conflict_records"):
+        problems.append("lineage conflict records not bound")
+
+    # Result/classes/B04-gate consistency: a forged VERIFIED over a
+    # conflict, unknown independence, non-comparable caliber or a
+    # blocking B04 FAIL never validates.
+    hard = {"NUMERIC_CONFLICT", "VERSION_CONFLICT",
+            "EVENT_GRANULARITY_MISMATCH"}
+    unresolved = {"MISSING_DATA", "SOURCE_LAG", "TEMPORAL_MISMATCH",
+                  "UNIT_MISMATCH", "SEMANTIC_MISMATCH", "UNRESOLVED"}
+    result = ev.get("result_status")
+    if hard & set(classes) and result != "CONFLICTED":
+        problems.append("hard conflict class without CONFLICTED")
+    if result == "CONFLICTED" and not hard & set(classes):
+        problems.append("CONFLICTED without hard conflict class")
+    if unresolved & set(classes) and not hard & set(classes) and \
+            result not in ("UNRESOLVED", "PENDING_VERIFICATION"):
+        # PENDING_VERIFICATION is the B04-gate outcome: numeric
+        # agreement exists but a blocking B04 FAIL (historical or
+        # current safety) leaves verification pending.
+        problems.append("unresolved class without UNRESOLVED")
+    if ev.get("comparability_status") == "NOT_COMPARABLE" and \
+            result not in ("CONFLICTED", "UNRESOLVED"):
+        problems.append("not-comparable result must not verify")
+    if "EXACT_MATCH" in classes:
+        diffs = ev.get("field_differences") or {}
+        if any(isinstance(d, dict) and d.get("verdict") not in (
+                "EXACT", None) for d in diffs.values()):
+            problems.append("EXACT_MATCH with non-exact field verdict")
+        if set(classes) - {"EXACT_MATCH",
+                           "SOURCE_INDEPENDENCE_UNKNOWN",
+                           "UNRESOLVED"}:
+            problems.append("EXACT_MATCH with other difference class")
+    b04_fail_roles = []
+    for e in entries:
+        if e.get("record_kind") != "B04_FACTOR_VERIFICATION" or \
+                not e.get("record_id"):
+            continue
+        dims = e.get("dimensions") or {}
+        if any(v == "FAIL" for v in dims.values()):
+            b04_fail_roles.append(e.get("role"))
+    if result in ("VERIFIED_CURRENT", "VERIFIED_HISTORICAL_PIT"):
+        if status != "INDEPENDENT_EVIDENCED":
+            problems.append("VERIFIED without evidenced independence")
+        if ev.get("comparability_status") != "COMPARABLE":
+            problems.append("VERIFIED without comparable caliber")
+        if hard & set(classes) or unresolved & set(classes):
+            problems.append("VERIFIED with blocking difference class")
+        if "SOURCE_INDEPENDENCE_UNKNOWN" in classes:
+            problems.append("VERIFIED with independence unknown class")
+        if any((r or "").startswith("HISTORICAL_B04")
+               for r in b04_fail_roles):
+            problems.append("VERIFIED despite historical B04 FAIL")
+        if scope == "CURRENT" and any(
+                (r or "").startswith("CURRENT_SAFETY_B04")
+                for r in b04_fail_roles):
+            problems.append("VERIFIED_CURRENT despite current B04 FAIL")
+        if scope == "HISTORICAL_PIT" and \
+                result != "VERIFIED_HISTORICAL_PIT":
+            problems.append("historical scope verified as current")
+        if scope == "CURRENT" and result != "VERIFIED_CURRENT":
+            problems.append("current scope verified as historical")
+    if result == "VERIFIED_HISTORICAL_PIT":
+        participating = [e for e in entries
+                         if e.get("record_kind") in EVIDENCE_DOMAINS
+                         and e.get("record_id")
+                         and ("_MAIN" in e["role"]
+                              or "_EVENT_" in e["role"]
+                              or e["role"].endswith(
+                                  ("_CURRENT", "_PREV")))]
+        if not participating or any(
+                e.get("basis_level") != "A" for e in participating):
+            problems.append(
+                "VERIFIED_HISTORICAL_PIT without all-A records")
+    if domain == "ADJUST_FACTOR" and not legacy:
+        hist = detail.get("historical_b04")
+        if not isinstance(hist, dict):
+            problems.append("historical_b04 detail missing")
+        elif _parse_dt(hist.get("query_verification_cutoff")) \
+                != cutoff:
+            problems.append(
+                "historical_b04 not queried at verification cutoff")
+        if scope == "CURRENT":
+            gate = detail.get("current_safety_gate")
+            if not isinstance(gate, dict):
+                problems.append("current_safety_gate detail missing")
+            elif _parse_dt(gate.get("as_of")) != observed:
+                problems.append("current safety gate as_of mismatch")
+        elif "current_safety_gate" in detail:
+            problems.append(
+                "current safety gate stored in historical evidence")
+
+    # Selected candidate on the evidence row must be the bound main.
+    if ev.get("selected_candidate_source") is not None:
+        side = "left" if ev["selected_candidate_source"] == \
+            ev.get("left_source") else "right" if \
+            ev["selected_candidate_source"] == \
+            ev.get("right_source") else None
+        if side is None or ev.get("selected_candidate_record_id") \
+                != ev.get(f"{side}_record_id") or \
+                not ev.get("selection_basis") or \
+                not ev.get("selection_scope"):
+            problems.append("selected candidate binding invalid")
+
+    # Supersedes target must itself be fully bound and well-formed.
+    target_id = ev.get("supersedes_evidence_id")
+    if target_id:
+        target = db.get(Quant2CrossSourceEvidence, target_id)
+        if target is None:
+            problems.append("supersedes target not found")
+        else:
+            problems.extend(
+                "supersedes: " + p for p in _supersedes_problems(
+                    target, security_id=ev.get("security_id"),
+                    data_domain=domain,
+                    logical_key=ev.get("logical_key"), scope=scope,
+                    left_source=ev.get("left_source"),
+                    right_source=ev.get("right_source"),
+                    cutoff=cutoff, observed_at=observed))
+            problems.extend(
+                "supersedes target: " + p
+                for p in _evidence_binding_problems(
+                    db, _evidence_dict(target),
+                    verify_hash=verify_hash, _seen=seen))
+
+    if verify_hash:
+        def ref_for(side):
+            main = _main_manifest_entry(entries, ev, side)
+            if not main or not main.get("record_id"):
+                return {"source": ev.get(f"{side}_source"),
+                        "record_id": None, "source_record_id": None,
+                        "version": None, "raw_payload_hash": None,
+                        "available_at": None}
+            return {"source": ev.get(f"{side}_source"),
+                    "record_id": main["record_id"],
+                    "source_record_id": main.get("source_record_id"),
+                    "version": main.get("version"),
+                    "raw_payload_hash": main.get("raw_payload_hash"),
+                    "basis_level": main.get("basis_level"),
+                    "quality_status": main.get("quality_status"),
+                    "available_at": _parse_dt(
+                        main.get("available_at"))}
+        payload = {
+            "security_id": ev.get("security_id"),
+            "data_domain": domain,
+            "logical_key": ev.get("logical_key"), "scope": scope,
+            "cutoff": cutoff.isoformat(),
+            "observed_at": observed.isoformat(),
+            "left": ref_for("left"), "right": ref_for("right"),
+            "independence": status,
+            "comparability": ev.get("comparability_status"),
+            "classes": classes, "result": result,
+            "rule_version": ev.get("rule_version"),
+            "tolerance_profile": ev.get("tolerance_profile"),
+            "normalized_left": ev.get("normalized_left"),
+            "normalized_right": ev.get("normalized_right"),
+            "field_differences": ev.get("field_differences"),
+            "comparability_detail": ev.get("comparability_detail"),
+            "independence_detail": ev.get("independence_detail"),
+            "tolerance_detail": ev.get("tolerance_detail"),
+            "evidence_refs": refs,
+            "supersedes_evidence_id": target_id,
+            "detail": detail}
+        if _hash(payload) != ev.get("evidence_hash"):
+            problems.append("evidence hash mismatch")
+    return problems
+
+
 # --- 3. evidence persistence --------------------------------------------------
 
 def _supersedes_problems(target, *, security_id, data_domain,
@@ -676,13 +1820,19 @@ def _supersedes_problems(target, *, security_id, data_domain,
     return problems
 
 
-def _supersedes_valid_at(new_row, old_row, cutoff) -> bool:
-    """Read-path validation: the superseding evidence itself must
-    be PIT-visible at the query cutoff and the relation must be
-    well-formed; a future or mismatched row never supersedes."""
+def _supersedes_valid_at(db, new_row, old_row, cutoff) -> bool:
+    """Read-path validation: both the superseding and superseded
+    evidence must be PIT-visible at the query cutoff with complete
+    bound-record validation, and the relation must be well-formed.
+    A future, mismatched or incompletely bound row never supersedes
+    and never changes the old evidence state."""
     if new_row.id == old_row.id:
         return False
-    if not _evidence_row_visible(new_row, cutoff):
+    if new_row.supersedes_evidence_id != old_row.id:
+        return False
+    if not _evidence_row_visible(db, new_row, cutoff):
+        return False
+    if not _evidence_row_visible(db, old_row, cutoff):
         return False
     return not _supersedes_problems(
         old_row, security_id=new_row.security_id,
@@ -700,9 +1850,17 @@ def _persist_evidence(db, *, security_id, data_domain, logical_key,
                       independence, comparability_status, classes,
                       result_status, tolerance_profile, normalized_left,
                       normalized_right, field_differences,
-                      comparability_detail, evidence_refs=None,
+                      comparability_detail, bound_records,
+                      evidence_refs=None,
                       supersedes_evidence_id=None, detail=None):
+    """Persist one evidence row only after complete bound-record
+    validation. bound_records must explicitly bind every participating
+    source record (absence included); lineage and B04 proof entries
+    are derived from the independence/detail claims and appended.
+    Any missing, future, mismatched or unclaimed binding rejects the
+    write: no evidence row is created."""
     market, code = parse_stock_identity(security_id)
+    cutoff, observed_at = _aware(cutoff), _aware(observed_at)
     classes = sorted(set(classes))
     bad = [c for c in classes if c not in DIFFERENCE_CLASSES]
     if bad:
@@ -711,27 +1869,80 @@ def _persist_evidence(db, *, security_id, data_domain, logical_key,
         raise ValueError(f"result_status must be one of {RESULT_STATUSES}")
     if tolerance_profile not in TOLERANCE_PROFILES:
         raise ValueError(f"unknown tolerance profile {tolerance_profile}")
-    # Bound records must have been knowable at the verification
-    # cutoff; a comparison may never bind future evidence.
-    for side in (left, right):
-        avail = side.get("available_at")
-        if avail is not None and not _aware(avail) < cutoff:
-            raise ValueError(
-                "bound source record available_at must be strictly "
-                "before the verification cutoff")
-    if supersedes_evidence_id is not None:
-        target = db.get(Quant2CrossSourceEvidence,
-                        supersedes_evidence_id)
-        if target is None:
-            raise ValueError("supersedes target evidence not found")
-        problems = _supersedes_problems(
-            target, security_id=security_id, data_domain=data_domain,
-            logical_key=logical_key, scope=scope,
-            left_source=left["source"], right_source=right["source"],
-            cutoff=cutoff, observed_at=observed_at)
-        if problems:
-            raise ValueError("invalid supersedes relation: "
-                             + "; ".join(problems))
+    if data_domain not in EVIDENCE_DOMAINS:
+        raise ValueError(f"unsupported evidence domain {data_domain}")
+    if not cutoff < observed_at:
+        raise ValueError(
+            "verification_cutoff must be strictly before observed_at")
+    if not bound_records:
+        raise ValueError("bound_records manifest is required")
+    detail = dict(detail or {})
+    if "bound_record_manifest" in detail:
+        raise ValueError(
+            "bound_record_manifest is derived by _persist_evidence")
+    ev_claim = {
+        "security_id": security_id, "data_domain": data_domain,
+        "comparison_scope": scope,
+        "left_source": left["source"], "right_source": right["source"],
+        "independence_detail": independence["detail"],
+        "detail": detail}
+    entries = list(bound_records) + _proof_bound_entries(
+            ev_claim, db)
+    detail["bound_record_manifest"] = {
+        "version": BOUND_MANIFEST_VERSION,
+        "records": entries,
+        "manifest_hash": _hash(entries)}
+    derived_refs = [e["record_id"] for e in entries
+                    if e.get("record_kind") in EVIDENCE_DOMAINS
+                    and e.get("record_id")]
+    if evidence_refs is not None and list(evidence_refs) != derived_refs:
+        raise ValueError(
+            "evidence_refs do not match bound source records")
+    evidence_refs = derived_refs
+    candidate = {
+        "id": None, "security_id": security_id, "market": market,
+        "code": code, "data_domain": data_domain,
+        "logical_key": logical_key, "comparison_scope": scope,
+        "verification_cutoff": cutoff, "observed_at": observed_at,
+        "available_at": observed_at,
+        "left_source": left["source"],
+        "left_record_id": left.get("record_id"),
+        "left_source_record_id": left.get("source_record_id"),
+        "left_version": left.get("version"),
+        "left_raw_payload_hash": left.get("raw_payload_hash"),
+        "left_available_at": left.get("available_at"),
+        "right_source": right["source"],
+        "right_record_id": right.get("record_id"),
+        "right_source_record_id": right.get("source_record_id"),
+        "right_version": right.get("version"),
+        "right_raw_payload_hash": right.get("raw_payload_hash"),
+        "right_available_at": right.get("available_at"),
+        "source_count": independence["source_count"],
+        "independent_source_count":
+            independence["independent_source_count"],
+        "independence_status": independence["status"],
+        "comparability_status": comparability_status,
+        "difference_classes": classes, "result_status": result_status,
+        "rule_version": RULE_VERSION,
+        "tolerance_profile": tolerance_profile,
+        "tolerance_detail": TOLERANCE_PROFILES[tolerance_profile],
+        "normalized_left": normalized_left,
+        "normalized_right": normalized_right,
+        "field_differences": field_differences,
+        "comparability_detail": comparability_detail,
+        "independence_detail": independence["detail"],
+        "evidence_refs": evidence_refs,
+        "formal_research_eligible": False,
+        "selected_candidate_source": None,
+        "selected_candidate_record_id": None,
+        "selection_basis": None, "selection_scope": None,
+        "supersedes_evidence_id": supersedes_evidence_id,
+        "evidence_hash": None, "detail": detail}
+    problems = _evidence_binding_problems(
+        db, candidate, verify_hash=False)
+    if problems:
+        raise ValueError(
+            "bound-record validation failed: " + "; ".join(problems))
     payload = {
         "security_id": security_id, "data_domain": data_domain,
         "logical_key": logical_key, "scope": scope,
@@ -748,9 +1959,9 @@ def _persist_evidence(db, *, security_id, data_domain, logical_key,
         "comparability_detail": comparability_detail,
         "independence_detail": independence["detail"],
         "tolerance_detail": TOLERANCE_PROFILES[tolerance_profile],
-        "evidence_refs": evidence_refs or [],
+        "evidence_refs": evidence_refs,
         "supersedes_evidence_id": supersedes_evidence_id,
-        "detail": detail or {}}
+        "detail": detail}
     row = Quant2CrossSourceEvidence(
         security_id=security_id, market=market, code=code,
         data_domain=data_domain, logical_key=logical_key,
@@ -779,11 +1990,18 @@ def _persist_evidence(db, *, security_id, data_domain, logical_key,
         field_differences=field_differences,
         comparability_detail=comparability_detail,
         independence_detail=independence["detail"],
-        evidence_refs=evidence_refs or [],
+        evidence_refs=evidence_refs,
         formal_research_eligible=False,
         supersedes_evidence_id=supersedes_evidence_id,
-        evidence_hash=_hash(payload), detail=detail or {})
+        evidence_hash=_hash(payload), detail=detail)
     db.add(row)
+    db.flush()
+    problems = _evidence_binding_problems(
+        db, _evidence_dict(row), verify_hash=True)
+    if problems:
+        db.rollback()
+        raise ValueError(
+            "bound-record validation failed: " + "; ".join(problems))
     db.commit()
     return row
 
@@ -810,19 +2028,26 @@ def _result_for(classes, independence_status, scope, *,
     return "VERIFIED_CURRENT"
 
 
-def _visible_record(rows, cutoff):
+def _visible_record_detail(rows, cutoff):
     """Latest version per source visible strictly before cutoff.
-    Same-instant differing payloads => version conflict sentinel."""
+    Same-instant differing payloads => version conflict, with every
+    conflicting version returned for complete evidence binding."""
     vis = [r for r in rows if _pit_visible(
         r.available_at, cutoff, basis_level=r.basis_level,
         quality_status=r.quality_status)]
     if not vis:
-        return None, False
+        return None, False, []
     top = max(_aware(r.available_at) for r in vis)
-    winners = [r for r in vis if _aware(r.available_at) == top]
-    if len({r.raw_payload_hash for r in winners}) > 1:
-        return sorted(winners, key=lambda r: r.id)[0], True
-    return sorted(winners, key=lambda r: r.id)[0], False
+    winners = sorted(
+        [r for r in vis if _aware(r.available_at) == top],
+        key=lambda r: r.id)
+    conflict = len({r.raw_payload_hash for r in winners}) > 1
+    return winners[0], conflict, winners
+
+
+def _visible_record(rows, cutoff):
+    row, conflict, _winners = _visible_record_detail(rows, cutoff)
+    return row, conflict
 
 
 def _record_ref(source, row):
@@ -863,24 +2088,42 @@ def compare_stock_daily(db: Session, security_id: str, trade_date: date,
     indep = independence_assessment(db, left_source, right_source,
                                     "STOCK_DAILY", cutoff)
     sides, classes, comp = {}, [], {"checks": {}}
+    bound_records = []
     for label, source in (("left", left_source), ("right", right_source)):
         rows = db.scalars(select(Quant2StockDailyVersion).where(
             Quant2StockDailyVersion.security_id == security_id,
             Quant2StockDailyVersion.trade_date == trade_date,
             Quant2StockDailyVersion.source == source)).all()
-        row, vconflict = _visible_record(rows, cutoff)
+        row, vconflict, winners = _visible_record_detail(rows, cutoff)
         sides[label] = row
+        bound_records.append(_bound_entry(
+            f"{label.upper()}_MAIN", "STOCK_DAILY", source, row))
         if vconflict:
             classes.append("VERSION_CONFLICT")
+            for i, conflict_row in enumerate(winners, 1):
+                bound_records.append(_bound_entry(
+                    f"{label.upper()}_VERSION_CONFLICT_{i}",
+                    "STOCK_DAILY", source, conflict_row))
         if row is None:
             classes.append("MISSING_DATA")
-            # lag evidence only from records visible by observed_at in
-            # CURRENT scope; historical scope never peeks at the future
-            if scope == "CURRENT" and any(
-                    r.available_at is not None
-                    and cutoff <= _aware(r.available_at) < observed
-                    for r in rows):
+            # Lag proof only from records visible by observed_at in
+            # CURRENT scope; historical scope never peeks at the
+            # future. The proof record is bound with its own timing
+            # class: it was NOT knowable at the verification cutoff.
+            lag_rows = [r for r in rows
+                        if r.available_at is not None
+                        and cutoff <= _aware(r.available_at) < observed
+                        and r.basis_level in ("A", "B")
+                        and r.quality_status in VALID_QUALITY]
+            if scope == "CURRENT" and lag_rows:
                 classes.append("SOURCE_LAG")
+                lag_row = sorted(
+                    lag_rows,
+                    key=lambda r: (_aware(r.available_at), r.id))[0]
+                bound_records.append(_bound_entry(
+                    f"{label.upper()}_SOURCE_LAG_PROOF",
+                    "STOCK_DAILY", source, lag_row,
+                    timing="CURRENT_SOURCE_LAG_PROOF"))
     left, right = sides["left"], sides["right"]
     normalized = {"left": {}, "right": {}}
     for label, row in (("left", left), ("right", right)):
@@ -906,6 +2149,8 @@ def compare_stock_daily(db: Session, security_id: str, trade_date: date,
             "currency": left.currency == right.currency
             and left.currency not in ("UNKNOWN", "UNK", "")
             and len(left.currency or "") == 3,
+            "profile_currency_cny": left.currency == "CNY"
+            and right.currency == "CNY",
             "adjustment_basis": left.adjustment == "NONE"
             and right.adjustment == "NONE",
             "shared_cutoff": True}
@@ -927,7 +2172,8 @@ def compare_stock_daily(db: Session, security_id: str, trade_date: date,
                         and declared != row.currency:
                     checks[f"{label}_lineage_price_unit"] = False
                     classes.append("UNIT_MISMATCH")
-        if not checks["adjustment_basis"] or not checks["currency"]:
+        if not checks["adjustment_basis"] or not checks["currency"] \
+                or not checks["profile_currency_cny"]:
             classes.append("SEMANTIC_MISMATCH")
         if not all(checks.values()):
             comparability = "NOT_COMPARABLE"
@@ -1057,6 +2303,7 @@ def compare_stock_daily(db: Session, security_id: str, trade_date: date,
             normalized_left=normalized["left"],
             normalized_right=normalized["right"],
             field_differences=diffs, comparability_detail=comp,
+            bound_records=bound_records,
             supersedes_evidence_id=supersedes_evidence_id)
         out["evidence_id"] = row.id
         out["evidence_hash"] = row.evidence_hash
@@ -1065,29 +2312,131 @@ def compare_stock_daily(db: Session, security_id: str, trade_date: date,
 
 # --- 5. corporate-action comparison ---------------------------------------------
 
+def _corp_identity_keys(row):
+    """Identity keys linking versions of one logical corporate
+    action. Versions are unioned when they share any key:
+    - explicit detail.logical_event_id (stable supplier identity);
+    - source_record_id (B04 logical identity);
+    - announcement_date + event_subtype (links a legacy ex-date
+      revision A->B whose source_record_id embedded the old ex-date,
+      while annual/special subtypes stay distinct).
+    Subtype alone never links: it repeats across years."""
+    keys = [("source_record", row.source_record_id)]
+    detail = row.detail if isinstance(row.detail, dict) else {}
+    logical = detail.get("logical_event_id")
+    if isinstance(logical, str) and logical:
+        keys.append(("logical_event", logical))
+    if row.announcement_date is not None and row.event_subtype:
+        keys.append(("announcement_subtype",
+                     row.announcement_date.isoformat(),
+                     row.event_subtype))
+    return keys
+
+
 def _events_visible(db, security_id, source, ex_date, cutoff):
+    """Corporate-action versions knowable at one shared PIT cutoff.
+
+    Selection order is the R2 fix: FIRST group every visible version
+    by logical event identity and select the latest version per
+    event, THEN filter by ex_date. Filtering ex_date first (the old
+    order) let a superseded old-date version keep participating
+    after a date revision A->B became effective. Historical
+    versions are retained in the database and reported as revision
+    proof; they never overwrite or silently disappear.
+
+    Returns a dict: events (latest versions at ex_date, same-instant
+    conflicts excluded), latest_ex (max ex_date among latest
+    non-cancelled versions), conflict_records, revision_states
+    (DATE_CHANGED / CANCELLED with prior+current proof records),
+    lag_proof / absence_proof records explaining a missing side."""
     rows = db.scalars(select(Quant2CorporateActionVersion).where(
         Quant2CorporateActionVersion.security_id == security_id,
         Quant2CorporateActionVersion.source == source)).all()
     vis = [r for r in rows if _pit_visible(
         r.available_at, cutoff, basis_level=r.basis_level,
         quality_status=r.quality_status)]
-    at = [r for r in vis if r.ex_date == ex_date]
-    # Latest version per logical event (source_record_id); two
-    # differing payloads at the same available instant are a
-    # version conflict, never an arbitrary pick.
-    by_key, conflict = {}, False
-    for r in at:
-        cur = by_key.get(r.source_record_id)
-        if cur is None or _aware(r.available_at) > \
-                _aware(cur.available_at):
-            by_key[r.source_record_id] = r
-        elif _aware(r.available_at) == _aware(cur.available_at) \
-                and r.raw_payload_hash != cur.raw_payload_hash:
-            conflict = True
-    latest_ex = max((r.ex_date for r in vis if r.ex_date), default=None)
-    return sorted(by_key.values(), key=lambda r: r.source_record_id), \
-        latest_ex, rows, conflict
+    # Union-find over identity keys.
+    parent = {r.id: r.id for r in vis}
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    by_key = {}
+    for r in vis:
+        for key in _corp_identity_keys(r):
+            if key in by_key:
+                a, b = find(r.id), find(by_key[key])
+                if a != b:
+                    parent[b] = a
+            else:
+                by_key[key] = r.id
+    groups = {}
+    for r in vis:
+        groups.setdefault(find(r.id), []).append(r)
+
+    events, conflict_records, revision_states = [], [], []
+    selected_latest = []
+    for group in groups.values():
+        group = sorted(group,
+                       key=lambda r: (_aware(r.available_at), r.id))
+        top_avail = _aware(group[-1].available_at)
+        winners = [r for r in group
+                   if _aware(r.available_at) == top_avail]
+        if len({r.raw_payload_hash for r in winners}) > 1:
+            # Same-instant differing versions: conflict, excluded
+            # from aggregation, every version bound as proof.
+            conflict_records.extend(winners)
+            if any(r.ex_date == ex_date for r in group):
+                revision_states.append({
+                    "state": "VERSION_CONFLICT",
+                    "prior": None, "current": None,
+                    "conflict_records": winners})
+            continue
+        latest = winners[0]
+        selected_latest.append(latest)
+        prior_at = [r for r in group[:-1] if r.ex_date == ex_date]
+        prior = prior_at[-1] if prior_at else None
+        if latest.ex_date == ex_date:
+            events.append(latest)
+            if latest.event_status == "CANCELLED":
+                revision_states.append({
+                    "state": "CANCELLED", "prior": prior,
+                    "current": latest, "conflict_records": []})
+        elif prior is not None:
+            # The event used to sit on the requested ex_date and the
+            # latest visible version moved or cancelled it: the old
+            # date must not keep participating.
+            revision_states.append({
+                "state": "CANCELLED"
+                if latest.event_status == "CANCELLED"
+                else "DATE_CHANGED",
+                "prior": prior, "current": latest,
+                "conflict_records": []})
+    events.sort(key=lambda r: (r.source_record_id, r.id))
+    live_latest = [r for r in selected_latest
+                   if r.event_status != "CANCELLED" and r.ex_date]
+    latest_ex = max((r.ex_date for r in live_latest), default=None)
+    lag_proof, absence_proof = [], []
+    if not events and not revision_states:
+        if latest_ex is not None and latest_ex < ex_date:
+            lag_proof = [r for r in live_latest
+                         if r.ex_date == latest_ex]
+        elif live_latest:
+            nearest = min(
+                (r.ex_date for r in live_latest if r.ex_date > ex_date),
+                default=None)
+            if nearest is not None:
+                absence_proof = [r for r in live_latest
+                                 if r.ex_date == nearest]
+    return {"events": events, "latest_ex": latest_ex, "rows": rows,
+            "conflict": bool(conflict_records),
+            "conflict_records": conflict_records,
+            "revision_states": revision_states,
+            "selected_latest": selected_latest,
+            "lag_proof": lag_proof, "absence_proof": absence_proof}
 
 
 def _per_share_factor(unit):
@@ -1119,16 +2468,71 @@ def compare_corporate_actions(db: Session, security_id: str,
     indep = independence_assessment(db, left_source, right_source,
                                     "CORPORATE_ACTION", cutoff)
     sides, classes, comp = {}, [], {"checks": {}}
+    bound_records = []
+    revision_detail = {}
     for label, source in (("left", left_source), ("right", right_source)):
-        events, latest_ex, _, vconflict = _events_visible(
-            db, security_id, source, ex_date, cutoff)
+        view = _events_visible(db, security_id, source, ex_date, cutoff)
+        events, latest_ex = view["events"], view["latest_ex"]
         sides[label] = (events, latest_ex)
-        if vconflict:
+        side = label.upper()
+        if events:
+            for i, event in enumerate(events, 1):
+                bound_records.append(_bound_entry(
+                    f"{side}_EVENT_{i}", "CORPORATE_ACTION",
+                    source, event))
+        else:
+            bound_records.append(_bound_entry(
+                f"{side}_ABSENT", "CORPORATE_ACTION", source,
+                absent_reason="NO_EVENT_AT_EX_DATE_AT_CUTOFF"))
+        for i, conflict_row in enumerate(view["conflict_records"], 1):
+            bound_records.append(_bound_entry(
+                f"{side}_VERSION_CONFLICT_{i}", "CORPORATE_ACTION",
+                source, conflict_row))
+        states = []
+        for i, state in enumerate(view["revision_states"], 1):
+            states.append({
+                "state": state["state"],
+                "prior_record_id": state["prior"].id
+                if state["prior"] else None,
+                "prior_ex_date": _s(state["prior"].ex_date)
+                if state["prior"] else None,
+                "current_record_id": state["current"].id
+                if state["current"] else None,
+                "current_ex_date": _s(state["current"].ex_date)
+                if state["current"] else None,
+                "current_status": state["current"].event_status
+                if state["current"] else None})
+            if state["prior"] is not None:
+                bound_records.append(_bound_entry(
+                    f"{side}_REVISION_PRIOR_{i}",
+                    "CORPORATE_ACTION", source, state["prior"]))
+            if state["current"] is not None and \
+                    state["current"] not in events:
+                bound_records.append(_bound_entry(
+                    f"{side}_REVISION_CURRENT_{i}",
+                    "CORPORATE_ACTION", source, state["current"]))
+        revision_detail[label] = states
+        for i, proof in enumerate(view["lag_proof"], 1):
+            bound_records.append(_bound_entry(
+                f"{side}_LAG_PROOF_{i}", "CORPORATE_ACTION",
+                source, proof))
+        for i, proof in enumerate(view["absence_proof"], 1):
+            bound_records.append(_bound_entry(
+                f"{side}_ABSENCE_PROOF_{i}", "CORPORATE_ACTION",
+                source, proof))
+        if view["conflict"]:
             classes.append("VERSION_CONFLICT")
         if not events:
             classes.append("MISSING_DATA")
-            if latest_ex is not None and latest_ex < ex_date:
+            if any(s["state"] == "DATE_CHANGED" for s in states):
+                classes.append("TEMPORAL_MISMATCH")
+            if any(s["state"] == "CANCELLED" for s in states):
+                classes.append("SEMANTIC_MISMATCH")
+            if view["lag_proof"]:
                 classes.append("SOURCE_LAG")
+        elif any(s["state"] == "CANCELLED" for s in states):
+            classes.append("SEMANTIC_MISMATCH")
+    comp["revision_states"] = revision_detail
     (lev, lex), (rev, rex) = sides["left"], sides["right"]
     normalized = {"left": {}, "right": {}}
     diffs, comparability = {}, "UNKNOWN"
@@ -1137,37 +2541,73 @@ def compare_corporate_actions(db: Session, security_id: str,
         cash_units = {e.cash_unit for e in lev + rev}
         ratio_units = {e.ratio_unit for e in lev + rev}
         statuses = {e.event_status for e in lev + rev}
+        def _ann_semantics(event):
+            detail = event.detail if isinstance(event.detail, dict) \
+                else {}
+            if detail.get("announcement_semantics"):
+                return detail["announcement_semantics"]
+            meta = SOURCE_INTERFACES.get(event.source) or {}
+            return meta.get("announcement_semantics", "UNKNOWN")
+
+        left_subtypes = [e.event_subtype for e in lev]
+        right_subtypes = [e.event_subtype for e in rev]
+        subtype_known = all(left_subtypes) and all(right_subtypes)
+        # Known subtype composition must match when granularity is
+        # the same; an unknown subtype on one side (e.g. sina) is
+        # recorded, not treated as a different event. Different
+        # counts are granularity, handled separately below.
+        subtype_match = (sorted(left_subtypes)
+                         == sorted(right_subtypes)) \
+            if subtype_known and len(lev) == len(rev) else None
+        left_types = sorted(e.event_type for e in lev)
+        right_types = sorted(e.event_type for e in rev)
+        type_known = "UNKNOWN" not in left_types + right_types
+        type_match = (left_types == right_types) \
+            if type_known and len(lev) == len(rev) else None
+        left_sem = sorted({_ann_semantics(e) for e in lev})
+        right_sem = sorted({_ann_semantics(e) for e in rev})
+        # Announcement dates are only comparable under the same
+        # known announcement semantics; differing semantics (cninfo
+        # implementation announcement vs sina unspecified stage)
+        # never block the ex-date cash comparison itself.
+        ann_comparable = left_sem == right_sem and \
+            left_sem != ["UNKNOWN"]
         checks = {
             "identity": all(e.security_id == security_id
                             for e in lev + rev),
             "ex_date": all(e.ex_date == ex_date for e in lev + rev),
             "cash_currency": len(currencies) == 1
             and currencies != {"UNKNOWN"},
+            "profile_currency_cny": currencies == {"CNY"},
             "cash_unit_known": all(_per_share_factor(u) is not None
                                    for u in cash_units),
             "ratio_unit_known": all(_per_share_factor(u) is not None
                                     for u in ratio_units),
             "event_status_implemented": statuses == {"IMPLEMENTED"},
+            "event_type_known": type_known,
+            "event_type_match": type_match,
+            "subtype_known": subtype_known,
+            "subtype_match": subtype_match,
+            "announcement_date_comparable": ann_comparable,
             "event_count": {"left": len(lev), "right": len(rev)},
-            "subtypes": {"left": [e.event_subtype for e in lev],
-                         "right": [e.event_subtype for e in rev]},
-            "event_types": {
-                "left": sorted(e.event_type for e in lev),
-                "right": sorted(e.event_type for e in rev)},
-            "announcement_semantics": {
-                "left": sorted({e.detail.get(
-                    "announcement_semantics", "UNKNOWN")
-                    if isinstance(e.detail, dict) else "UNKNOWN"
-                    for e in lev}),
-                "right": sorted({e.detail.get(
-                    "announcement_semantics", "UNKNOWN")
-                    if isinstance(e.detail, dict) else "UNKNOWN"
-                    for e in rev})}}
+            "subtypes": {"left": left_subtypes,
+                         "right": right_subtypes},
+            "event_types": {"left": left_types,
+                            "right": right_types},
+            "announcement_semantics": {"left": left_sem,
+                                       "right": right_sem}}
         comp["checks"] = checks
         comp["cash_currency"] = sorted(currencies)
         comp["event_status"] = sorted(statuses)
         if len(lev) != len(rev):
             classes.append("EVENT_GRANULARITY_MISMATCH")
+        if ann_comparable and \
+                {e.announcement_date for e in lev} != \
+                {e.announcement_date for e in rev}:
+            classes.append("TEMPORAL_MISMATCH")
+            comp["checks"]["announcement_date"] = {
+                "left": [_s(e.announcement_date) for e in lev],
+                "right": [_s(e.announcement_date) for e in rev]}
         for field in ("record_date", "implementation_date",
                       "payment_date"):
             if {getattr(e, field) for e in lev} != \
@@ -1176,14 +2616,21 @@ def compare_corporate_actions(db: Session, security_id: str,
                 comp["checks"][field] = {
                     "left": [_s(getattr(e, field)) for e in lev],
                     "right": [_s(getattr(e, field)) for e in rev]}
+        # Event type is derived from components (rights present =>
+        # COMBINED vs CASH_DIVIDEND): a type difference is judged
+        # by the component verdicts below, never pre-blocked, or a
+        # rights difference could not surface as numeric conflict.
         hard_checks = ("identity", "ex_date", "cash_currency",
-                       "cash_unit_known", "ratio_unit_known",
+                       "profile_currency_cny", "cash_unit_known",
+                       "ratio_unit_known",
                        "event_status_implemented")
         if not checks["cash_unit_known"] or \
                 not checks["ratio_unit_known"]:
             classes.append("UNIT_MISMATCH")
         if not checks["cash_currency"] or \
-                not checks["event_status_implemented"]:
+                not checks["profile_currency_cny"] or \
+                not checks["event_status_implemented"] or \
+                checks["subtype_match"] is False:
             classes.append("SEMANTIC_MISMATCH")
         la, ra = _aggregate_events(lev), _aggregate_events(rev)
         for label, agg in (("left", la), ("right", ra)):
@@ -1193,7 +2640,8 @@ def compare_corporate_actions(db: Session, security_id: str,
                 "rights_ratio": _canon_dec(agg["rights_ratio"]),
                 "rights_price": _canon_dec(agg["rights_price"]),
                 "unknown": agg["unknown"]}
-        if not all(checks[k] for k in hard_checks):
+        if not all(checks[k] for k in hard_checks) or \
+                checks["subtype_match"] is False:
             comparability = "NOT_COMPARABLE"
         else:
             comparability = "COMPARABLE"
@@ -1298,6 +2746,7 @@ def compare_corporate_actions(db: Session, security_id: str,
            "difference_classes": sorted(set(classes)),
            "result_status": result, "field_differences": diffs,
            "normalized": normalized,
+           "revision_states": revision_detail,
            "formal_research_eligible": False}
     if persist:
         lref = _record_ref(left_source, lev[0] if lev else None)
@@ -1314,7 +2763,7 @@ def compare_corporate_actions(db: Session, security_id: str,
             normalized_left=normalized["left"],
             normalized_right=normalized["right"],
             field_differences=diffs, comparability_detail=comp,
-            evidence_refs=[e.id for e in lev + rev],
+            bound_records=bound_records,
             supersedes_evidence_id=supersedes_evidence_id,
             detail={"left_event_ids": [e.id for e in lev],
                     "right_event_ids": [e.id for e in rev],
@@ -1322,6 +2771,7 @@ def compare_corporate_actions(db: Session, security_id: str,
                                      for e in lev],
                     "right_records": [_record_ref_json(right_source, e)
                                       for e in rev],
+                    "revision_states": revision_detail,
                     "left_latest_ex_date": _s(lex),
                     "right_latest_ex_date": _s(rex)})
         out["evidence_id"] = row.id
@@ -1360,19 +2810,44 @@ def compare_adjust_factors(db: Session, security_id: str,
             "effective_date")
     indep = independence_assessment(db, left_source, right_source,
                                     "ADJUST_FACTOR", cutoff)
-    sides, classes = {}, []
+    sides, classes, bound_records = {}, [], []
     for label, source in (("left", left_source), ("right", right_source)):
         def _at(eff, source=source):
             rows = db.scalars(select(Quant2StockAdjustFactor).where(
                 Quant2StockAdjustFactor.security_id == security_id,
                 Quant2StockAdjustFactor.effective_date == eff,
                 Quant2StockAdjustFactor.source == source)).all()
-            return _visible_record(rows, cutoff)
-        cur, vc = _at(effective_date)
-        prev, prev_vc = _at(prev_effective_date) \
-            if prev_effective_date else (None, False)
+            return _visible_record_detail(rows, cutoff)
+        cur, cur_conflict, cur_winners = _at(effective_date)
+        if prev_effective_date:
+            prev, prev_conflict, prev_winners = _at(
+                prev_effective_date)
+        else:
+            prev, prev_conflict, prev_winners = None, False, []
         sides[label] = (cur, prev)
-        if vc or prev_vc:
+        side = label.upper()
+        bound_records.append(_bound_entry(
+            f"{side}_CURRENT", "ADJUST_FACTOR", source, cur,
+            absent_reason=None if cur else
+            "NO_RECORD_VISIBLE_AT_CUTOFF"))
+        if prev_effective_date is None:
+            bound_records.append(_bound_entry(
+                f"{side}_PREV", "ADJUST_FACTOR", source,
+                absent_reason="PREV_NOT_REQUESTED"))
+        else:
+            bound_records.append(_bound_entry(
+                f"{side}_PREV", "ADJUST_FACTOR", source, prev,
+                absent_reason=None if prev else
+                "NO_RECORD_VISIBLE_AT_CUTOFF"))
+        for role, conflict, winners in (
+                ("CURRENT", cur_conflict, cur_winners),
+                ("PREV", prev_conflict, prev_winners)):
+            if conflict:
+                for i, conflict_row in enumerate(winners, 1):
+                    bound_records.append(_bound_entry(
+                        f"{side}_{role}_VERSION_CONFLICT_{i}",
+                        "ADJUST_FACTOR", source, conflict_row))
+        if cur_conflict or prev_conflict:
             classes.append("VERSION_CONFLICT")
         if cur is None:
             classes.append("MISSING_DATA")
@@ -1472,6 +2947,13 @@ def compare_adjust_factors(db: Session, security_id: str,
                     step_problems.append(
                         f"{label}: intermediate factor step visible "
                         "between prev and effective date")
+                    for i, mid in enumerate(sorted(
+                            between,
+                            key=lambda r: (r.effective_date, r.id)),
+                            1):
+                        bound_records.append(_bound_entry(
+                            f"{label.upper()}_INTERMEDIATE_{i}",
+                            "ADJUST_FACTOR", source, mid))
             comp["checks"]["step_problems"] = step_problems
             if step_problems:
                 comparability = "NOT_COMPARABLE"
@@ -1509,15 +2991,37 @@ def compare_adjust_factors(db: Session, security_id: str,
                          historical_basis_ok=hist_ok)
     if comparability == "NOT_COMPARABLE" and result != "CONFLICTED":
         result = "UNRESOLVED"
-    # B04 gate: a visible seven-dimension FAIL (e.g. 300750 numeric)
-    # blocks VERIFIED here; absence of B04 evidence is recorded and
-    # formal eligibility stays False regardless.
-    b04 = factor_b04_status(db, security_id, effective_date,
-                            observed)
-    b04_fail = b04.get("status") == "B04_EVIDENCE" and any(
-        v == "FAIL" for v in b04.get("dimensions", {}).values())
-    if b04_fail and result in ("VERIFIED_CURRENT",
-                               "VERIFIED_HISTORICAL_PIT"):
+    # B04 historical verification vs current safety gate (R2):
+    # the historical conclusion may only use B04 evidence visible
+    # at the SAME verification_cutoff as the factor records. The
+    # latest B04 state at observed_at is a separate current safety
+    # gate: it blocks VERIFIED_CURRENT in CURRENT scope and is
+    # reported alongside historical evidence, but it is never
+    # written into historical evidence and never rewrites the
+    # historical conclusion. A FAIL in either view is never
+    # bypassed (300750 numeric FAIL retained, tolerance unchanged).
+    historical_b04 = {**factor_b04_status(
+        db, security_id, effective_date, cutoff),
+        "query_verification_cutoff": cutoff.isoformat()}
+    current_b04 = factor_b04_status(
+        db, security_id, effective_date, observed)
+    current_safety_gate = _current_safety_gate(current_b04, observed)
+
+    def _b04_blocks(view):
+        return view.get("status") in (
+            "B04_EVIDENCE_CONFLICT", "B04_EVIDENCE_INVALID") or (
+            view.get("status") == "B04_EVIDENCE" and any(
+                v == "FAIL"
+                for v in view.get("dimensions", {}).values()))
+
+    if _b04_blocks(historical_b04) and result in (
+            "VERIFIED_CURRENT", "VERIFIED_HISTORICAL_PIT"):
+        result = "PENDING_VERIFICATION"
+        if "UNRESOLVED" not in classes:
+            classes.append("UNRESOLVED")
+    if scope == "CURRENT" and \
+            current_safety_gate["status"] == "BLOCKED" and \
+            result == "VERIFIED_CURRENT":
         result = "PENDING_VERIFICATION"
         if "UNRESOLVED" not in classes:
             classes.append("UNRESOLVED")
@@ -1529,15 +3033,29 @@ def compare_adjust_factors(db: Session, security_id: str,
            "result_status": result, "field_differences": diffs,
            "normalized": normalized,
            "formal_research_eligible": False,
-           "b04_status": b04.get("status"),
+           "b04_status": historical_b04.get("status"),
+           "historical_b04": historical_b04,
+           "current_safety_gate": current_safety_gate,
            "b04_gate": "cross-source match never substitutes B04 "
                        "seven-dimension factor verification"}
     if persist:
-        bound = {
+        bound_json = {
             "left_current": _record_ref_json(left_source, lc),
             "left_prev": _record_ref_json(left_source, lp),
             "right_current": _record_ref_json(right_source, rc),
             "right_prev": _record_ref_json(right_source, rp)}
+        detail = {"bound_records": bound_json,
+                  "prev_effective_date": str(prev_effective_date)
+                  if prev_effective_date else None,
+                  "b04_status": historical_b04.get("status"),
+                  "b04_evidence_id":
+                  historical_b04.get("evidence_id"),
+                  "historical_b04": historical_b04}
+        if scope == "CURRENT":
+            # Only current-scope evidence stores the current safety
+            # gate; historical evidence must stay reproducible from
+            # its own cutoff alone.
+            detail["current_safety_gate"] = current_safety_gate
         row = _persist_evidence(
             db, security_id=security_id, data_domain="ADJUST_FACTOR",
             logical_key=encode_source_record_id(
@@ -1552,24 +3070,37 @@ def compare_adjust_factors(db: Session, security_id: str,
             normalized_left=normalized["left"],
             normalized_right=normalized["right"],
             field_differences=diffs, comparability_detail=comp,
-            evidence_refs=[r.id for r in participating],
+            bound_records=bound_records,
             supersedes_evidence_id=supersedes_evidence_id,
-            detail={"bound_records": bound,
-                    "prev_effective_date": str(prev_effective_date)
-                    if prev_effective_date else None,
-                    "b04_status": b04.get("status"),
-                    "b04_evidence_id": b04.get("evidence_id")})
+            detail=detail)
         out["evidence_id"] = row.id
         out["evidence_hash"] = row.evidence_hash
     return out
 
 
+def _current_safety_gate(current_b04, observed):
+    """Current safety gate derived from the latest B04 view at
+    observed_at. Absence of an evidenced FAIL is NOT a pass: the
+    gate only ever says BLOCKED or NOT_BLOCKED_BY_EVIDENCED_FAIL."""
+    blocked = current_b04.get("status") in (
+        "B04_EVIDENCE_CONFLICT", "B04_EVIDENCE_INVALID") or (
+        current_b04.get("status") == "B04_EVIDENCE" and any(
+            v == "FAIL"
+            for v in current_b04.get("dimensions", {}).values()))
+    return {"status": "BLOCKED" if blocked
+            else "NOT_BLOCKED_BY_EVIDENCED_FAIL",
+            "as_of": _s(observed), "b04": current_b04,
+            "formal_research_eligible": False}
+
+
 def factor_b04_status(db: Session, security_id: str,
                       effective_date: date, cutoff: datetime) -> dict:
-    """Read-only view of B04 seven-dimension evidence visible at cutoff
-    (verified_at and verification_cutoff both strictly before the
-    query cutoff, except an exact-cutoff verification is visible to a
-    later query). B05 never upgrades these dimensions."""
+    """Read-only view of B04 seven-dimension evidence visible at
+    cutoff (verified_at and verification_cutoff both strictly
+    before the query cutoff). B05 never upgrades these dimensions.
+    Same-instant differing B04 versions are a conflict and invalid
+    linked factor/event proof makes the evidence invalid; both
+    fail closed instead of picking an arbitrary winner."""
     parse_stock_identity(security_id)
     cutoff = _aware(cutoff)
     rows = [r for r in db.scalars(
@@ -1582,8 +3113,27 @@ def factor_b04_status(db: Session, security_id: str,
     if not rows:
         return {"status": "NO_B04_EVIDENCE_VISIBLE_AT_CUTOFF",
                 "formal_research_eligible": False}
-    r = sorted(rows, key=lambda x: (_aware(x.verified_at), x.id))[-1]
+    top_at = max(_aware(r.verified_at) for r in rows)
+    winners = sorted(
+        [r for r in rows if _aware(r.verified_at) == top_at],
+        key=lambda x: x.id)
+    if len({r.evidence_hash for r in winners}) > 1:
+        return {"status": "B04_EVIDENCE_CONFLICT",
+                "evidence_ids": [r.id for r in winners],
+                "verified_at": _s(top_at),
+                "formal_research_eligible": False}
+    r = winners[0]
+    linked = _b04_linked_problems(db, r)
+    if linked:
+        return {"status": "B04_EVIDENCE_INVALID",
+                "evidence_id": r.id,
+                "evidence_ids": [r.id],
+                "linked_problems": linked,
+                "formal_research_eligible": False}
     return {"status": "B04_EVIDENCE", "evidence_id": r.id,
+            "evidence_ids": [r.id],
+            "verification_cutoff": _s(r.verification_cutoff),
+            "verified_at": _s(r.verified_at),
             "dimensions": {
                 "convention": r.dim_convention,
                 "effective_date": r.dim_effective_date,
@@ -1601,33 +3151,56 @@ def factor_b04_status(db: Session, security_id: str,
 
 # --- 7. PIT status / conflicts / governance --------------------------------------
 
-def _evidence_row_visible(row, cutoff) -> bool:
-    """Evidence visibility under the unified PIT predicate: the
-    evidence itself, its verification cutoff and every bound source
-    record must precede the query cutoff (bound records strictly
-    before the verification cutoff)."""
+def _evidence_row_visible(db, row, cutoff) -> bool:
+    """Evidence visibility under the unified PIT predicate AND the
+    complete bound-record validation (R2): the evidence itself,
+    its verification cutoff and observed time must precede the
+    query cutoff, and every participating record — mains, factor
+    prev records, every corporate-action aggregate event, lineage
+    versions and B04 proof — must pass ID/version/hash/available/
+    basis/quality binding checks. Checking only the two main
+    records' available_at is explicitly not sufficient."""
+    cutoff = _aware(cutoff)
     if not _pit_visible(row.available_at, cutoff):
         return False
     if not _aware(row.verification_cutoff) < cutoff:
         return False
     if not _aware(row.observed_at) < cutoff:
         return False
-    for avail in (row.left_available_at, row.right_available_at):
-        if avail is not None and not _aware(avail) < \
-                _aware(row.verification_cutoff):
-            return False
-    return True
+    return not _evidence_binding_problems(db, _evidence_dict(row))
 
 
-def _evidence_visible(db, cutoff, security_id=None, data_domain=None):
+def _evidence_partition(db, cutoff, security_id=None,
+                        data_domain=None):
+    """Split PIT-time-visible evidence into fully bound-valid rows
+    and excluded invalid rows. Invalid evidence never affects
+    result counts, conflicts, verified coverage, superseded state
+    or governance; its count is reported for audit."""
     q = select(Quant2CrossSourceEvidence)
     if security_id:
         q = q.where(Quant2CrossSourceEvidence.security_id == security_id)
     if data_domain:
         q = q.where(Quant2CrossSourceEvidence.data_domain == data_domain)
-    rows = [r for r in db.scalars(q).all()
-            if _evidence_row_visible(r, cutoff)]
-    return sorted(rows, key=lambda r: (_aware(r.available_at), r.id))
+    cutoff = _aware(cutoff)
+    valid, invalid = [], []
+    for row in db.scalars(q).all():
+        if not (_pit_visible(row.available_at, cutoff)
+                and _aware(row.verification_cutoff) < cutoff
+                and _aware(row.observed_at) < cutoff):
+            continue
+        if _evidence_binding_problems(db, _evidence_dict(row)):
+            invalid.append(row)
+        else:
+            valid.append(row)
+    valid.sort(key=lambda r: (_aware(r.available_at), r.id))
+    invalid.sort(key=lambda r: (_aware(r.available_at), r.id))
+    return valid, invalid
+
+
+def _evidence_visible(db, cutoff, security_id=None, data_domain=None):
+    valid, _invalid = _evidence_partition(
+        db, cutoff, security_id, data_domain)
+    return valid
 
 
 def _governance_visible(db, evidence_row, cutoff):
@@ -1659,12 +3232,29 @@ def _governance_visible(db, evidence_row, cutoff):
 
 
 def evidence_out(db, row, cutoff):
+    cutoff = _aware(cutoff)
     superseded = any(
-        _supersedes_valid_at(e, row, cutoff)
+        _supersedes_valid_at(db, e, row, cutoff)
         for e in db.scalars(select(Quant2CrossSourceEvidence).where(
             Quant2CrossSourceEvidence.supersedes_evidence_id
             == row.id)).all())
     actions = _governance_visible(db, row, cutoff)
+    binding_problems = _evidence_binding_problems(
+        db, _evidence_dict(row))
+    safety_at_query = None
+    if row.data_domain == "ADJUST_FACTOR":
+        parts = decode_source_record_id(row.logical_key)
+        if len(parts) == 3:
+            try:
+                eff = date.fromisoformat(parts[2])
+            except ValueError:
+                eff = None
+            if eff is not None:
+                # Separate from the stored historical conclusion:
+                # latest B04 state knowable at the query cutoff.
+                safety_at_query = _current_safety_gate(
+                    factor_b04_status(db, row.security_id, eff,
+                                      cutoff), cutoff)
     return {
         "id": row.id, "security_id": row.security_id,
         "data_domain": row.data_domain, "logical_key": row.logical_key,
@@ -1703,6 +3293,9 @@ def evidence_out(db, row, cutoff):
         "selection_scope": row.selection_scope,
         "supersedes_evidence_id": row.supersedes_evidence_id,
         "evidence_hash": row.evidence_hash,
+        "binding_valid": not binding_problems,
+        "binding_problems": binding_problems,
+        "current_safety_gate_at_query_cutoff": safety_at_query,
         "governance_actions": [{
             "id": a.id, "action": a.action, "actor": a.actor,
             "basis": a.basis, "scope": a.scope,
@@ -1730,10 +3323,12 @@ def status_at_cutoff(db: Session, security_id: str, cutoff: datetime,
     current state."""
     parse_stock_identity(security_id)
     cutoff = _aware(cutoff)
-    rows = _evidence_visible(db, cutoff, security_id, data_domain)
+    rows, invalid = _evidence_partition(
+        db, cutoff, security_id, data_domain)
     items = [evidence_out(db, r, cutoff) for r in rows]
     return {"security_id": security_id, "cutoff": cutoff.isoformat(),
             "evidence_visible": len(items),
+            "invalid_evidence_excluded": len(invalid),
             "by_result": _counts(items, "result_status"),
             "audit_by_stored_result":
             _counts(items, "stored_result_status"),
@@ -1748,7 +3343,7 @@ def list_conflicts(db: Session, cutoff: datetime | None = None,
     """Current-at-cutoff conflicts only; superseded conflicts are
     reported separately as audit history."""
     cutoff = _aware(cutoff) if cutoff else _now()
-    rows = _evidence_visible(db, cutoff, security_id)
+    rows, invalid = _evidence_partition(db, cutoff, security_id)
     items = [evidence_out(db, r, cutoff) for r in rows]
     current = [i for i in items if i["result_status"] in
                ("CONFLICTED", "UNRESOLVED")]
@@ -1758,6 +3353,7 @@ def list_conflicts(db: Session, cutoff: datetime | None = None,
                   ("CONFLICTED", "UNRESOLVED")]
     return {"cutoff": cutoff.isoformat(), "conflicts": current,
             "count": len(current),
+            "invalid_evidence_excluded": len(invalid),
             "superseded_conflicts": superseded,
             "superseded_count": len(superseded)}
 
@@ -1788,6 +3384,26 @@ def record_governance_action(db: Session, evidence_id: str, action: str,
     ev = db.get(Quant2CrossSourceEvidence, evidence_id)
     if ev is None:
         raise ValueError(f"evidence {evidence_id} not found")
+    binding_problems = _evidence_binding_problems(
+        db, _evidence_dict(ev))
+    if binding_problems:
+        raise ValueError(
+            "evidence binding validation failed; governance refused: "
+            + "; ".join(binding_problems))
+    if action == "SELECTED_CANDIDATE" and \
+            ev.data_domain == "CORPORATE_ACTION":
+        detail = ev.detail if isinstance(ev.detail, dict) else {}
+        manifest = detail.get("bound_record_manifest") or {}
+        records = manifest.get("records") or []
+        for side in ("LEFT", "RIGHT"):
+            events = [r for r in records
+                      if str(r.get("role", "")).startswith(
+                          f"{side}_EVENT_")]
+            if len(events) > 1:
+                raise ValueError(
+                    "multi-event corporate-action aggregate cannot "
+                    "be represented by a single candidate record; "
+                    "selection refused")
     bound = {ev.left_source: ev.left_record_id,
              ev.right_source: ev.right_record_id}
     if action == "SELECTED_CANDIDATE":
@@ -1861,7 +3477,7 @@ def coverage_report(db: Session, cutoff: datetime | None = None) -> dict:
     superseded evidence never inflates verified coverage."""
     cutoff = _aware(cutoff) if cutoff else _now()
     lineage = list_source_lineage(db, cutoff)
-    rows = _evidence_visible(db, cutoff)
+    rows, invalid = _evidence_partition(db, cutoff)
     items = [evidence_out(db, r, cutoff) for r in rows]
     by_result = _counts(items, "result_status")
     return {
@@ -1869,7 +3485,9 @@ def coverage_report(db: Session, cutoff: datetime | None = None) -> dict:
         "lineage_versions_visible": len(lineage["items"]),
         "catalog_not_visible_at_cutoff":
         lineage["catalog_not_visible_at_cutoff"],
-        "evidence_visible": len(items), "by_result": by_result,
+        "evidence_visible": len(items),
+        "invalid_evidence_excluded": len(invalid),
+        "by_result": by_result,
         "audit_by_stored_result":
         _counts(items, "stored_result_status"),
         "superseded": by_result.get("SUPERSEDED", 0),
@@ -1918,6 +3536,7 @@ def run_small_sample_validation(db: Session, provider, security_id: str,
     steps["sina_factor"] = collect_adjust_factors(
         db, provider, security_id)
     cutoff = _now() + timedelta(seconds=1)
+    observed = cutoff + timedelta(seconds=1)
     comparisons = []
     bars = db.scalars(select(Quant2StockDailyVersion).where(
         Quant2StockDailyVersion.security_id == security_id,
@@ -1926,14 +3545,14 @@ def run_small_sample_validation(db: Session, provider, security_id: str,
         latest = max(r.trade_date for r in bars)
         comparisons.append(compare_stock_daily(
             db, security_id, latest, "akshare_sina", "akshare_tx",
-            cutoff))
+            cutoff, observed_at=observed))
     events = db.scalars(select(Quant2CorporateActionVersion).where(
         Quant2CorporateActionVersion.security_id == security_id)).all()
     ex_dates = sorted({r.ex_date for r in events if r.ex_date})
     if ex_dates:
         comparisons.append(compare_corporate_actions(
             db, security_id, ex_dates[-1], "akshare_cninfo_dividend",
-            "akshare_sina_dividend", cutoff))
+            "akshare_sina_dividend", cutoff, observed_at=observed))
     return {"security_id": security_id, "seed": seed, "steps": steps,
             "comparisons": comparisons,
             "formal_research_eligible": False}

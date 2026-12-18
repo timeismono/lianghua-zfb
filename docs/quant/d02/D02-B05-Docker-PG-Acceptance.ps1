@@ -1,4 +1,4 @@
-# D02-B05 / D02-B05-R1 Docker PostgreSQL acceptance (owner PC, PS 5.1)
+# D02-B05 / D02-B05-R1 / D02-B05-R2 Docker PostgreSQL acceptance (owner PC, PS 5.1)
 # DOCKER_POSTGRESQL_GATE=BLOCKED / NOT_RUN until run on the owner PC
 # and the log is returned. Embedded pgserver does NOT substitute:
 # the test image deliberately does not install pgserver, so an
@@ -439,7 +439,8 @@ $script:FrozenSpec = @(
 
 # Fixed required test nodes: 34 D02-B05 cross-source tests + 11
 # D02-B05 contract tests (schema/SQL/frozen/preflight gates) +
-# D02-B05-R1 regression tests (all 45 original nodes retained)
+# 24 D02-B05-R1 regression tests + 17 D02-B05-R2 regression tests
+# (all 69 R1 nodes retained, 86 total)
 # (JUnit expected must equal seen). Script-static test reads this
 # script via the hash-verified read-only mount at
 # $env:D02B05_ACCEPTANCE_SCRIPT inside the test container.
@@ -512,7 +513,24 @@ $script:RequiredNodes = @(
   "tests/test_quant2_d02b05_r1.py::test_b05r1_corp_currency_status_composition_rights",
   "tests/test_quant2_d02b05_r1.py::test_b05r1_corp_version_conflict_same_instant",
   "tests/test_quant2_d02b05_r1.py::test_b05r1_evidence_binds_lineage_versions",
-  "tests/test_quant2_d02b05_r1.py::test_b05r1_script_nodes_contract_and_manifest_refs"
+  "tests/test_quant2_d02b05_r1.py::test_b05r1_script_nodes_contract_and_manifest_refs",
+  "tests/test_quant2_d02b05_r2.py::test_b05r2_factor_secondary_record_binding_fail_closed",
+  "tests/test_quant2_d02b05_r2.py::test_b05r2_corp_aggregate_every_event_bound",
+  "tests/test_quant2_d02b05_r2.py::test_b05r2_missing_manifest_version_hash_fail_closed",
+  "tests/test_quant2_d02b05_r2.py::test_b05r2_forged_supersedes_incomplete_binding_no_effect",
+  "tests/test_quant2_d02b05_r2.py::test_b05r2_lineage_proof_bound_and_conflict_records",
+  "tests/test_quant2_d02b05_r2.py::test_b05r2_governance_coverage_exclude_invalid",
+  "tests/test_quant2_d02b05_r2.py::test_b05r2_legacy_v2_reconstruction_and_mixed_b04",
+  "tests/test_quant2_d02b05_r2.py::test_b05r2_corp_ex_date_revision_a_to_b",
+  "tests/test_quant2_d02b05_r2.py::test_b05r2_corp_ex_date_revision_b_to_a",
+  "tests/test_quant2_d02b05_r2.py::test_b05r2_corp_cancellation_revision",
+  "tests/test_quant2_d02b05_r2.py::test_b05r2_corp_same_instant_conflict_bound",
+  "tests/test_quant2_d02b05_r2.py::test_b05r2_corp_subtype_currency_announcement_caliber",
+  "tests/test_quant2_d02b05_r2.py::test_b05r2_b04_current_fail_never_rewrites_historical",
+  "tests/test_quant2_d02b05_r2.py::test_b05r2_b04_historical_and_current_fail_block",
+  "tests/test_quant2_d02b05_r2.py::test_b05r2_b04_300750_fail_and_tolerance_retained",
+  "tests/test_quant2_d02b05_r2.py::test_b05r2_b04_same_instant_conflict_fail_closed",
+  "tests/test_quant2_d02b05_r2.py::test_b05r2_script_nodes_contract_and_manifest_refs"
 )
 $script:NodesFile = Join-Path $script:HelperDir "required_nodes.txt"
 Set-Content -Path $script:NodesFile -Encoding ASCII `
@@ -623,6 +641,7 @@ function Build-Manifest {
                       "backend/Dockerfile",
                       "backend/tests/test_quant2_d02b04_r3_frozen_integrity.py",
                       "backend/tests/test_quant2_d02b05_r1.py",
+                      "backend/tests/test_quant2_d02b05_r2.py",
                       "docs/quant/s02-4/A02-PIT-DATA-SPEC.md",
                       "docs/quant/s02-4/A02-DATA-DICTIONARY.md",
                       "docs/quant/s02-4/A02-DATA-FOUNDATION-DESIGN.md",
@@ -801,6 +820,7 @@ try {
                      "backend/alembic/versions/0023_quant2_d02b04_corp_action.py",
                      "backend/tests/test_quant2_d02b05_cross_source.py",
                      "backend/tests/test_quant2_d02b05_r1.py",
+                      "backend/tests/test_quant2_d02b05_r2.py",
                      "backend/alembic/versions/0024_quant2_d02b05_cross_source.py")) {
     Assert-True (Test-Path (Join-Path $ProjectDir $rel)) `
       ("project file exists " + $rel)
@@ -821,7 +841,7 @@ try {
     Assert-True ($null -ne $hit) `
       ("test file reads D02B05_PG_TEST_URL " + $rel)
   }
-  Assert-True (@($script:RequiredNodes).Count -eq 69) "exactly 69 required D02-B05 nodes"
+  Assert-True (@($script:RequiredNodes).Count -eq 86) "exactly 86 required D02-B05 nodes"
   $dockerVer = Invoke-Native "docker version" "docker" @(
     "version", "--format", "{{.Server.Version}}")
   $script:DockerOk = $true

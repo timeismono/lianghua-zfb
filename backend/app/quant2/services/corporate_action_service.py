@@ -199,11 +199,38 @@ def ingest_corporate_actions(db: Session, security_id: str,
             problem = "record_date after ex_date"
         ph = _hash(_payload(security_id, row, event_type))
         srid = event_record_id(security_id, row)
-        existing = db.scalars(select(Quant2CorporateActionVersion).where(
-            Quant2CorporateActionVersion.source == source,
-            Quant2CorporateActionVersion.source_record_id == srid)
-            .order_by(Quant2CorporateActionVersion.created_at,
-                      Quant2CorporateActionVersion.id)).all()
+        # Logical identity for revision/duplicate detection: the
+        # source_record_id embeds the ex-date, so an ex-date
+        # revision A->B->A would otherwise match the original A
+        # payload under the A identity and be swallowed as a
+        # duplicate even though the logical event currently sits
+        # at B. Versions are therefore matched by explicit
+        # logical_event_id or announcement_date+subtype as well.
+        detail_in = r.get("detail") if isinstance(
+            r.get("detail"), dict) else {}
+        logical_id = detail_in.get("logical_event_id")
+        ann_key = row.get("announcement_date")
+        subtype_key = row.get("event_subtype")
+        existing = []
+        for e in db.scalars(
+                select(Quant2CorporateActionVersion).where(
+                    Quant2CorporateActionVersion.security_id
+                    == security_id,
+                    Quant2CorporateActionVersion.source
+                    == source)).all():
+            e_detail = e.detail if isinstance(e.detail, dict) else {}
+            if e.source_record_id == srid or (
+                    logical_id and e_detail.get(
+                        "logical_event_id") == logical_id) or (
+                    ann_key is not None and subtype_key
+                    and e.announcement_date == ann_key
+                    and e.event_subtype == subtype_key):
+                existing.append(e)
+        existing.sort(key=lambda e: (
+            _aware(e.available_at) if e.available_at else
+            _aware(e.observed_at) if e.observed_at else
+            datetime.min.replace(tzinfo=timezone.utc),
+            str(e.created_at or ""), e.id))
         latest = existing[-1] if existing else None
         if latest is not None and latest.raw_payload_hash == ph:
             stats["duplicates"] += 1
