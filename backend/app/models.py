@@ -1195,3 +1195,195 @@ class Quant2FundFeeTier(Base):
         # UNKNOWN only for quarantined parse failures retaining raw text.
         CheckConstraint("fee_type IN ('SUBSCRIPTION','REDEMPTION','UNKNOWN')", name="ck_q2_fee_type"),
     )
+
+
+# --- D02-B01 index profile / broad-index PIT market foundation --------------
+class Quant2IndexProfile(Base):
+    """Versioned index profile (D02-B01 B01-1). Identity is the stable
+    index_id ``<publisher_namespace>:<index_code>`` -- never the bare code,
+    so same-code indices from different publishers/markets stay distinct.
+    Rows are profile versions (valid_from/valid_to, valid_to NULL=current,
+    partial unique); attribute change closes/opens in one transaction.
+    Legacy quant2_indices is untouched and never upgraded to PIT data."""
+    __tablename__ = "quant2_index_profiles"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    index_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    index_code: Mapped[str] = mapped_column(String(24), nullable=False, index=True)
+    publisher: Mapped[str] = mapped_column(String(120), nullable=False)
+    publisher_namespace: Mapped[str] = mapped_column(String(32), nullable=False)
+    market: Mapped[str] = mapped_column(String(24), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    short_name: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    index_type: Mapped[str] = mapped_column(String(16), nullable=False, default="BROAD", index=True)
+    currency: Mapped[str] = mapped_column(String(8), nullable=False, default="CNY")
+    return_basis: Mapped[str] = mapped_column(String(16), nullable=False, default="PRICE")
+    base_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    base_point: Mapped[Decimal | None] = mapped_column(Numeric(18, 4), nullable=True)
+    launch_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="ACTIVE")
+    valid_from: Mapped[date] = mapped_column(Date, nullable=False)
+    valid_to: Mapped[date | None] = mapped_column(Date, nullable=True)
+    source: Mapped[str] = mapped_column(String(60), nullable=False)
+    source_record_id: Mapped[str] = mapped_column(String(160), nullable=False, index=True)
+    version: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    raw_payload_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    available_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    available_at_basis: Mapped[str] = mapped_column(String(40), nullable=False, default="UNKNOWN")
+    basis_level: Mapped[str] = mapped_column(String(1), nullable=False, default="D")
+    quality_status: Mapped[str] = mapped_column(String(24), nullable=False, default="UNKNOWN")
+    detail: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    __table_args__ = (
+        CheckConstraint("index_type IN ('BROAD','INDUSTRY','STYLE','THEME')",
+                        name="ck_q2_idx_profile_type"),
+        CheckConstraint("return_basis IN ('PRICE','TOTAL_RETURN','NET_RETURN','UNKNOWN')",
+                        name="ck_q2_idx_profile_return_basis"),
+        CheckConstraint("valid_to IS NULL OR valid_to > valid_from",
+                        name="ck_q2_idx_profile_interval"),
+        CheckConstraint("(available_at IS NULL) = (basis_level = 'D')",
+                        name="ck_q2_idx_profile_avail_d"),
+        Index("uq_q2_idx_profile_current", "index_id", unique=True,
+              postgresql_where=__import__("sqlalchemy").text("valid_to IS NULL"),
+              sqlite_where=__import__("sqlalchemy").text("valid_to IS NULL")),
+    )
+
+
+class Quant2IndexProviderAlias(Base):
+    """Provider-code alias for one index identity (D02-B01 B01-1). The same
+    provider_code may not point at two index_id values while current
+    (partial unique); different providers naming the same index align here.
+    Role is PRIMARY_CANDIDATE/SECONDARY_CANDIDATE only: a candidate label
+    is NOT an approved cross-source priority (see priority registry)."""
+    __tablename__ = "quant2_index_provider_aliases"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    index_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    provider: Mapped[str] = mapped_column(String(60), nullable=False, index=True)
+    provider_code: Mapped[str] = mapped_column(String(48), nullable=False, index=True)
+    role: Mapped[str] = mapped_column(String(24), nullable=False, default="PRIMARY_CANDIDATE")
+    valid_from: Mapped[date] = mapped_column(Date, nullable=False)
+    valid_to: Mapped[date | None] = mapped_column(Date, nullable=True)
+    source: Mapped[str] = mapped_column(String(60), nullable=False)
+    evidence: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    __table_args__ = (
+        CheckConstraint("role IN ('PRIMARY_CANDIDATE','SECONDARY_CANDIDATE')",
+                        name="ck_q2_idx_alias_role"),
+        CheckConstraint("valid_to IS NULL OR valid_to > valid_from",
+                        name="ck_q2_idx_alias_interval"),
+        Index("uq_q2_idx_alias_current", "provider", "provider_code", unique=True,
+              postgresql_where=__import__("sqlalchemy").text("valid_to IS NULL"),
+              sqlite_where=__import__("sqlalchemy").text("valid_to IS NULL")),
+        Index("uq_q2_idx_alias_index_provider", "index_id", "provider", unique=True,
+              postgresql_where=__import__("sqlalchemy").text("valid_to IS NULL"),
+              sqlite_where=__import__("sqlalchemy").text("valid_to IS NULL")),
+    )
+
+
+class Quant2IndexDailyVersion(Base):
+    """Append-only broad-index daily versions (D02-B01 B01-2).
+
+    Four evidence classes (PIT alignment doc): ORIGINAL_RULE (timely
+    observation or dual-source-agreed original -> MARKET_CLOSE A),
+    BACKFILL_UNVERIFIED (single-source historical backfill that cannot be
+    distinguished from a pre-observation revision -> first-observed B,
+    never backfilled to 16:00), REVISION (later changed payload, own
+    available_at), D_UNKNOWN / BACKCALC_PRE_LAUNCH (no usable evidence or
+    pre-launch back-calculated series -> D, available_at NULL, quarantined).
+    Legacy quant2_index_daily rows are never upgraded into this table."""
+    __tablename__ = "quant2_index_daily_versions"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    index_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    trade_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    open: Mapped[Decimal | None] = mapped_column(Numeric(18, 6), nullable=True)
+    high: Mapped[Decimal | None] = mapped_column(Numeric(18, 6), nullable=True)
+    low: Mapped[Decimal | None] = mapped_column(Numeric(18, 6), nullable=True)
+    close: Mapped[Decimal | None] = mapped_column(Numeric(18, 6), nullable=True)
+    volume: Mapped[Decimal | None] = mapped_column(Numeric(28, 4), nullable=True)
+    volume_unit: Mapped[str] = mapped_column(String(24), nullable=False, default="UNKNOWN")
+    amount: Mapped[Decimal | None] = mapped_column(Numeric(28, 4), nullable=True)
+    amount_unit: Mapped[str] = mapped_column(String(24), nullable=False, default="UNKNOWN")
+    change_pct: Mapped[Decimal | None] = mapped_column(Numeric(12, 6), nullable=True)
+    currency: Mapped[str] = mapped_column(String(8), nullable=False, default="CNY")
+    return_basis: Mapped[str] = mapped_column(String(16), nullable=False, default="PRICE")
+    source: Mapped[str] = mapped_column(String(60), nullable=False, index=True)
+    source_record_id: Mapped[str] = mapped_column(String(200), nullable=False, index=True)
+    version: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    raw_payload_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    fetched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    available_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    available_at_basis: Mapped[str] = mapped_column(String(40), nullable=False, default="UNKNOWN")
+    basis_level: Mapped[str] = mapped_column(String(1), nullable=False, default="D")
+    evidence_class: Mapped[str] = mapped_column(String(32), nullable=False, default="D_UNKNOWN")
+    is_revision: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    quality_status: Mapped[str] = mapped_column(String(24), nullable=False, default="UNKNOWN")
+    quality_detail: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    collection_run_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    detail: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    __table_args__ = (
+        CheckConstraint("(available_at IS NULL) = (basis_level = 'D')",
+                        name="ck_q2_idx_daily_avail_d"),
+        CheckConstraint("evidence_class IN ('ORIGINAL_RULE','BACKFILL_UNVERIFIED',"
+                        "'REVISION','D_UNKNOWN','BACKCALC_PRE_LAUNCH')",
+                        name="ck_q2_idx_daily_evidence"),
+        CheckConstraint("return_basis IN ('PRICE','TOTAL_RETURN','NET_RETURN','UNKNOWN')",
+                        name="ck_q2_idx_daily_return_basis"),
+        Index("ix_q2_idx_daily_pit", "index_id", "trade_date", "available_at"),
+        Index("ix_q2_idx_daily_identity", "source", "source_record_id", "version"),
+    )
+
+
+class Quant2IndexCollectionRun(Base):
+    """One actual index collection attempt (D02-B01 B01-3): interface,
+    parameters, observation time, raw-result summary and failure state.
+    AKShare library licence and upstream data authorisation are recorded
+    separately in detail; unverified authorisation is never claimed."""
+    __tablename__ = "quant2_index_collection_runs"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    index_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    source: Mapped[str] = mapped_column(String(60), nullable=False)
+    interface: Mapped[str] = mapped_column(String(80), nullable=False)
+    provider_code: Mapped[str] = mapped_column(String(48), nullable=False)
+    status: Mapped[str] = mapped_column(String(24), nullable=False)
+    raw_result_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    raw_result_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    range_from: Mapped[date | None] = mapped_column(Date, nullable=True)
+    range_to: Mapped[date | None] = mapped_column(Date, nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    completed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    detail: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    __table_args__ = (
+        CheckConstraint("status IN ('SUCCESS','PARTIAL','FETCH_FAILED')",
+                        name="ck_q2_idx_run_status"),
+    )
+
+
+class Quant2IndexSourcePriority(Base):
+    """Versioned cross-source priority registry (D02-B01 B01-4). Empty by
+    default: candidate labels confer no authority, and disagreement beyond
+    field tolerances isolates as DATA_SOURCE_CONFLICT until an approved,
+    effective-dated priority row exists."""
+    __tablename__ = "quant2_index_source_priorities"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    domain: Mapped[str] = mapped_column(String(40), nullable=False, default="index_daily")
+    source: Mapped[str] = mapped_column(String(60), nullable=False)
+    priority: Mapped[int] = mapped_column(Integer, nullable=False)
+    scope: Mapped[str] = mapped_column(String(120), nullable=False, default="ALL")
+    alignment_key: Mapped[str] = mapped_column(String(120), nullable=False,
+                                               default="index_id+trade_date+return_basis")
+    tolerances: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    effective_from: Mapped[date] = mapped_column(Date, nullable=False)
+    effective_to: Mapped[date | None] = mapped_column(Date, nullable=True)
+    approved_by: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="APPROVED")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    __table_args__ = (
+        CheckConstraint("status IN ('APPROVED','RETIRED')",
+                        name="ck_q2_idx_priority_status"),
+        CheckConstraint("effective_to IS NULL OR effective_to > effective_from",
+                        name="ck_q2_idx_priority_interval"),
+        Index("ix_q2_idx_priority_lookup", "domain", "source", "effective_from"),
+    )

@@ -136,6 +136,22 @@ class AkshareProvider(DataProvider):
                          volume=_dec(r.get("成交量")), amount_cny=_dec(r.get("成交额")),
                          change_pct=_dec(r.get("涨跌幅")))
                 for _, r in df.iterrows() if _date(r["日期"])]
+    def get_index_daily_sina(self, provider_code: str) -> list[dict]:
+        """D02-B01 primary candidate (probe OK 2026-12-18, 8 broad indices).
+        Fields date/open/high/low/close/volume; no amount, no change_pct --
+        missing stays None, never zero-filled. Volume unit unverified."""
+        df = self._call("index_zh_daily_sina", symbol=provider_code)
+        out = []
+        for _, r in df.iterrows():
+            d = _date(r.get("date"))
+            if d is None:
+                continue
+            out.append({"trade_date": d, "open": _dec(r.get("open")),
+                        "high": _dec(r.get("high")), "low": _dec(r.get("low")),
+                        "close": _dec(r.get("close")),
+                        "volume": _dec(r.get("volume")), "amount": None,
+                        "change_pct": None})
+        return sorted(out, key=lambda x: x["trade_date"])
     # --- S02.3 market data extensions (each verified separately; upstream
     # eastmoney push2 may rate-limit -> ProviderUnavailable, never faked) ---
     def get_stock_daily(self, symbol: str, start: date, end: date, adjust: str = "") -> list[DailyBar]:

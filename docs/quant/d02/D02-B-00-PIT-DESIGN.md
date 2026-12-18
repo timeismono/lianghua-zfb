@@ -1,5 +1,11 @@
 # D02-B-00 PIT 设计（遵循 A02 R1.2 冻结，不改规则提覆盖）
 
+> **B01 P0 纠正（2026-12-18）**：下文「当日收盘后观察为 B 级」与
+> 「历史补采 available=首次观察」两处口径已被
+> `D02-B01-PIT-ALIGNMENT.md` 取代：MARKET_CLOSE 为 A 级 16:00；
+> 历史行情分四类证据（原始规则/补采未证/修订/D 级），不一律首次
+> 观察、不一律倒填 16:00。指数类型补齐 STYLE。
+
 - 行情版本 append-only：source_record_id 长度前缀编码（域+身份+trade_date+adjust/contract），version 独立，raw_payload_hash 完整 SHA256。
 - available_at：当日收盘后观察为 B 级（MARKET_CLOSE 16:00 Asia/Shanghai 冻结值）；历史补采 available=首次观察，不倒填；无证据 D 级 NULL。
 - 查询严格 `available_at < cutoff`；生产仅 A/B，C 假设（ASSUMED_T_PLUS_N）仅限定研究并标 N/日历依据。
