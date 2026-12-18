@@ -35,7 +35,8 @@ from sqlalchemy.orm import Session
 from app.models import (Quant2IndexCollectionRun, Quant2IndexDailyVersion,
                         Quant2IndexProfile, Quant2IndexProviderAlias,
                         Quant2IndexSourcePriority)
-from app.quant2.services.calendar_service import encode_source_record_id
+from app.quant2.services.calendar_service import (encode_source_record_id,
+                                                 pit_query)
 from app.quant2.services.fund_foundation_service import _canon, _hash
 
 SHANGHAI = ZoneInfo("Asia/Shanghai")
@@ -512,7 +513,8 @@ def index_pit(db: Session, index_id: str, cutoff: datetime, *,
             continue
         winners.sort(key=lambda w: (w.source, w.id))
         items.append({"row": winners[0],
-                      "sources": sorted(w.source for w in winners)})
+                      "sources": sorted(w.source for w in winners),
+                      "cross_source_agreed": len(winners) > 1})
     return {"index_id": index_id, "cutoff": cutoff.isoformat(),
             "items": items, "conflicts": conflicts,
             "research_eligible": bool(items) and not conflicts}
@@ -529,11 +531,130 @@ def assert_no_leakage(rows, cutoff: datetime) -> None:
                 f"{r.available_at} not < cutoff {cutoff}")
 
 
+INDEX_CALENDAR_MARKETS = {
+    "CN_SH": ("SSE",), "CN_SZ": ("SZSE",), "CN": ("SSE", "SZSE"),
+}
+
+
+def calendar_reconciliation(db: Session, profile, collected_dates: set,
+                            start: date, end: date,
+                            cutoff: datetime) -> dict:
+    """Reconcile collected index dates against D01.2 authoritative PIT
+    calendar evidence only. A date is an expected trading day only when
+    every required exchange has formal (official-verified, admitted)
+    evidence and all agree it is open; likewise closed. Missing,
+    conflicted, third-party-only, or disagreeing evidence is UNKNOWN --
+    never filled from weekdays and never treated as zero return."""
+    markets = INDEX_CALENDAR_MARKETS.get(profile.market, ())
+    total_days = (end - start).days + 1 if end >= start else 0
+    if not markets or total_days == 0:
+        return {"status": "UNKNOWN", "markets": list(markets),
+                "total_calendar_days": total_days, "evidenced_days": 0,
+                "expected_trading_days": 0, "closed_days": 0,
+                "unknown_days": total_days, "missing_dates": [],
+                "missing_count": 0, "collected_on_closed_count": 0,
+                "collected_on_unknown_count": len(
+                    [d for d in collected_dates if start <= d <= end]),
+                "basis": "authoritative_calendar_unavailable"}
+    per_market = {
+        m: {d.trade_date: d for d in pit_query(
+            db, market=m, start=start, end=end, as_of_cutoff=cutoff,
+            authoritative_only=True)}
+        for m in markets}
+    expected, closed, unknown = set(), set(), set()
+    cur = start
+    while cur <= end:
+        days = [per_market[m][cur] for m in markets]
+        if all(d.formal_use_allowed for d in days) and \
+                len({d.is_open for d in days}) == 1:
+            (expected if days[0].is_open else closed).add(cur)
+        else:
+            unknown.add(cur)
+        cur += timedelta(days=1)
+    missing = sorted(expected - collected_dates)
+    return {
+        "status": "AUTHORITATIVE" if not unknown else "PARTIAL_UNKNOWN",
+        "markets": list(markets), "total_calendar_days": total_days,
+        "evidenced_days": len(expected) + len(closed),
+        "expected_trading_days": len(expected),
+        "closed_days": len(closed), "unknown_days": len(unknown),
+        "missing_dates": [str(d) for d in missing[:1000]],
+        "missing_dates_truncated": len(missing) > 1000,
+        "missing_count": len(missing),
+        "collected_on_closed_count": len(collected_dates & closed),
+        "collected_on_unknown_count": len(collected_dates & unknown),
+        "basis": "d01_2_authoritative_pit_calendar_strict_before_cutoff",
+    }
+
+
+def cross_source_evidence(primary_rows: list[dict],
+                          secondary_rows: list[dict], *,
+                          primary_source: str,
+                          secondary_source: str) -> dict:
+    """Field-level evidence over the actual common scope only.
+
+    OHLC/change_pct compare under registered tolerances when both sides
+    carry the field. Volume/amount compare only under identical known
+    units; unknown/different units are incomparable, never agreement.
+    This records evidence scope; it does not upgrade any historical
+    row's basis level by itself."""
+    primary = {r["trade_date"]: r for r in primary_rows}
+    secondary = {r["trade_date"]: r for r in secondary_rows}
+    common = sorted(set(primary) & set(secondary))
+    agreed, conflicts, incomparable = [], [], []
+    fields_compared: dict[str, int] = {}
+    for td in common:
+        a, b = primary[td], secondary[td]
+        bad, compared = [], 0
+        for field, tol in FIELD_TOLERANCES.items():
+            if a.get(field) is None or b.get(field) is None:
+                continue
+            compared += 1
+            fields_compared[field] = fields_compared.get(field, 0) + 1
+            if abs(Decimal(a[field]) - Decimal(b[field])) > tol:
+                bad.append(field)
+        for field, unit_field, rel in (
+                ("volume", "volume_unit", VOLUME_REL_TOLERANCE),
+                ("amount", "amount_unit", AMOUNT_REL_TOLERANCE)):
+            if a.get(field) is None or b.get(field) is None:
+                continue
+            ua, ub = a.get(unit_field, "UNKNOWN"), b.get(unit_field, "UNKNOWN")
+            if ua == "UNKNOWN" or ua != ub:
+                incomparable.append({"trade_date": str(td), "field": field,
+                                     "primary_unit": ua,
+                                     "secondary_unit": ub})
+                continue
+            compared += 1
+            fields_compared[field] = fields_compared.get(field, 0) + 1
+            if not _rel_agree(a[field], b[field], rel):
+                bad.append(field)
+        if bad:
+            conflicts.append({"trade_date": str(td), "fields": bad})
+        elif compared:
+            agreed.append(td)
+    return {
+        "primary_source": primary_source,
+        "secondary_source": secondary_source,
+        "common_dates": len(common),
+        "agreed_dates": len(agreed),
+        "conflict_dates": len(conflicts),
+        "conflicts": conflicts,
+        "conflict_rate": (len(conflicts) / len(common)) if common else None,
+        "fields_compared": fields_compared,
+        "incomparable_field_observations": len(incomparable),
+        "incomparable": incomparable,
+        "scope_from": str(common[0]) if common else None,
+        "scope_to": str(common[-1]) if common else None,
+        "basis_upgrade": "NONE_AUTOMATIC",
+    }
+
+
 def coverage_report(db: Session, *, cutoff: datetime | None = None) -> dict:
-    """Collected vs PIT-qualified coverage, kept strictly separate.
-    Missing trading days are estimated against weekdays only and labelled
-    as such (authoritative calendar reconciliation is D01-domain; a
-    missing day is never treated as zero return)."""
+    """Five coverage bases kept strictly separate (collected / current
+    visible / historical PIT / authoritative calendar / cross-source
+    verified). Weekday missing estimate remains a labelled estimate;
+    authoritative reconciliation uses D01.2 formal calendar evidence
+    only, unknown ranges stay UNKNOWN, missing is never zero return."""
     cutoff = _aware(cutoff) if cutoff else datetime.now(timezone.utc)
     profiles = db.scalars(select(Quant2IndexProfile).where(
         Quant2IndexProfile.valid_to.is_(None))
@@ -564,6 +685,63 @@ def coverage_report(db: Session, *, cutoff: datetime | None = None) -> dict:
             weekday_missing = len(weekdays - qualified_dates)
         ten_years = bool(qualified_dates) and (
             max(qualified_dates) - min(qualified_dates)).days >= 3650
+        # Five coverage bases, never conflated (R1 P1): B-level backfill
+        # is current-visible only; historical PIT requires an A-level
+        # ORIGINAL_RULE row available by its own market-close rule moment.
+        historical_dates = {
+            i["row"].trade_date for i in pit["items"]
+            if i["row"].basis_level == "A"
+            and i["row"].evidence_class == "ORIGINAL_RULE"
+            and i["row"].available_at is not None
+            and _aware(i["row"].available_at)
+            <= market_close_available(i["row"].trade_date)}
+        cross_dates = {i["row"].trade_date for i in pit["items"]
+                       if i.get("cross_source_agreed")}
+        cal_start = min(qualified_dates) if qualified_dates else (
+            min(collected_dates) if collected_dates else None)
+        cal_end = max(qualified_dates) if qualified_dates else (
+            max(collected_dates) if collected_dates else None)
+        calendar = (calendar_reconciliation(
+            db, p, collected_dates, cal_start, cal_end, cutoff)
+            if cal_start is not None else {
+                "status": "UNKNOWN", "markets": list(
+                    INDEX_CALENDAR_MARKETS.get(p.market, ())),
+                "total_calendar_days": 0, "evidenced_days": 0,
+                "expected_trading_days": 0, "closed_days": 0,
+                "unknown_days": 0, "missing_dates": [], "missing_count": 0,
+                "collected_on_closed_count": 0,
+                "collected_on_unknown_count": 0,
+                "basis": "no_collected_range"})
+
+        def _metric(dates, denominator, basis):
+            return {"dates": dates, "denominator": denominator,
+                    "ratio": (dates / denominator) if denominator else None,
+                    "basis": basis}
+
+        coverage_bases = {
+            "COLLECTED_COVERAGE": {
+                **_metric(len(collected_dates), len(collected_dates),
+                          "distinct_collected_trade_dates_all_versions"),
+                "rows": len(rows)},
+            "CURRENT_VISIBLE_COVERAGE": _metric(
+                len(qualified_dates), len(collected_dates),
+                "production_pit_selected_at_cutoff_including_b_backfill"),
+            "HISTORICAL_PIT_COVERAGE": _metric(
+                len(historical_dates), len(qualified_dates),
+                "a_original_rule_available_by_market_close_only"),
+            "AUTHORITATIVE_CALENDAR_COVERAGE": _metric(
+                calendar["evidenced_days"], calendar["total_calendar_days"],
+                calendar["basis"]),
+            "CROSS_SOURCE_VERIFIED_COVERAGE": _metric(
+                len(cross_dates), len(qualified_dates),
+                "pit_dates_with_independent_sources_agreeing_field_level"),
+        }
+        if qualified_dates and len(cross_dates) == len(qualified_dates):
+            cross_validation = "DUAL_SOURCE_VERIFIED"
+        elif cross_dates:
+            cross_validation = "PARTIAL_DUAL_SOURCE"
+        else:
+            cross_validation = "INSUFFICIENT_SINGLE_SOURCE"
         out.append({
             "index_id": p.index_id, "name": p.name,
             "launch_date": str(p.launch_date) if p.launch_date else None,
@@ -574,9 +752,12 @@ def coverage_report(db: Session, *, cutoff: datetime | None = None) -> dict:
             "qualified_to": str(max(qualified_dates)) if qualified_dates else None,
             "ten_year_qualified_span": ten_years,
             "sources": sources,
-            "cross_source_verified": len(sources) > 1,
-            "cross_validation": ("DUAL_SOURCE" if len(sources) > 1
-                                 else "INSUFFICIENT_SINGLE_SOURCE"),
+            "coverage_bases": coverage_bases,
+            "historical_pit_dates": len(historical_dates),
+            "cross_source_verified_dates": len(cross_dates),
+            "cross_source_verified": bool(cross_dates),
+            "cross_validation": cross_validation,
+            "calendar_reconciliation": calendar,
             "conflict_dates": len(pit["conflicts"]),
             "by_evidence": by_evidence, "by_basis": by_basis,
             "by_quality": by_quality, "field_complete": field_complete,
