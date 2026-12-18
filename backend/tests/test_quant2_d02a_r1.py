@@ -242,8 +242,12 @@ def test_r1_coverage_no_name_inference_dedup(db_session_factory):
         for code in ("110011", "110012"):
             svc.ingest_nav_versions(db, code, rows, source="akshare", observed_at=T0)
         rep = svc.coverage_report(db, as_of=date(2026, 12, 26))
-        # no subject evidence: counted as two subjects, never name-merged
-        assert rep["categories"]["MIXED"]["qualified_subjects"] == 2
+        # R1.1: no share-class evidence -> two CANDIDATE subjects, never
+        # name-merged and never counted as verified independent subjects
+        assert rep["categories"]["MIXED"]["candidate_subjects"] == 2
+        assert rep["categories"]["MIXED"]["candidate_qualified_subjects"] == 2
+        assert rep["categories"]["MIXED"]["verified_independent_subjects"] == 0
+        assert rep["categories"]["MIXED"]["qualified_subjects"] == 0
         assert rep["DATA_COVERAGE_GATE"] == "PARTIAL"
 
 
@@ -275,7 +279,8 @@ def test_r1_total_return_evidence_from_stored_events(db_session_factory):
             {"record_date": date(2021, 2, 25), "ex_date": date(2021, 2, 25),
              "pay_date": date(2021, 2, 26), "raw_amount": Decimal("9.0"),
              "raw_unit": "PER_10_SHARES", "raw_text": "每10份派9元"}],
-            source="akshare", observed_at=T0)
+            source="akshare", observed_at=T0,
+            coverage_from=date(2021, 2, 24), coverage_to=date(2021, 2, 25))
         ev = svc.dividend_completeness_evidence(
             db, "110011", coverage_from=date(2021, 2, 24),
             coverage_to=date(2021, 2, 25), cutoff=T0 + timedelta(days=1),

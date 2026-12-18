@@ -263,4 +263,4 @@ def test_migration_0012_up_down_up(tmp_path):
     run("downgrade", "0011_quant2_s023e")
     run("upgrade", "head")
     out = run("current")
-    assert "0017_quant2_d02a_r1" in out  # D02-A-R1 head
+    assert "0018_quant2_d02a_r11" in out  # D02-A-R1.1 head

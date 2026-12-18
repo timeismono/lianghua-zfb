@@ -1120,12 +1120,43 @@ class Quant2FundDividend(Base):
     available_at_basis: Mapped[str] = mapped_column(String(40), nullable=False, default="UNKNOWN")
     basis_level: Mapped[str] = mapped_column(String(1), nullable=False, default="D")
     quality_status: Mapped[str] = mapped_column(String(24), nullable=False, default="UNKNOWN")
+    collection_run_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
     # No hash unique: A->B->A dividend revisions are distinct versions of
     # one logical identity (source_record_id + version), never blocked.
     __table_args__ = (
         CheckConstraint("cash_per_share >= 0", name="ck_q2_dividend_nonneg"),
         Index("ix_q2_dividend_identity", "source", "source_record_id", "version"),
+    )
+
+
+class Quant2FundDividendCollectionRun(Base):
+    """Actual dividend collection attempt (D02-A-R1.1): external completeness
+    evidence. A run records source, claimed coverage window, raw result
+    count/hash and success state; completeness conclusions derive ONLY from
+    such a run, never from caller dates + stored event counts."""
+    __tablename__ = "quant2_fund_dividend_collection_runs"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    fund_code: Mapped[str] = mapped_column(String(12), ForeignKey("quant2_funds.code", ondelete="RESTRICT"), nullable=False, index=True)
+    source: Mapped[str] = mapped_column(String(60), nullable=False)
+    coverage_from: Mapped[date | None] = mapped_column(Date, nullable=True)
+    coverage_to: Mapped[date | None] = mapped_column(Date, nullable=True)
+    status: Mapped[str] = mapped_column(String(24), nullable=False)  # SUCCESS/PARTIAL/FETCH_FAILED
+    raw_result_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    raw_result_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    quarantined_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    completed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    detail: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    __table_args__ = (
+        CheckConstraint("status IN ('SUCCESS','PARTIAL','FETCH_FAILED')",
+                        name="ck_q2_divrun_status"),
+        CheckConstraint("coverage_from IS NULL OR coverage_to IS NULL "
+                        "OR coverage_to >= coverage_from",
+                        name="ck_q2_divrun_coverage"),
+        Index("ix_q2_divrun_fund_source_done", "fund_code", "source", "completed_at"),
     )
 
 

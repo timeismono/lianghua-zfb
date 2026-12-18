@@ -29,7 +29,8 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models import (Quant2Fund, Quant2FundDividend, Quant2FundFeeTier,
+from app.models import (Quant2Fund, Quant2FundDividend,
+                        Quant2FundDividendCollectionRun, Quant2FundFeeTier,
                         Quant2FundNav, Quant2FundNavVersion,
                         Quant2FundProfileObservation, Quant2FundProfileVersion)
 from app.quant2.services.calendar_service import (decode_source_record_id,
@@ -56,6 +57,18 @@ PROFILE_ATTRS = ("name", "fund_type_raw", "company", "share_class",
 
 VALID_QUALITY = ("PASS", "WARNING")  # INVALID/QUARANTINED/UNKNOWN never PIT-selected
 NAV_CONFLICT_TOLERANCE = Decimal("0.000001")
+# Registered cross-source field alignment rules (R1.1): every consumed NAV
+# field has its own tolerance; unit_nav agreement alone never proves the
+# whole record agrees. Missing-vs-present is a conflict, not agreement.
+NAV_FIELD_TOLERANCES = {"unit_nav": Decimal("0.000001"),
+                        "accumulated_nav": Decimal("0.000001"),
+                        "daily_growth_pct": Decimal("0.0001")}
+DIVIDEND_FIELD_TOLERANCES = {"cash_per_share": Decimal("0.00000001"),
+                             "share_conversion_factor": Decimal("0.00000001")}
+# Registered source priorities per domain. Empty = no priority registered:
+# cross-source disagreement isolates as DATA_SOURCE_CONFLICT and a later
+# low-authority observation never overwrites a verified primary source.
+SOURCE_PRIORITIES: dict[str, dict[str, int]] = {}
 COVERAGE_CATEGORIES = ("EQUITY", "MIXED", "BOND", "INDEX", "ETF", "ETF_LINK",
                        "QDII", "MONEY_MARKET", "FOF", "COMMODITY", "OTHER")
 
@@ -181,6 +194,7 @@ def observe_profile(db: Session, code: str, rec: dict, *, source: str,
                     observed_at: datetime, valid_from: date | None = None,
                     valid_from_basis: str = "OBSERVED",
                     disclosed_at: datetime | None = None,
+                    source_priorities: dict | None = None,
                     commit: bool = True) -> dict:
     """One observation -> NEW_VERSION / UNCHANGED / SAME_DAY_CONFLICT /
     CROSS_SOURCE_CONFLICT. Close-old/open-new in one transaction; failure
@@ -216,6 +230,22 @@ def observe_profile(db: Session, code: str, rec: dict, *, source: str,
         if db.bind is not None and db.bind.dialect.name == "postgresql":
             stmt = stmt.with_for_update()
         cur = db.scalar(stmt)
+        if cur is not None and source != cur.source and vf > cur.valid_from \
+                and cur.raw_payload_hash != payload_hash:
+            # Cross-source attribute change: only a registered strictly
+            # higher priority may supersede; otherwise quarantine, however
+            # much later the observation arrives.
+            prio = source_priorities if source_priorities is not None \
+                else SOURCE_PRIORITIES.get("fund_profile", {})
+            if not (prio.get(source, 0) > prio.get(cur.source, 0)
+                    and source in prio and cur.source in prio):
+                obs.outcome = "CROSS_SOURCE_CONFLICT"
+                obs.detail = (f"source {source} disagrees with current source "
+                              f"{cur.source}; no registered priority, "
+                              "quarantined, current version untouched")
+                db.add(obs)
+                if commit: db.commit()
+                return {"outcome": obs.outcome, "version_id": cur.id}
         if cur is not None and cur.raw_payload_hash == payload_hash:
             cur.last_seen_at = observed_at
             obs.outcome, obs.profile_version_id = "UNCHANGED", cur.id
@@ -427,13 +457,29 @@ def ingest_nav_versions(db: Session, code: str, rows: list, *, source: str,
         raise
 
 
-def _select_versions(candidates, value_of):
+def _fields_agree(winners, fields_of, tolerances) -> bool:
+    """All registered consumed fields must agree within their own
+    tolerance across sources; missing-vs-present never agrees."""
+    for field, tol in tolerances.items():
+        vals = [fields_of(r).get(field) for _, r in winners]
+        if any(v is None for v in vals):
+            if not all(v is None for v in vals):
+                return False
+            continue
+        vals = [Decimal(v) for v in vals]
+        if max(vals) - min(vals) > tol:
+            return False
+    return True
+
+
+def _select_versions(candidates, fields_of, tolerances):
     """Frozen version selection shared by NAV/dividend PIT.
     candidates: [(avail, row)] already quality/basis/cutoff filtered.
     Per source: latest avail wins; same-avail different payload = conflict.
     Cross-source: NO registered priority for fund domains, so disagreement
-    beyond tolerance isolates as missing -- fetched_at/available_at never
-    auto-decides. Agreement dedupes deterministically (case H).
+    beyond any registered field tolerance isolates as missing --
+    fetched_at/available_at never auto-decides. Agreement on ALL consumed
+    fields dedupes deterministically (case H).
     Returns (selected_row_or_None, conflict_bool)."""
     by_source: dict[str, list] = {}
     for avail, r in candidates:
@@ -446,8 +492,7 @@ def _select_versions(candidates, value_of):
         if len({r.raw_payload_hash for r in top}) > 1:
             return None, True  # same-time unorderable versions
         winners.append((top_avail, sorted(top, key=lambda r: r.id)[0]))
-    values = [value_of(r) for _, r in winners]
-    if values and max(values) - min(values) > NAV_CONFLICT_TOLERANCE:
+    if not _fields_agree(winners, fields_of, tolerances):
         return None, True  # cross-source conflict, no priority registered
     winners.sort(key=lambda t: (t[1].source, t[1].id))
     return winners[0][1], False
@@ -484,8 +529,12 @@ def nav_pit_detailed(db: Session, code: str, cutoff: datetime, *,
             by_date.setdefault(r.nav_date, []).append((avail, r))
     items, conflicts = [], []
     for nav_date in sorted(by_date):
-        row, conflict = _select_versions(by_date[nav_date],
-                                         lambda r: Decimal(r.unit_nav))
+        row, conflict = _select_versions(
+            by_date[nav_date],
+            lambda r: {"unit_nav": r.unit_nav,
+                       "accumulated_nav": r.accumulated_nav,
+                       "daily_growth_pct": r.daily_growth_pct},
+            NAV_FIELD_TOLERANCES)
         if conflict:
             conflicts.append({"nav_date": str(nav_date),
                               "reason": "DATA_SOURCE_CONFLICT",
@@ -524,11 +573,60 @@ def nav_pit(db: Session, code: str, cutoff: datetime, *,
 
 
 # --- A5 dividends / return basis ---------------------------------------------
+def _dividend_raw_hash(code: str, r: dict, per_share) -> str:
+    return _hash({"fund_code": code, "record_date": r.get("record_date"),
+                  "ex_date": r["ex_date"], "pay_date": r.get("pay_date"),
+                  "cash_per_share": per_share,
+                  "raw_amount": Decimal(r["raw_amount"]),
+                  "raw_unit": r.get("raw_unit", "PER_10_SHARES"),
+                  "raw_text": r.get("raw_text"),
+                  "share_conversion_factor": (
+                      Decimal(r["share_conversion_factor"])
+                      if r.get("share_conversion_factor") is not None else None)})
+
+
+def record_dividend_fetch_failure(db: Session, code: str, *, source: str,
+                                  observed_at: datetime, error: str,
+                                  coverage_from: date | None = None,
+                                  coverage_to: date | None = None,
+                                  commit: bool = True) -> dict:
+    """Persist a failed collection attempt; completeness stays
+    FETCH_FAILED, never silently empty."""
+    observed_at = _aware(observed_at)
+    run = Quant2FundDividendCollectionRun(
+        fund_code=code, source=source, coverage_from=coverage_from,
+        coverage_to=coverage_to, status="FETCH_FAILED", raw_result_count=0,
+        raw_result_hash=_hash([]), error=str(error)[:500],
+        started_at=observed_at, completed_at=observed_at, detail={})
+    db.add(run)
+    if commit: db.commit()
+    return {"collection_run_id": run.id, "status": "FETCH_FAILED"}
+
+
 def ingest_dividends(db: Session, code: str, rows: list[dict], *, source: str,
-                     observed_at: datetime, commit: bool = True) -> dict:
+                     observed_at: datetime,
+                     coverage_from: date | None = None,
+                     coverage_to: date | None = None,
+                     fetch_status: str = "SUCCESS",
+                     commit: bool = True) -> dict:
+    """Ingest dividend rows AND record the actual collection run (source,
+    coverage window, raw count/hash, success state). Without an explicit
+    coverage window the run proves nothing about completeness (UNKNOWN);
+    quarantined rows downgrade the run to PARTIAL."""
+    if fetch_status not in ("SUCCESS", "PARTIAL"):
+        raise ValueError("fetch_status must be SUCCESS or PARTIAL "
+                         "(failures via record_dividend_fetch_failure)")
     observed_at = _aware(observed_at)
     out = {"inserted": 0, "deduped": 0, "quarantined": 0}
+    raw_events = []
     try:
+        run = Quant2FundDividendCollectionRun(
+            fund_code=code, source=source, coverage_from=coverage_from,
+            coverage_to=coverage_to, status=fetch_status,
+            raw_result_count=len(rows), raw_result_hash=_hash([]),
+            started_at=observed_at, completed_at=observed_at, detail={})
+        db.add(run); db.flush()
+        out["collection_run_id"] = run.id
         for r in rows:
             raw_amount, raw_unit = r.get("raw_amount"), r.get("raw_unit", "PER_10_SHARES")
             if raw_amount is None or r.get("ex_date") is None:
@@ -538,14 +636,8 @@ def ingest_dividends(db: Session, code: str, rows: list[dict], *, source: str,
                          else Decimal(raw_amount))
             # Full-field hash: every event field participates, so a pay_date
             # or conversion-factor revision is a new version, not a dedup.
-            ph = _hash({"fund_code": code, "record_date": r.get("record_date"),
-                        "ex_date": r["ex_date"], "pay_date": r.get("pay_date"),
-                        "cash_per_share": per_share,
-                        "raw_amount": Decimal(raw_amount), "raw_unit": raw_unit,
-                        "raw_text": r.get("raw_text"),
-                        "share_conversion_factor": (
-                            Decimal(r["share_conversion_factor"])
-                            if r.get("share_conversion_factor") is not None else None)})
+            ph = _dividend_raw_hash(code, r, per_share)
+            raw_events.append({"ex_date": str(r["ex_date"]), "hash": ph})
             rid = dividend_record_id(code, r["ex_date"])
             same_source = db.scalars(select(Quant2FundDividend).where(
                 Quant2FundDividend.fund_code == code,
@@ -568,9 +660,19 @@ def ingest_dividends(db: Session, code: str, rows: list[dict], *, source: str,
                 version=_next_version([e.version for e in same_source]),
                 raw_payload_hash=ph, fetched_at=observed_at,
                 available_at=observed_at, available_at_basis="FIRST_OBSERVED",
-                basis_level="A", quality_status="PASS"))
+                basis_level="A", quality_status="PASS",
+                collection_run_id=run.id))
             db.flush()
             out["inserted"] += 1
+        run.quarantined_count = out["quarantined"]
+        if out["quarantined"]:
+            run.status = "PARTIAL"
+        run.raw_result_hash = _hash(sorted(raw_events,
+                                           key=lambda e: (e["ex_date"], e["hash"])))
+        run.detail = {"raw_events": sorted(raw_events,
+                                           key=lambda e: (e["ex_date"], e["hash"])),
+                      "inserted": out["inserted"], "deduped": out["deduped"]}
+        out["collection_status"] = run.status
         if commit: db.commit()
         return out
     except Exception:
@@ -598,8 +700,11 @@ def dividends_pit(db: Session, code: str, cutoff: datetime, *,
         by_ex.setdefault(r.ex_date, []).append((_aware(r.available_at), r))
     items, conflicts = [], []
     for ex in sorted(by_ex):
-        row, conflict = _select_versions(by_ex[ex],
-                                         lambda r: Decimal(r.cash_per_share))
+        row, conflict = _select_versions(
+            by_ex[ex],
+            lambda r: {"cash_per_share": r.cash_per_share,
+                       "share_conversion_factor": r.share_conversion_factor},
+            DIVIDEND_FIELD_TOLERANCES)
         if conflict:
             conflicts.append({"ex_date": str(ex),
                               "reason": "DATA_SOURCE_CONFLICT"})
@@ -608,35 +713,97 @@ def dividends_pit(db: Session, code: str, cutoff: datetime, *,
     return {"mode": mode, "items": items, "conflicts": conflicts}
 
 
+def _seal_evidence(ev: dict) -> dict:
+    ev = dict(ev)
+    ev["evidence_hash"] = _hash({k: v for k, v in ev.items()
+                                 if k != "evidence_hash"})
+    return ev
+
+
 def dividend_completeness_evidence(db: Session, code: str, *,
                                    coverage_from: date, coverage_to: date,
                                    cutoff: datetime, source: str) -> dict:
-    """Traceable completeness evidence built from stored PIT-visible events:
-    source, coverage window, event count and full-field hash chain. This --
-    not a caller boolean -- is what TOTAL_RETURN requires."""
+    """Completeness from an ACTUAL collection run only (R1.1).
+
+    States: VERIFIED_EMPTY / VERIFIED_COMPLETE (successful run covering the
+    whole window, PIT events exactly matching the run's raw result),
+    PARTIAL (partial/quarantined/sub-window run or event mismatch),
+    FETCH_FAILED (latest covering attempt failed), UNKNOWN (no covering
+    run known before cutoff). Caller dates + stored counts never suffice;
+    an empty database is UNKNOWN, not verified-empty."""
+    cutoff = _aware(cutoff)
+    base = {"fund_code": code, "source": source,
+            "coverage_from": coverage_from, "coverage_to": coverage_to,
+            "cutoff": cutoff, "event_count": 0, "conflicts": [],
+            "events_hash": _hash([]), "collection_run_id": None,
+            "raw_result_count": None, "raw_result_hash": None,
+            "run_completed_at": None, "status": "UNKNOWN"}
+    runs = [r for r in db.scalars(select(Quant2FundDividendCollectionRun).where(
+        Quant2FundDividendCollectionRun.fund_code == code,
+        Quant2FundDividendCollectionRun.source == source)).all()
+        if _aware(r.completed_at) < cutoff]  # strict: not yet known at cutoff
+    if not runs:
+        return _seal_evidence(base)
+    runs.sort(key=lambda r: (_aware(r.completed_at), r.id))
+    covering = [r for r in runs if r.coverage_from is not None
+                and r.coverage_to is not None
+                and r.coverage_from <= coverage_from
+                and r.coverage_to >= coverage_to]
+    if not covering:
+        # A run exists but does not cover the window (or coverage unknown):
+        # partial knowledge, never verified.
+        latest = runs[-1]
+        base.update({"status": "FETCH_FAILED" if latest.status == "FETCH_FAILED"
+                     else "PARTIAL",
+                     "collection_run_id": latest.id,
+                     "raw_result_count": latest.raw_result_count,
+                     "raw_result_hash": latest.raw_result_hash,
+                     "run_completed_at": _aware(latest.completed_at)})
+        return _seal_evidence(base)
+    run = covering[-1]
+    base.update({"collection_run_id": run.id,
+                 "raw_result_count": run.raw_result_count,
+                 "raw_result_hash": run.raw_result_hash,
+                 "run_completed_at": _aware(run.completed_at)})
+    if run.status == "FETCH_FAILED":
+        base["status"] = "FETCH_FAILED"
+        return _seal_evidence(base)
     pit = dividends_pit(db, code, cutoff)
     events = [r for r in pit["items"] if r.source == source
               and coverage_from <= r.ex_date <= coverage_to]
-    return {"fund_code": code, "source": source,
-            "coverage_from": coverage_from, "coverage_to": coverage_to,
-            "cutoff": _aware(cutoff), "event_count": len(events),
-            "conflicts": pit["conflicts"],
-            "events_hash": _hash([{"ex_date": r.ex_date,
-                                   "hash": r.raw_payload_hash,
-                                   "version": r.version} for r in events])}
+    base["conflicts"] = pit["conflicts"]
+    base["event_count"] = len(events)
+    base["events_hash"] = _hash([{"ex_date": r.ex_date,
+                                  "hash": r.raw_payload_hash,
+                                  "version": r.version} for r in events])
+    raw_in_window = [e for e in (run.detail or {}).get("raw_events", [])
+                     if str(coverage_from) <= e["ex_date"] <= str(coverage_to)]
+    # PIT-selected events must exactly match this run's raw result in the
+    # window; a later revision from elsewhere breaks verification.
+    if sorted(e["hash"] for e in raw_in_window) != sorted(
+            r.raw_payload_hash for r in events) or pit["conflicts"]:
+        base["status"] = "PARTIAL"
+        return _seal_evidence(base)
+    if run.status != "SUCCESS" or run.quarantined_count:
+        base["status"] = "PARTIAL"
+        return _seal_evidence(base)
+    base["status"] = "VERIFIED_EMPTY" if not events else "VERIFIED_COMPLETE"
+    return _seal_evidence(base)
 
 
 def total_return_series(nav_rows: list, dividends: list, *,
                         events_complete: bool = False,
-                        completeness_evidence: dict | None = None) -> dict:
-    """Dividend-reinvestment total return ONLY with traceable completeness
-    evidence covering the NAV window (source/window/count/hash verified
-    against the supplied events); a caller boolean alone never suffices.
-    Otherwise UNIT_NAV (accumulated NAV never auto TOTAL_RETURN)."""
+                        completeness_evidence: dict | None = None,
+                        fund_code: str | None = None) -> dict:
+    """Dividend-reinvestment total return ONLY with sealed VERIFIED_EMPTY /
+    VERIFIED_COMPLETE collection evidence covering the NAV window, matching
+    fund, event count and hash chain. Empty/partial/failed/unknown or
+    tampered evidence stays UNIT_NAV; a caller boolean never suffices."""
     ev = completeness_evidence
     if not ev or not nav_rows:
         return {"return_basis": "UNIT_NAV", "series": [],
                 "reason": "dividend completeness evidence missing"}
+    seal = _hash({k: v for k, v in ev.items() if k != "evidence_hash"})
     nav_from, nav_to = nav_rows[0][0], nav_rows[-1][0]
     in_window = []
     for d in dividends:
@@ -646,12 +813,16 @@ def total_return_series(nav_rows: list, dividends: list, *,
     ev_hash = _hash([{"ex_date": (d.ex_date if hasattr(d, "ex_date") else d["ex_date"]),
                       "hash": getattr(d, "raw_payload_hash", None),
                       "version": getattr(d, "version", None)} for d in in_window])
-    if ev.get("conflicts") or ev["coverage_from"] > nav_from \
+    if ev.get("status") not in ("VERIFIED_EMPTY", "VERIFIED_COMPLETE") \
+            or not ev.get("collection_run_id") \
+            or ev.get("evidence_hash") != seal \
+            or (fund_code is not None and ev.get("fund_code") != fund_code) \
+            or ev.get("conflicts") or ev["coverage_from"] > nav_from \
             or ev["coverage_to"] < nav_to \
             or ev["event_count"] != len(in_window) \
             or ev["events_hash"] != ev_hash:
         return {"return_basis": "UNIT_NAV", "series": [],
-                "reason": "completeness evidence does not cover/verify events"}
+                "reason": "completeness evidence not verified for this window"}
     divs = {}
     for d in dividends:
         ex = d.ex_date if hasattr(d, "ex_date") else d["ex_date"]
@@ -671,7 +842,9 @@ def total_return_series(nav_rows: list, dividends: list, *,
         series.append({"date": nav_date, "total_return_index": value,
                        "period_return": (value / prev - 1) if prev else None})
         prev = value
-    return {"return_basis": "TOTAL_RETURN_REINVESTED", "series": series}
+    return {"return_basis": "TOTAL_RETURN_REINVESTED", "series": series,
+            "completeness_status": ev["status"],
+            "collection_run_id": ev["collection_run_id"]}
 
 
 # --- A6 fee tiers --------------------------------------------------------------
@@ -780,6 +953,24 @@ def ingest_fee_tiers(db: Session, code: str, tiers: list[dict | None], *,
             if current and all(c.raw_payload_hash == set_hash for c in current):
                 out["deduped"] += len(group)
                 continue
+            if current and {c.source for c in current} != {source}:
+                # Cross-source fee change without registered priority:
+                # quarantine the incoming set, keep the verified current
+                # set; later observation never auto-overwrites.
+                for t in group:
+                    db.add(Quant2FundFeeTier(
+                        fund_code=code, valid_from=obs_date,
+                        valid_from_basis="OBSERVED", source=source,
+                        source_record_id=fee_tier_record_id(code, fee_type),
+                        version="quarantine", raw_payload_hash=set_hash,
+                        fetched_at=observed_at, available_at=None,
+                        available_at_basis="UNKNOWN", basis_level="D",
+                        quality_status="QUARANTINED",
+                        detail={"parse_failure_reason":
+                                "DATA_SOURCE_CONFLICT cross-source fee set"},
+                        **t))
+                    out["quarantined"] += 1
+                continue
             if current and obs_date <= max(c.valid_from for c in current):
                 for t in group:  # same-day change quarantined, current kept
                     db.add(Quant2FundFeeTier(
@@ -881,80 +1072,116 @@ def _subject_key(fund: Quant2Fund, version) -> str:
 def coverage_report(db: Session, *, min_points: int = 252,
                     max_stale_days: int = 14,
                     as_of: date | None = None) -> dict:
-    """Coverage gate with fixed target categories (missing = 0), trusted
-    injectable as_of for staleness (never the DB's own latest date), and
-    quality/PIT-qualified independent-date counts. UNKNOWN-only or empty
-    databases can never PASS; one A/B row never makes a real-PIT subject."""
+    """Coverage gate consistent with actual PIT queries (R1.1).
+
+    Qualified dates come from nav_pit_detailed version selection +
+    conflict adjudication (conflict-missing dates never count), not raw
+    row presence. Counts distinguish fund codes, candidate subjects and
+    evidence-verified independent subjects (subject_id evidence only;
+    without share-class evidence a code is a candidate, never a verified
+    independent subject). Complete-history subjects additionally need a
+    PIT-visible profile version at the qualified window start. Fixed
+    categories (missing=0), trusted as_of, 50/20 targets unchanged."""
     as_of = as_of or datetime.now(SHANGHAI).date()
     cutoff = datetime.combine(as_of + timedelta(days=1), time(0, 0),
                               tzinfo=SHANGHAI).astimezone(timezone.utc)
     funds = db.scalars(select(Quant2Fund).order_by(Quant2Fund.code)).all()
     versions = {v.fund_code: v for v in db.scalars(select(Quant2FundProfileVersion)
                 .where(Quant2FundProfileVersion.valid_to.is_(None))).all()}
-    nav_rows = db.scalars(select(Quant2FundNavVersion)).all()
-    # subject -> {category, codes, collected dates, real dates, assumed dates}
-    subjects: dict[str, dict] = {}
     profiles: dict[str, int] = {}
+    subjects: dict[str, dict] = {}
     for f in funds:
         v = versions.get(f.code)
         cat = v.canonical_category if v else canonicalize_fund_type(
             f.fund_type, f.name)["canonical_category"]
         profiles[cat] = profiles.get(cat, 0) + 1
+        detail = (v.detail or {}) if v is not None else {}
+        verified = bool(detail.get("subject_id"))
         subj = subjects.setdefault(_subject_key(f, v), {
-            "category": cat, "codes": set(), "collected": set(),
-            "real": set(), "assumed": set()})
+            "category": cat, "codes": set(), "verified": verified,
+            "collected": set(), "real": set(), "assumed": set(),
+            "conflict_dates": set()})
         subj["codes"].add(f.code)
-    code_subject = {}
+        subj["verified"] = subj["verified"] or verified
     for key, subj in subjects.items():
-        for c in subj["codes"]:
-            code_subject[c] = subj
-    for r in nav_rows:
-        subj = code_subject.get(r.fund_code)
-        if subj is None or r.quality_status not in VALID_QUALITY:
-            continue
-        if r.nav_date > as_of:
-            continue  # future-dated NAV never counts toward coverage
-        subj["collected"].add(r.nav_date)
-        if r.basis_level in ("A", "B") and r.available_at is not None \
-                and _aware(r.available_at) < cutoff:
-            subj["real"].add(r.nav_date)
-        if r.basis_level != "D" and r.assumed_available_at is not None \
-                and _aware(r.assumed_available_at) < cutoff:
-            subj["assumed"].add(r.nav_date)
+        for code in sorted(subj["codes"]):
+            for mode, bucket in (("production", "real"),
+                                 ("assumed_research", "assumed")):
+                out = nav_pit_detailed(db, code, cutoff, mode=mode)
+                for item in out["items"]:
+                    d = item["row"].nav_date
+                    if d <= as_of:
+                        subj[bucket].add(d)
+                        subj["collected"].add(d)
+                for c in out["conflicts"]:
+                    subj["conflict_dates"].add(c["nav_date"])
+            # collected evidence also includes conflict-isolated dates
+            # (collected but not qualified), never qualified dates.
+    for subj in subjects.values():
+        subj["collected"] |= {date.fromisoformat(d)
+                              for d in subj["conflict_dates"]
+                              if date.fromisoformat(d) <= as_of}
 
     def _qualified(dates: set) -> bool:
         if len(dates) < min_points or (as_of - max(dates)).days > max_stale_days:
             return False
-        # Effective sequence: the latest min_points dates must form a
-        # continuous history (no >31d gap, span <=550d) -- an old stale
-        # block plus one recent row is not a qualified series.
         window = sorted(dates)[-min_points:]
         if (window[-1] - window[0]).days > 550:
             return False
         return all((b - a).days <= 31 for a, b in zip(window, window[1:]))
 
+    def _complete_history(subj) -> bool:
+        if not _qualified(subj["real"]):
+            return False
+        window_start = sorted(subj["real"])[-min_points]
+        return any(profile_as_of(db, code, window_start, cutoff) is not None
+                   for code in subj["codes"])
+
     cats: dict[str, dict] = {}
     for cat in COVERAGE_CATEGORIES + ("UNKNOWN",):
-        cats[cat] = {"profiles": profiles.get(cat, 0), "collected_subjects": 0,
+        cats[cat] = {"profiles": profiles.get(cat, 0), "code_count": 0,
+                     "candidate_subjects": 0,
+                     "verified_independent_subjects": 0,
+                     "collected_subjects": 0,
+                     "candidate_qualified_subjects": 0,
                      "qualified_subjects": 0, "real_pit_subjects": 0,
-                     "assumed_pit_subjects": 0}
+                     "assumed_pit_subjects": 0,
+                     "complete_history_subjects": 0,
+                     "conflict_dates": 0}
     for subj in subjects.values():
         bucket = cats.setdefault(subj["category"], {
-            "profiles": profiles.get(subj["category"], 0),
-            "collected_subjects": 0, "qualified_subjects": 0,
-            "real_pit_subjects": 0, "assumed_pit_subjects": 0})
+            "profiles": profiles.get(subj["category"], 0), "code_count": 0,
+            "candidate_subjects": 0, "verified_independent_subjects": 0,
+            "collected_subjects": 0, "candidate_qualified_subjects": 0,
+            "qualified_subjects": 0, "real_pit_subjects": 0,
+            "assumed_pit_subjects": 0, "complete_history_subjects": 0,
+            "conflict_dates": 0})
+        bucket["code_count"] += len(subj["codes"])
+        bucket["candidate_subjects"] += 1
+        bucket["conflict_dates"] += len(subj["conflict_dates"])
+        if subj["verified"]:
+            bucket["verified_independent_subjects"] += 1
         if subj["collected"]:
             bucket["collected_subjects"] += 1
         if _qualified(subj["real"]):
-            bucket["qualified_subjects"] += 1
-            bucket["real_pit_subjects"] += 1
-        if _qualified(subj["assumed"]):
+            bucket["candidate_qualified_subjects"] += 1
+            if subj["verified"]:
+                # Only evidence-verified independent subjects count as
+                # formal research subjects; unverified codes never
+                # inflate the sample.
+                bucket["qualified_subjects"] += 1
+                bucket["real_pit_subjects"] += 1
+                if _complete_history(subj):
+                    bucket["complete_history_subjects"] += 1
+        if _qualified(subj["assumed"]) and subj["verified"]:
             bucket["assumed_pit_subjects"] += 1
     targets = {c: (20 if c == "ETF" else 50) for c in COVERAGE_CATEGORIES}
-    if all(cats[c]["qualified_subjects"] >= targets[c]
+    if all(cats[c]["complete_history_subjects"] >= targets[c]
            for c in COVERAGE_CATEGORIES):
         gate = "PASS"
-    elif any(cats[c]["qualified_subjects"] > 0 for c in COVERAGE_CATEGORIES):
+    elif any(cats[c]["qualified_subjects"] > 0
+             or cats[c]["candidate_qualified_subjects"] > 0
+             for c in COVERAGE_CATEGORIES):
         gate = "PARTIAL"
     else:
         gate = "BLOCKED"  # empty / UNKNOWN-only / stale-only: never PASS

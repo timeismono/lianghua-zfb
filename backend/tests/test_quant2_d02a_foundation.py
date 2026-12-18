@@ -198,19 +198,22 @@ def test_dividend_per10_conversion_and_total_return_vectors(db_session_factory):
             {"record_date": date(2021, 2, 25), "ex_date": date(2021, 2, 25),
              "pay_date": date(2021, 2, 26), "raw_amount": Decimal("9.0000"),
              "raw_unit": "PER_10_SHARES", "raw_text": "每10份派现金9.0000元"}],
-            source="akshare", observed_at=T0)
+            source="akshare", observed_at=T0,
+            coverage_from=date(2021, 1, 1), coverage_to=date(2021, 12, 31))
         assert out["inserted"] == 1
         from app.models import Quant2FundDividend
         row = db.scalar(select(Quant2FundDividend))
         assert row.cash_per_share == Decimal("0.90000000")
         assert row.raw_amount == Decimal("9.0000") and row.raw_unit == "PER_10_SHARES"
+        # R1.1: evidence only from the actual collection run, never forged
+        ev = svc.dividend_completeness_evidence(
+            db, "110011", coverage_from=date(2021, 1, 1),
+            coverage_to=date(2021, 12, 31), cutoff=T0 + timedelta(days=1),
+            source="akshare")
+        assert ev["status"] == "VERIFIED_COMPLETE"
+        divs = svc.dividends_pit(db, "110011", T0 + timedelta(days=1))["items"]
     # ex-div: unit 2.0 -> 1.1 after 0.9 cash; reinvested index flat
     navs = [(date(2021, 2, 24), Decimal("2.0")), (date(2021, 2, 25), Decimal("1.1"))]
-    divs = [{"ex_date": date(2021, 2, 25), "cash_per_share": Decimal("0.9")}]
-    ev = {"source": "akshare", "coverage_from": date(2021, 1, 1),
-          "coverage_to": date(2021, 12, 31), "event_count": 1, "conflicts": [],
-          "events_hash": svc._hash([{"ex_date": date(2021, 2, 25),
-                                     "hash": None, "version": None}])}
     # caller boolean alone never suffices (R1 P1-01)
     assert svc.total_return_series(navs, divs, events_complete=True)["return_basis"] == "UNIT_NAV"
     tr = svc.total_return_series(navs, divs, completeness_evidence=ev)
@@ -219,12 +222,21 @@ def test_dividend_per10_conversion_and_total_return_vectors(db_session_factory):
     # multiple dividends + share conversion factor
     navs2 = [(date(2021, 1, 4), Decimal("1.0")), (date(2021, 6, 1), Decimal("0.5")),
              (date(2021, 12, 1), Decimal("0.45"))]
-    divs2 = [{"ex_date": date(2021, 6, 1), "cash_per_share": Decimal("0"),
-              "share_conversion_factor": Decimal("2")},
-             {"ex_date": date(2021, 12, 1), "cash_per_share": Decimal("0.05")}]
-    ev2 = dict(ev, event_count=2, events_hash=svc._hash([
-        {"ex_date": date(2021, 6, 1), "hash": None, "version": None},
-        {"ex_date": date(2021, 12, 1), "hash": None, "version": None}]))
+    with db_session_factory() as db:
+        _fund(db, code="110012")
+        svc.ingest_dividends(db, "110012", [
+            {"ex_date": date(2021, 6, 1), "raw_amount": Decimal("0"),
+             "raw_unit": "PER_SHARE", "share_conversion_factor": Decimal("2")},
+            {"ex_date": date(2021, 12, 1), "raw_amount": Decimal("0.05"),
+             "raw_unit": "PER_SHARE"}],
+            source="akshare", observed_at=T0,
+            coverage_from=date(2021, 1, 1), coverage_to=date(2021, 12, 31))
+        ev2 = svc.dividend_completeness_evidence(
+            db, "110012", coverage_from=date(2021, 1, 1),
+            coverage_to=date(2021, 12, 31), cutoff=T0 + timedelta(days=1),
+            source="akshare")
+        assert ev2["status"] == "VERIFIED_COMPLETE"
+        divs2 = svc.dividends_pit(db, "110012", T0 + timedelta(days=1))["items"]
     tr2 = svc.total_return_series(navs2, divs2, completeness_evidence=ev2)
     assert tr2["series"][1]["total_return_index"] == Decimal("1.0")
     assert abs(tr2["series"][2]["total_return_index"] - Decimal("1.0")) < Decimal("0.000001")

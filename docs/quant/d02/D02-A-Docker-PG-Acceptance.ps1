@@ -285,7 +285,8 @@ Set-Content -Path (Join-Path $script:HelperDir "check_junit.py") `
   -Encoding ASCII -Value $checkJunitPy
 
 # Fixed required test nodes: every test in the D02-A foundation
-# file plus the D02-A-R1 PostgreSQL nodes. Verified from the JUnit
+# file plus the D02-A-R1 PostgreSQL nodes and D02-A-R1.1 boundary
+# nodes (27 required; JUnit expected must equal seen). Verified from the JUnit
 # XML exported to the controlled host directory; a missing,
 # skipped, duplicated, or failed node never passes.
 $script:RequiredNodes = @(
@@ -305,7 +306,17 @@ $script:RequiredNodes = @(
   "tests/test_quant2_d02a_r1.py::test_pg_r1_exclusion_constraint_real_type",
   "tests/test_quant2_d02a_r1.py::test_pg_r1_profile_overlap_rejected_by_database",
   "tests/test_quant2_d02a_r1.py::test_pg_r1_concurrent_change_single_current",
-  "tests/test_quant2_d02a_r1.py::test_pg_r1_partial_unique_current_enforced"
+  "tests/test_quant2_d02a_r1.py::test_pg_r1_partial_unique_current_enforced",
+  "tests/test_quant2_d02a_r11.py::test_r11_empty_db_unknown_never_total_return",
+  "tests/test_quant2_d02a_r11.py::test_r11_verified_empty_real_no_dividend",
+  "tests/test_quant2_d02a_r11.py::test_r11_partial_failed_unverified_window_not_total",
+  "tests/test_quant2_d02a_r11.py::test_r11_evidence_fund_cutoff_expiry_and_tamper",
+  "tests/test_quant2_d02a_r11.py::test_r11_coverage_conflict_dates_not_qualified",
+  "tests/test_quant2_d02a_r11.py::test_r11_coverage_subject_counts_and_complete_history",
+  "tests/test_quant2_d02a_r11.py::test_r11_same_unit_different_accumulated_conflicts",
+  "tests/test_quant2_d02a_r11.py::test_r11_profile_cross_source_no_overwrite",
+  "tests/test_quant2_d02a_r11.py::test_r11_fee_cross_source_conflict_quarantined",
+  "tests/test_quant2_d02a_r11.py::test_r11_0017_downgrade_blocked_nonempty_history"
 )
 $script:NodesFile = Join-Path $script:HelperDir "required_nodes.txt"
 Set-Content -Path $script:NodesFile -Encoding ASCII `
