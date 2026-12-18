@@ -53,6 +53,11 @@ class Settings(BaseSettings):
     # calendar announcements. Empty (default) = nobody may verify:
     # fail-closed, ordinary login never upgrades data to official.
     calendar_reviewer_usernames: str = ""
+    # D02-B05 cross-source governance: independent switch, default off.
+    # Writes/tasks additionally require an operator username allowlist
+    # (empty = nobody, fail-closed) plus login + CSRF.
+    quant2_cross_source_enabled: bool = False
+    cross_source_operator_usernames: str = ""
 
 
 settings = Settings()

@@ -1899,3 +1899,219 @@ class Quant2FactorVerificationEvidence(Base):
         Index("ix_q2_factor_verify_pit", "security_id",
               "factor_effective_date", "verification_cutoff"),
     )
+
+
+# --- D02-B05 multi-source cross-validation & conflict governance ----------
+# Append-only governance layer over the B01-B04 versioned tables. It never
+# overwrites source records, never deletes conflicts, and cross-source
+# agreement alone NEVER grants formal-research eligibility (DB CHECK).
+
+class Quant2SourceLineageVersion(Base):
+    """Append-only data-source identity / lineage versions (D02-B05).
+
+    One row = one evidenced claim about one provider interface in one
+    data domain: who the upstream actually is, the source family/role,
+    authorization state, supported markets/types/fields, time precision,
+    revision policy, semantic basis and units. Independence is a
+    pairwise judgement derived from upstream identity plus evidence;
+    the same upstream reached through different libraries/interfaces is
+    SAME_UPSTREAM, and unprovable independence stays UNKNOWN. No
+    absolute credibility ranking is stored."""
+    __tablename__ = "quant2_source_lineage_versions"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    provider_id: Mapped[str] = mapped_column(String(60), nullable=False, index=True)
+    upstream_source_id: Mapped[str | None] = mapped_column(String(60), nullable=True, index=True)
+    source_family: Mapped[str] = mapped_column(String(60), nullable=False, default="UNKNOWN")
+    data_domain: Mapped[str] = mapped_column(String(40), nullable=False, index=True)
+    interface: Mapped[str] = mapped_column(String(120), nullable=False)
+    source_role: Mapped[str] = mapped_column(String(32), nullable=False, default="UNKNOWN")
+    source_ref: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    authorization_status: Mapped[str] = mapped_column(String(32), nullable=False, default="UNKNOWN")
+    supported_markets: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    supported_security_types: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    supported_fields: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    time_precision: Mapped[str] = mapped_column(String(24), nullable=False, default="UNKNOWN")
+    update_frequency: Mapped[str] = mapped_column(String(60), nullable=False, default="UNKNOWN")
+    revision_policy: Mapped[str] = mapped_column(String(120), nullable=False, default="UNKNOWN")
+    semantic_basis: Mapped[str] = mapped_column(String(60), nullable=False, default="UNKNOWN")
+    units: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    independence_status: Mapped[str] = mapped_column(String(32), nullable=False, default="UNKNOWN")
+    independence_evidence_ref: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    observed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    available_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    available_at_basis: Mapped[str] = mapped_column(String(40), nullable=False, default="UNKNOWN")
+    basis_level: Mapped[str] = mapped_column(String(1), nullable=False, default="D")
+    version: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    raw_payload_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    detail: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    __table_args__ = (
+        CheckConstraint("(available_at IS NULL) = (basis_level = 'D')",
+                        name="ck_q2_lineage_avail_d"),
+        CheckConstraint("source_role IN ('AGGREGATOR','ORIGINAL_SUPPLIER',"
+                        "'OFFICIAL','UNKNOWN')", name="ck_q2_lineage_role"),
+        CheckConstraint("authorization_status IN ('AUTHORIZED','UNVERIFIED',"
+                        "'BLOCKED','UNKNOWN')", name="ck_q2_lineage_auth"),
+        CheckConstraint("independence_status IN ('INDEPENDENT_EVIDENCED',"
+                        "'SAME_UPSTREAM','UNKNOWN')",
+                        name="ck_q2_lineage_independence"),
+        CheckConstraint("data_domain IN ('STOCK_DAILY','ADJUST_FACTOR',"
+                        "'CORPORATE_ACTION','FUND_NAV','FUND_PROFILE',"
+                        "'ETF_DAILY','INDEX_DAILY','COMMODITY','UNKNOWN')",
+                        name="ck_q2_lineage_domain"),
+        CheckConstraint("independence_status <> 'INDEPENDENT_EVIDENCED' OR "
+                        "independence_evidence_ref IS NOT NULL",
+                        name="ck_q2_lineage_indep_evidence"),
+        Index("ix_q2_lineage_pit", "provider_id", "data_domain",
+              "available_at"),
+        Index("ix_q2_lineage_identity", "provider_id", "data_domain",
+              "version"),
+    )
+
+
+class Quant2CrossSourceEvidence(Base):
+    """Append-only cross-source comparison evidence (D02-B05).
+
+    One row binds the two compared record versions (ids + raw hashes +
+    their own available_at), the independence judgement, comparability
+    pre-checks, normalized values, versioned tolerance profile,
+    multi-cause difference classes and the result at one
+    verification_cutoff. The evidence itself has available_at: a
+    historical cutoff only sees evidence available strictly before it,
+    so later sources/revisions/handling never rewrite an old cutoff's
+    judgement. formal_research_eligible is CHECK-locked false:
+    cross-source agreement is necessary, never sufficient, and no
+    consumption path may bypass the B04 seven-dimension gate."""
+    __tablename__ = "quant2_cross_source_evidence"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    security_id: Mapped[str] = mapped_column(String(48), nullable=False, index=True)
+    market: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
+    code: Mapped[str] = mapped_column(String(12), nullable=False, index=True)
+    data_domain: Mapped[str] = mapped_column(String(40), nullable=False, index=True)
+    logical_key: Mapped[str] = mapped_column(String(240), nullable=False, index=True)
+    comparison_scope: Mapped[str] = mapped_column(String(24), nullable=False, default="CURRENT")
+    verification_cutoff: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    available_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    left_source: Mapped[str] = mapped_column(String(60), nullable=False, index=True)
+    left_record_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    left_source_record_id: Mapped[str | None] = mapped_column(String(240), nullable=True)
+    left_version: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    left_raw_payload_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    left_available_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    right_source: Mapped[str] = mapped_column(String(60), nullable=False, index=True)
+    right_record_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    right_source_record_id: Mapped[str | None] = mapped_column(String(240), nullable=True)
+    right_version: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    right_raw_payload_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    right_available_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    source_count: Mapped[int] = mapped_column(Integer, nullable=False, default=2)
+    independent_source_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    independence_status: Mapped[str] = mapped_column(String(32), nullable=False, default="UNKNOWN")
+    comparability_status: Mapped[str] = mapped_column(String(24), nullable=False, default="UNKNOWN")
+    difference_classes: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    result_status: Mapped[str] = mapped_column(String(32), nullable=False, default="PENDING_VERIFICATION", index=True)
+    rule_version: Mapped[str] = mapped_column(String(60), nullable=False)
+    tolerance_profile: Mapped[str] = mapped_column(String(60), nullable=False)
+    tolerance_detail: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    normalized_left: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    normalized_right: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    field_differences: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    comparability_detail: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    independence_detail: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    evidence_refs: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    formal_research_eligible: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    selected_candidate_source: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    selected_candidate_record_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    selection_basis: Mapped[str | None] = mapped_column(Text, nullable=True)
+    selection_scope: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    supersedes_evidence_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    evidence_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    detail: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    __table_args__ = (
+        CheckConstraint("security_id = market || ':' || code",
+                        name="ck_q2_xsrc_identity"),
+        CheckConstraint("market IN ('CN_SH','CN_SZ','CN_BJ','HK','US')",
+                        name="ck_q2_xsrc_market"),
+        CheckConstraint("data_domain IN ('STOCK_DAILY','ADJUST_FACTOR',"
+                        "'CORPORATE_ACTION','FUND_NAV','FUND_PROFILE',"
+                        "'ETF_DAILY','INDEX_DAILY','COMMODITY','UNKNOWN')",
+                        name="ck_q2_xsrc_domain"),
+        CheckConstraint("comparison_scope IN ('CURRENT','HISTORICAL_PIT')",
+                        name="ck_q2_xsrc_scope"),
+        CheckConstraint("independence_status IN ('INDEPENDENT_EVIDENCED',"
+                        "'SAME_UPSTREAM','UNKNOWN')",
+                        name="ck_q2_xsrc_independence"),
+        CheckConstraint("comparability_status IN ('COMPARABLE',"
+                        "'NOT_COMPARABLE','UNKNOWN')",
+                        name="ck_q2_xsrc_comparability"),
+        CheckConstraint("result_status IN ('PENDING_VERIFICATION',"
+                        "'VERIFIED_CURRENT','VERIFIED_HISTORICAL_PIT',"
+                        "'CONFLICTED','UNRESOLVED','SUPERSEDED')",
+                        name="ck_q2_xsrc_result"),
+        CheckConstraint("NOT formal_research_eligible",
+                        name="ck_q2_xsrc_never_formal"),
+        CheckConstraint("source_count >= 1",
+                        name="ck_q2_xsrc_source_count"),
+        CheckConstraint("independent_source_count IS NULL OR "
+                        "(independent_source_count >= 0 AND "
+                        "independent_source_count <= source_count)",
+                        name="ck_q2_xsrc_indep_count"),
+        CheckConstraint("selected_candidate_source IS NULL OR "
+                        "(selection_basis IS NOT NULL AND "
+                        "selection_scope IS NOT NULL)",
+                        name="ck_q2_xsrc_selection_basis"),
+        CheckConstraint("result_status NOT IN ('VERIFIED_CURRENT',"
+                        "'VERIFIED_HISTORICAL_PIT') OR "
+                        "(independence_status = 'INDEPENDENT_EVIDENCED' AND "
+                        "comparability_status = 'COMPARABLE')",
+                        name="ck_q2_xsrc_verified_gate"),
+        Index("ix_q2_xsrc_pit", "security_id", "data_domain",
+              "verification_cutoff"),
+        Index("ix_q2_xsrc_avail", "security_id", "available_at"),
+        Index("ix_q2_xsrc_logical", "logical_key", "result_status"),
+    )
+
+
+class Quant2ConflictGovernanceVersion(Base):
+    """Append-only conflict-governance actions (D02-B05).
+
+    Handling history for one cross-source evidence row: acknowledgement,
+    candidate selection (with basis + scope, originals retained),
+    resolution or confirmed-unresolved. Actions carry their own
+    available_at, so an old cutoff never sees later handling; no action
+    deletes or rewrites the evidence or the source records."""
+    __tablename__ = "quant2_conflict_governance_versions"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    evidence_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    security_id: Mapped[str] = mapped_column(String(48), nullable=False, index=True)
+    market: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
+    code: Mapped[str] = mapped_column(String(12), nullable=False, index=True)
+    action: Mapped[str] = mapped_column(String(32), nullable=False)
+    actor: Mapped[str] = mapped_column(String(80), nullable=False)
+    basis: Mapped[str] = mapped_column(Text, nullable=False)
+    scope: Mapped[str] = mapped_column(String(60), nullable=False)
+    selected_candidate_source: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    selected_candidate_record_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    available_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    prev_action_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    action_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    detail: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    __table_args__ = (
+        CheckConstraint("security_id = market || ':' || code",
+                        name="ck_q2_conflict_gov_identity"),
+        CheckConstraint("market IN ('CN_SH','CN_SZ','CN_BJ','HK','US')",
+                        name="ck_q2_conflict_gov_market"),
+        CheckConstraint("action IN ('OPEN','ACKNOWLEDGED',"
+                        "'SELECTED_CANDIDATE','RESOLVED_WITH_BASIS',"
+                        "'UNRESOLVED_CONFIRMED','SUPERSEDED','REOPENED')",
+                        name="ck_q2_conflict_gov_action"),
+        CheckConstraint("action <> 'SELECTED_CANDIDATE' OR "
+                        "selected_candidate_source IS NOT NULL",
+                        name="ck_q2_conflict_gov_selection"),
+        Index("ix_q2_conflict_gov_pit", "evidence_id", "available_at"),
+        Index("ix_q2_conflict_gov_security", "security_id", "available_at"),
+    )

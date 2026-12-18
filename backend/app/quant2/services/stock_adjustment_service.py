@@ -62,6 +62,16 @@ SOURCE_INTERFACES = {
                      "adjustment": "NONE", "markets": ("CN_SH", "CN_SZ"),
                      "currency": "CNY",
                      "upstream_authorisation": "UNVERIFIED"},
+    # D02-B05 candidate: tencent via AKShare. Probe 2026-12-18 timed
+    # out (proxy.finance.qq.com read timeout); units therefore stay
+    # UNKNOWN until a successful evidenced collection registers them.
+    "akshare_tx": {"interface": "stock_zh_a_hist_tx",
+                   "provider": "tencent",
+                   "fields": "date/open/high/low/close/volume/amount",
+                   "volume_unit": "UNKNOWN", "amount_unit": "UNKNOWN",
+                   "adjustment": "NONE", "markets": ("CN_SH", "CN_SZ"),
+                   "currency": "CNY",
+                   "upstream_authorisation": "UNVERIFIED"},
     "baostock": {"interface": "query_history_k_data_plus",
                  "provider": "baostock",
                  "fields": "date/open/high/low/close/volume/amount",
@@ -707,6 +717,9 @@ def collect_stock(db: Session, provider, security_id: str, *,
         elif source_kind == "akshare_sina":
             bars = provider.get_stock_daily_alt(code, start, end,
                                                 source="sina", adjust="")
+        elif source_kind == "akshare_tx":
+            bars = provider.get_stock_daily_alt(code, start, end,
+                                                source="tx", adjust="")
         else:
             bars = provider.get_stock_daily(code, start, end, adjust="")
     except Exception as e:
