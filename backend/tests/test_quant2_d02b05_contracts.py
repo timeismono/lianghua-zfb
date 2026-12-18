@@ -336,7 +336,8 @@ def test_b05c_script_nodes_match_actual():
     for fname in ("test_quant2_d02b05_cross_source.py",
                   "test_quant2_d02b05_contracts.py",
                   "test_quant2_d02b05_r1.py",
-                  "test_quant2_d02b05_r2.py"):
+                  "test_quant2_d02b05_r2.py",
+                  "test_quant2_d02b05_r3.py"):
         text = (here / fname).read_text()
         for fn in re.findall(r"^def (test_b05\w+)\(", text, re.M):
             actual.append(f"tests/{fname}::{fn}")

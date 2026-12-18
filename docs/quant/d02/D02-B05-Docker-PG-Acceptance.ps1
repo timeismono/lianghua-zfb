@@ -440,7 +440,8 @@ $script:FrozenSpec = @(
 # Fixed required test nodes: 34 D02-B05 cross-source tests + 11
 # D02-B05 contract tests (schema/SQL/frozen/preflight gates) +
 # 24 D02-B05-R1 regression tests + 17 D02-B05-R2 regression tests
-# (all 69 R1 nodes retained, 86 total)
+# + 6 D02-B05-R3 regression tests
+# (all 86 R2 nodes retained, 92 total)
 # (JUnit expected must equal seen). Script-static test reads this
 # script via the hash-verified read-only mount at
 # $env:D02B05_ACCEPTANCE_SCRIPT inside the test container.
@@ -530,7 +531,13 @@ $script:RequiredNodes = @(
   "tests/test_quant2_d02b05_r2.py::test_b05r2_b04_historical_and_current_fail_block",
   "tests/test_quant2_d02b05_r2.py::test_b05r2_b04_300750_fail_and_tolerance_retained",
   "tests/test_quant2_d02b05_r2.py::test_b05r2_b04_same_instant_conflict_fail_closed",
-  "tests/test_quant2_d02b05_r2.py::test_b05r2_script_nodes_contract_and_manifest_refs"
+  "tests/test_quant2_d02b05_r2.py::test_b05r2_script_nodes_contract_and_manifest_refs",
+  "tests/test_quant2_d02b05_r3.py::test_b05r3_distinct_explicit_ids_same_ann_subtype_diff_ex",
+  "tests/test_quant2_d02b05_r3.py::test_b05r3_distinct_explicit_ids_same_ann_subtype_same_ex",
+  "tests/test_quant2_d02b05_r3.py::test_b05r3_unidentified_row_never_bridges_explicit_ids",
+  "tests/test_quant2_d02b05_r3.py::test_b05r3_same_explicit_id_revision_a_b_a",
+  "tests/test_quant2_d02b05_r3.py::test_b05r3_ambiguous_identity_without_explicit_id_no_verify",
+  "tests/test_quant2_d02b05_r3.py::test_b05r3_invalid_logical_event_id_rejected"
 )
 $script:NodesFile = Join-Path $script:HelperDir "required_nodes.txt"
 Set-Content -Path $script:NodesFile -Encoding ASCII `
@@ -642,6 +649,7 @@ function Build-Manifest {
                       "backend/tests/test_quant2_d02b04_r3_frozen_integrity.py",
                       "backend/tests/test_quant2_d02b05_r1.py",
                       "backend/tests/test_quant2_d02b05_r2.py",
+                      "backend/tests/test_quant2_d02b05_r3.py",
                       "docs/quant/s02-4/A02-PIT-DATA-SPEC.md",
                       "docs/quant/s02-4/A02-DATA-DICTIONARY.md",
                       "docs/quant/s02-4/A02-DATA-FOUNDATION-DESIGN.md",
@@ -841,7 +849,7 @@ try {
     Assert-True ($null -ne $hit) `
       ("test file reads D02B05_PG_TEST_URL " + $rel)
   }
-  Assert-True (@($script:RequiredNodes).Count -eq 86) "exactly 86 required D02-B05 nodes"
+  Assert-True (@($script:RequiredNodes).Count -eq 92) "exactly 92 required D02-B05 nodes"
   $dockerVer = Invoke-Native "docker version" "docker" @(
     "version", "--format", "{{.Server.Version}}")
   $script:DockerOk = $true

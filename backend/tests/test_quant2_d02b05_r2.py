@@ -374,14 +374,24 @@ def test_b05r2_legacy_v2_reconstruction_and_mixed_b04(
 
 # --- 2. corporate-action historical revisions ----------------------------------
 
+def _revision_event(cash, ex, ann, record=None):
+    # R3: an ex-date revision must carry an explicit, auditable
+    # logical event identity; announcement_date + subtype alone
+    # no longer proves the revision relation.
+    ev = _event(cash, ex, "年度分红|2025年报",
+                record=record or ex - timedelta(days=1), ann=ann)
+    ev["detail"] = {"logical_event_id": "evt-600519-2025-annual"}
+    return ev
+
+
 def _corp_revision_db(db):
     _corp_pair(db, observed=datetime(2026, 1, 1, tzinfo=UTC))
     ann = date(2026, 6, 1)
     ex_a, ex_b = date(2026, 6, 26), date(2026, 7, 3)
     for source in ("corp_a", "corp_b"):
         ca.ingest_corporate_actions(
-            db, SID, [_event("100", ex_a, "年度分红|2025年报",
-                             record=date(2026, 6, 25), ann=ann)],
+            db, SID, [_revision_event("100", ex_a, ann,
+                                      record=date(2026, 6, 25))],
             source=source,
             fetched_at=datetime(2026, 6, 10, 9, tzinfo=UTC))
     return ann, ex_a, ex_b
@@ -390,8 +400,7 @@ def _corp_revision_db(db):
 def _revise_ex(db, ann, ex, fetched):
     for source in ("corp_a", "corp_b"):
         ca.ingest_corporate_actions(
-            db, SID, [_event("100", ex, "年度分红|2025年报",
-                             record=ex - timedelta(days=1), ann=ann)],
+            db, SID, [_revision_event("100", ex, ann)],
             source=source, fetched_at=fetched)
 
 
@@ -470,8 +479,8 @@ def test_b05r2_corp_ex_date_revision_b_to_a(db_session_factory):
 def test_b05r2_corp_cancellation_revision(db_session_factory):
     with db_session_factory() as db:
         ann, ex_a, _ex_b = _corp_revision_db(db)
-        cancelled = _event("100", ex_a, "年度分红|2025年报",
-                           record=date(2026, 6, 25), ann=ann)
+        cancelled = _revision_event("100", ex_a, ann,
+                                    record=date(2026, 6, 25))
         cancelled["event_status"] = "CANCELLED"
         ca.ingest_corporate_actions(
             db, SID, [cancelled], source="corp_a",
@@ -767,13 +776,14 @@ def test_b05r2_script_nodes_contract_and_manifest_refs():
     for fname in ("test_quant2_d02b05_cross_source.py",
                   "test_quant2_d02b05_contracts.py",
                   "test_quant2_d02b05_r1.py",
-                  "test_quant2_d02b05_r2.py"):
+                  "test_quant2_d02b05_r2.py",
+                  "test_quant2_d02b05_r3.py"):
         text = (here / fname).read_text()
         for fn in re.findall(r"^def (test_b05\w+)\(", text, re.M):
             actual.append(f"tests/{fname}::{fn}")
     assert sorted(nodes) == sorted(actual)
-    # 69 R1 nodes retained, R2 nodes added on top.
-    assert len(actual) > 69
+    # 86 R2 nodes retained, R3 nodes added on top.
+    assert len(actual) > 86
     m = re.search(r"exactly (\d+) required", s)
     assert m and int(m.group(1)) == len(nodes)
     contract = re.findall(
@@ -781,3 +791,4 @@ def test_b05r2_script_nodes_contract_and_manifest_refs():
     assert len(contract) == 60
     assert "test_quant2_d02b05_r2.py" in s
     assert "test_quant2_d02b05_r1.py" in s
+    assert "test_quant2_d02b05_r3.py" in s

@@ -56,8 +56,8 @@ from app.quant2.services.stock_adjustment_service import (
     VALID_QUALITY, _aware, _finite, _next_version, collect_adjust_factors,
     collect_stock, parse_stock_identity)
 
-RULE_VERSION = "cross-source-v3"
-LEGACY_RULE_VERSIONS = ("cross-source-v2",)
+RULE_VERSION = "cross-source-v4"
+LEGACY_RULE_VERSIONS = ("cross-source-v3", "cross-source-v2")
 BOUND_MANIFEST_VERSION = 1
 EVIDENCE_DOMAINS = ("STOCK_DAILY", "ADJUST_FACTOR", "CORPORATE_ACTION")
 DATA_DOMAINS = ("STOCK_DAILY", "ADJUST_FACTOR", "CORPORATE_ACTION",
@@ -2312,25 +2312,49 @@ def compare_stock_daily(db: Session, security_id: str, trade_date: date,
 
 # --- 5. corporate-action comparison ---------------------------------------------
 
-def _corp_identity_keys(row):
-    """Identity keys linking versions of one logical corporate
-    action. Versions are unioned when they share any key:
-    - explicit detail.logical_event_id (stable supplier identity);
-    - source_record_id (B04 logical identity);
-    - announcement_date + event_subtype (links a legacy ex-date
-      revision A->B whose source_record_id embedded the old ex-date,
-      while annual/special subtypes stay distinct).
-    Subtype alone never links: it repeats across years."""
-    keys = [("source_record", row.source_record_id)]
+def _corp_explicit_id(row):
+    """Trusted explicit logical event identity, or (None, invalid).
+
+    Only a non-empty string detail.logical_event_id counts. A
+    present-but-invalid value (empty / non-string) is not silently
+    ignored: it marks the identity uncertain."""
     detail = row.detail if isinstance(row.detail, dict) else {}
+    if "logical_event_id" not in detail:
+        return None, False
     logical = detail.get("logical_event_id")
-    if isinstance(logical, str) and logical:
-        keys.append(("logical_event", logical))
+    if isinstance(logical, str) and logical.strip():
+        return logical, False
+    return None, True
+
+
+def _corp_identity_keys(row):
+    """STRONG identity keys linking versions of one logical
+    corporate action (R3). Exactly one tier applies per row:
+    - explicit detail.logical_event_id: trusted supplier identity,
+      takes precedence over every derived key; two rows with
+      different explicit ids are different events and must never
+      merge, whatever else they share;
+    - otherwise source_record_id (B04 logical identity:
+      security + anchor date + subtype).
+    announcement_date + event_subtype is a WEAK key: same
+    announcement date, event type and subtype never prove a
+    revision relation, so it is never a merging key (the R2
+    union-find over it silently merged distinct explicit events
+    and distorted aggregation). Weak keys are used only to detect
+    identity ambiguity (see _events_visible)."""
+    logical, _invalid = _corp_explicit_id(row)
+    if logical:
+        return [("logical_event", logical)]
+    return [("source_record", row.source_record_id)]
+
+
+def _corp_weak_key(row):
+    """Weak similarity key, for ambiguity detection ONLY. Sharing
+    it proves nothing about identity or revision relations."""
     if row.announcement_date is not None and row.event_subtype:
-        keys.append(("announcement_subtype",
-                     row.announcement_date.isoformat(),
-                     row.event_subtype))
-    return keys
+        return (row.announcement_date.isoformat(),
+                row.event_subtype)
+    return None
 
 
 def _events_visible(db, security_id, source, ex_date, cutoff):
@@ -2344,47 +2368,92 @@ def _events_visible(db, security_id, source, ex_date, cutoff):
     versions are retained in the database and reported as revision
     proof; they never overwrite or silently disappear.
 
+    Identity grouping is the R3 fix. Explicit logical_event_id
+    groups first and never merges across different explicit ids.
+    Rows without an explicit id group by source_record_id; such a
+    group joins an explicit group only when exactly one explicit
+    identity carries that source_record_id (an earlier version
+    collected before the id was known). When two or more explicit
+    identities share the source_record_id, the unidentified rows
+    stay a separate group: they must not bridge distinct explicit
+    events, and no latest-version choice is made for them.
+    announcement_date + subtype never merges anything; distinct
+    groups sharing that weak key, where at least one group lacks
+    an explicit identity, are identity-uncertain (the unidentified
+    group might be a revision of the other, or a distinct event;
+    neither is provable), which blocks VERIFIED for any ex_date
+    the ambiguity touches.
+
     Returns a dict: events (latest versions at ex_date, same-instant
     conflicts excluded), latest_ex (max ex_date among latest
     non-cancelled versions), conflict_records, revision_states
     (DATE_CHANGED / CANCELLED with prior+current proof records),
-    lag_proof / absence_proof records explaining a missing side."""
+    lag_proof / absence_proof records explaining a missing side,
+    identity_uncertain / identity_uncertain_records /
+    identity_uncertainty detail for ambiguity touching ex_date."""
     rows = db.scalars(select(Quant2CorporateActionVersion).where(
         Quant2CorporateActionVersion.security_id == security_id,
         Quant2CorporateActionVersion.source == source)).all()
     vis = [r for r in rows if _pit_visible(
         r.available_at, cutoff, basis_level=r.basis_level,
         quality_status=r.quality_status)]
-    # Union-find over identity keys.
-    parent = {r.id: r.id for r in vis}
-
-    def find(x):
-        while parent[x] != x:
-            parent[x] = parent[parent[x]]
-            x = parent[x]
-        return x
-
-    by_key = {}
+    explicit_groups, plain_groups = {}, {}
+    srid_explicit_ids = {}
+    invalid_ids = set()
     for r in vis:
-        for key in _corp_identity_keys(r):
-            if key in by_key:
-                a, b = find(r.id), find(by_key[key])
-                if a != b:
-                    parent[b] = a
-            else:
-                by_key[key] = r.id
-    groups = {}
-    for r in vis:
-        groups.setdefault(find(r.id), []).append(r)
+        logical, invalid = _corp_explicit_id(r)
+        if invalid:
+            invalid_ids.add(r.id)
+        if logical:
+            explicit_groups.setdefault(logical, []).append(r)
+            srid_explicit_ids.setdefault(
+                r.source_record_id, set()).add(logical)
+        else:
+            plain_groups.setdefault(r.source_record_id,
+                                    []).append(r)
+    # Each group: rows, explicit_id (or None), uncertainty reasons.
+    groups = [{"rows": rs, "explicit_id": logical,
+               "reasons": set()}
+              for logical, rs in explicit_groups.items()]
+    by_explicit = {g["explicit_id"]: g for g in groups}
+    for srid, rs in plain_groups.items():
+        ids = srid_explicit_ids.get(srid, set())
+        if len(ids) == 1:
+            by_explicit[next(iter(ids))]["rows"].extend(rs)
+            continue
+        reasons = set()
+        if len(ids) > 1:
+            reasons.add("UNIDENTIFIED_BRIDGE_BETWEEN_EXPLICIT_IDS")
+        if any(r.id in invalid_ids for r in rs):
+            reasons.add("INVALID_LOGICAL_EVENT_ID")
+        groups.append({"rows": rs, "explicit_id": None,
+                       "reasons": reasons})
+    # Weak-key ambiguity: distinct groups sharing announcement
+    # date + subtype, not all explicitly identified. All-explicit
+    # groups are proven distinct and stay certain.
+    weak_to_groups = {}
+    for idx, g in enumerate(groups):
+        for r in g["rows"]:
+            weak = _corp_weak_key(r)
+            if weak:
+                weak_to_groups.setdefault(weak, set()).add(idx)
+    for idxs in weak_to_groups.values():
+        if len(idxs) > 1 and not all(
+                groups[i]["explicit_id"] for i in idxs):
+            for i in idxs:
+                groups[i]["reasons"].add(
+                    "WEAK_IDENTITY_AMBIGUITY")
 
     events, conflict_records, revision_states = [], [], []
     selected_latest = []
-    for group in groups.values():
+    for g in groups:
+        group = g["rows"]
         group = sorted(group,
                        key=lambda r: (_aware(r.available_at), r.id))
         top_avail = _aware(group[-1].available_at)
         winners = [r for r in group
                    if _aware(r.available_at) == top_avail]
+        g["proof_records"] = winners
         if len({r.raw_payload_hash for r in winners}) > 1:
             # Same-instant differing versions: conflict, excluded
             # from aggregation, every version bound as proof.
@@ -2396,6 +2465,7 @@ def _events_visible(db, security_id, source, ex_date, cutoff):
                     "conflict_records": winners})
             continue
         latest = winners[0]
+        g["proof_records"] = [latest]
         selected_latest.append(latest)
         prior_at = [r for r in group[:-1] if r.ex_date == ex_date]
         prior = prior_at[-1] if prior_at else None
@@ -2431,12 +2501,40 @@ def _events_visible(db, security_id, source, ex_date, cutoff):
             if nearest is not None:
                 absence_proof = [r for r in live_latest
                                  if r.ex_date == nearest]
+    # Identity uncertainty matters only where it touches the
+    # queried ex_date: an uncertain group with a version on that
+    # date, plus every uncertain counterpart sharing its weak key
+    # (the possible revision / distinct-event alternative).
+    relevant = {i for i, g in enumerate(groups) if g["reasons"]
+                and any(r.ex_date == ex_date for r in g["rows"])}
+    involved = set(relevant)
+    for idxs in weak_to_groups.values():
+        if idxs & relevant:
+            involved |= {i for i in idxs if groups[i]["reasons"]}
+    uncertain_records, uncertainty_detail = [], []
+    seen_records = set()
+    for i in sorted(involved):
+        g = groups[i]
+        uncertainty_detail.append({
+            "reasons": sorted(g["reasons"]),
+            "explicit_logical_event_id": g["explicit_id"],
+            "source_record_ids": sorted(
+                {r.source_record_id for r in g["rows"]}),
+            "record_ids": sorted(r.id for r in g["rows"])})
+        for r in g.get("proof_records", []):
+            if r.id not in seen_records:
+                seen_records.add(r.id)
+                uncertain_records.append(r)
+    uncertain_records.sort(key=lambda r: (r.source_record_id, r.id))
     return {"events": events, "latest_ex": latest_ex, "rows": rows,
             "conflict": bool(conflict_records),
             "conflict_records": conflict_records,
             "revision_states": revision_states,
             "selected_latest": selected_latest,
-            "lag_proof": lag_proof, "absence_proof": absence_proof}
+            "lag_proof": lag_proof, "absence_proof": absence_proof,
+            "identity_uncertain": bool(relevant),
+            "identity_uncertain_records": uncertain_records,
+            "identity_uncertainty": uncertainty_detail}
 
 
 def _per_share_factor(unit):
@@ -2470,6 +2568,7 @@ def compare_corporate_actions(db: Session, security_id: str,
     sides, classes, comp = {}, [], {"checks": {}}
     bound_records = []
     revision_detail = {}
+    identity_detail = {}
     for label, source in (("left", left_source), ("right", right_source)):
         view = _events_visible(db, security_id, source, ex_date, cutoff)
         events, latest_ex = view["events"], view["latest_ex"]
@@ -2520,6 +2619,23 @@ def compare_corporate_actions(db: Session, security_id: str,
             bound_records.append(_bound_entry(
                 f"{side}_ABSENCE_PROOF_{i}", "CORPORATE_ACTION",
                 source, proof))
+        if view["identity_uncertain"]:
+            # Unprovable identity / revision relation touching
+            # this ex_date: fail closed, never VERIFIED, and bind
+            # every ambiguous counterpart as proof.
+            classes.append("UNRESOLVED")
+            bound_ids = {e.get("record_id")
+                         for e in bound_records}
+            n = 0
+            for proof in view["identity_uncertain_records"]:
+                if proof.id in bound_ids:
+                    continue
+                n += 1
+                bound_records.append(_bound_entry(
+                    f"{side}_IDENTITY_UNCERTAIN_{n}",
+                    "CORPORATE_ACTION", source, proof))
+            identity_detail[label] = \
+                view["identity_uncertainty"]
         if view["conflict"]:
             classes.append("VERSION_CONFLICT")
         if not events:
@@ -2533,6 +2649,7 @@ def compare_corporate_actions(db: Session, security_id: str,
         elif any(s["state"] == "CANCELLED" for s in states):
             classes.append("SEMANTIC_MISMATCH")
     comp["revision_states"] = revision_detail
+    comp["identity_uncertainty"] = identity_detail
     (lev, lex), (rev, rex) = sides["left"], sides["right"]
     normalized = {"left": {}, "right": {}}
     diffs, comparability = {}, "UNKNOWN"
@@ -2747,6 +2864,7 @@ def compare_corporate_actions(db: Session, security_id: str,
            "result_status": result, "field_differences": diffs,
            "normalized": normalized,
            "revision_states": revision_detail,
+           "identity_uncertainty": identity_detail,
            "formal_research_eligible": False}
     if persist:
         lref = _record_ref(left_source, lev[0] if lev else None)
@@ -2772,6 +2890,7 @@ def compare_corporate_actions(db: Session, security_id: str,
                     "right_records": [_record_ref_json(right_source, e)
                                       for e in rev],
                     "revision_states": revision_detail,
+                    "identity_uncertainty": identity_detail,
                     "left_latest_ex_date": _s(lex),
                     "right_latest_ex_date": _s(rex)})
         out["evidence_id"] = row.id

@@ -199,33 +199,81 @@ def ingest_corporate_actions(db: Session, security_id: str,
             problem = "record_date after ex_date"
         ph = _hash(_payload(security_id, row, event_type))
         srid = event_record_id(security_id, row)
-        # Logical identity for revision/duplicate detection: the
-        # source_record_id embeds the ex-date, so an ex-date
-        # revision A->B->A would otherwise match the original A
-        # payload under the A identity and be swallowed as a
-        # duplicate even though the logical event currently sits
-        # at B. Versions are therefore matched by explicit
-        # logical_event_id or announcement_date+subtype as well.
+        # Logical identity for revision/duplicate detection (R3,
+        # same policy as cross-source _events_visible): a trusted
+        # explicit detail.logical_event_id takes precedence and
+        # different explicit ids are different events, never
+        # matched against each other. Without an explicit id the
+        # B04 source_record_id is the identity. announcement_date
+        # + event_subtype is a weak similarity only: same
+        # announcement date, event type and subtype never prove a
+        # revision relation, so they no longer match versions (an
+        # ex-date revision A->B->A must carry an explicit
+        # logical_event_id or other auditable revision basis, or
+        # it stays an independent, identity-uncertain record).
+        # Unidentified rows join an explicit identity only when
+        # exactly one explicit id carries their source_record_id;
+        # with two or more they must not bridge distinct events.
         detail_in = r.get("detail") if isinstance(
             r.get("detail"), dict) else {}
         logical_id = detail_in.get("logical_event_id")
+        if "logical_event_id" in detail_in and not (
+                isinstance(logical_id, str)
+                and logical_id.strip()):
+            raise ValueError(
+                "logical_event_id must be a non-empty string")
         ann_key = row.get("announcement_date")
         subtype_key = row.get("event_subtype")
-        existing = []
-        for e in db.scalars(
-                select(Quant2CorporateActionVersion).where(
-                    Quant2CorporateActionVersion.security_id
-                    == security_id,
-                    Quant2CorporateActionVersion.source
-                    == source)).all():
-            e_detail = e.detail if isinstance(e.detail, dict) else {}
-            if e.source_record_id == srid or (
-                    logical_id and e_detail.get(
-                        "logical_event_id") == logical_id) or (
-                    ann_key is not None and subtype_key
-                    and e.announcement_date == ann_key
-                    and e.event_subtype == subtype_key):
-                existing.append(e)
+        all_existing = db.scalars(
+            select(Quant2CorporateActionVersion).where(
+                Quant2CorporateActionVersion.security_id
+                == security_id,
+                Quant2CorporateActionVersion.source
+                == source)).all()
+
+        def _explicit(e):
+            e_detail = e.detail if isinstance(e.detail, dict) \
+                else {}
+            value = e_detail.get("logical_event_id")
+            return value if isinstance(value, str) \
+                and value.strip() else None
+
+        srid_explicit_ids = {_explicit(e) for e in all_existing
+                             if e.source_record_id == srid
+                             and _explicit(e)}
+        identity_uncertainty = None
+        if logical_id:
+            existing = [e for e in all_existing
+                        if _explicit(e) == logical_id]
+            if srid_explicit_ids <= {logical_id}:
+                # Earlier unidentified versions of this event.
+                existing += [e for e in all_existing
+                             if e.source_record_id == srid
+                             and not _explicit(e)]
+        elif len(srid_explicit_ids) == 1:
+            only_id = next(iter(srid_explicit_ids))
+            existing = [e for e in all_existing
+                        if _explicit(e) == only_id
+                        or (e.source_record_id == srid
+                            and not _explicit(e))]
+        else:
+            existing = [e for e in all_existing
+                        if e.source_record_id == srid
+                        and not _explicit(e)]
+            if len(srid_explicit_ids) > 1:
+                identity_uncertainty = (
+                    "UNIDENTIFIED_BRIDGE_BETWEEN_EXPLICIT_IDS")
+        if identity_uncertainty is None and not logical_id \
+                and ann_key is not None and subtype_key:
+            # Weak-key collision with a record this row cannot be
+            # proven identical to or distinct from: keep it
+            # independent and mark the identity uncertain.
+            matched_ids = {e.id for e in existing}
+            if any(e.id not in matched_ids
+                   and e.announcement_date == ann_key
+                   and e.event_subtype == subtype_key
+                   for e in all_existing):
+                identity_uncertainty = "WEAK_IDENTITY_AMBIGUITY"
         existing.sort(key=lambda e: (
             _aware(e.available_at) if e.available_at else
             _aware(e.observed_at) if e.observed_at else
@@ -315,7 +363,10 @@ def ingest_corporate_actions(db: Session, security_id: str,
             quality_status=quality, quality_detail=problem,
             version=_next_version([e.version for e in existing]),
             raw_payload_hash=ph, collection_run_id=collection_run_id,
-            detail={**detail, **(r.get("detail") or {})}))
+            detail={**detail, **(r.get("detail") or {}),
+                    **({"identity_uncertainty":
+                        identity_uncertainty}
+                       if identity_uncertainty else {})}))
         stats["inserted"] += 1
         db.flush()
     db.commit()
