@@ -35,4 +35,4 @@ VERIFIED_HISTORICAL_PIT 仍非正式、superseded 派生、版本冲突、
 - 迁移：0024 单 head；upgrade/downgrade 0023/re-upgrade/
   alembic check 隔离验证通过；非空降级被阻断且数据保留。
 - 验收脚本 LF SHA256：bfef1d1b53a5a1006faa7bfda66927ba6167199930dd076cc6894b74ff855e29。
-- 候选 SHA：CANDIDATE_SHA（证据包提交另行记录，代码不变）。
+- 候选 SHA：5f31e66ade43db23052f8b61de2a554082c09e29（证据包提交另行记录，代码不变）。
