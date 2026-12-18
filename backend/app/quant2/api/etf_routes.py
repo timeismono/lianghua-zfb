@@ -21,6 +21,17 @@ from ..services import etf_foundation_service as svc
 router = APIRouter(tags=["quant2-etf-foundation"])
 
 
+def _now() -> datetime:
+    """Server clock (single injection point).
+
+    Registration observed_at always comes from here, never from the
+    client, so a caller cannot backdate evidence. Tests monkeypatch
+    this function with a fixed instant to exercise Shanghai/UTC
+    date boundaries deterministically instead of depending on the
+    wall-clock time the suite happens to run."""
+    return datetime.now(timezone.utc)
+
+
 def require_quant2_enabled():
     if not settings.quant2_enabled:
         raise HTTPException(status_code=404, detail="Not found")
@@ -134,7 +145,7 @@ def register_nav_identity(body: NavIdentityIn,
             nav_currency=body.nav_currency,
             nav_currency_source=body.nav_currency_source,
             evidence_source=body.evidence_source, source=body.source,
-            observed_at=datetime.now(timezone.utc),
+            observed_at=_now(),
             valid_from=body.valid_from, valid_to=body.valid_to,
             evidence_on=body.evidence_on,
             evidence_detail=body.evidence_detail)
@@ -169,7 +180,7 @@ def register_mapping(body: MappingIn, db: Session = Depends(get_db),
             db, body.etf_security_id, index_id=body.index_id,
             relation_type=body.relation_type,
             evidence_source=body.evidence_source, source=body.source,
-            observed_at=datetime.now(timezone.utc),
+            observed_at=_now(),
             valid_from=body.valid_from, valid_to=body.valid_to,
             evidence_on=body.evidence_on,
             evidence_detail=body.evidence_detail)

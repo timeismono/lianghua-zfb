@@ -56,6 +56,21 @@ from app.quant2.services.index_foundation_service import (
     upstream_of)
 
 SHANGHAI = ZoneInfo("Asia/Shanghai")
+
+
+def business_date(instant: datetime) -> date:
+    """Asia/Shanghai business date of an aware instant.
+
+    PIT valid_from / query_date semantics are business dates, never
+    UTC dates: 2026-12-18T16:30Z is already 2026-12-19 in Shanghai,
+    so deriving "today" from UTC makes a just-registered mapping
+    invisible (MISSING instead of UNKNOWN) for the 00:00-08:00 CST
+    window. Naive instants are refused instead of guessed."""
+    if instant.tzinfo is None or instant.utcoffset() is None:
+        raise ValueError("business_date requires an aware datetime")
+    return instant.astimezone(SHANGHAI).date()
+
+
 VALID_QUALITY = ("PASS", "WARNING")
 RELATION_TYPES = ("FULL_REPLICATION", "SAMPLING", "ENHANCED",
                   "CROSS_BORDER", "COMMODITY", "OTHER", "UNKNOWN")
@@ -183,7 +198,7 @@ def register_mapping(db: Session, etf_security_id: str, *,
         if anchor is None:
             raise ValueError(
                 "valid_from required when no evidence time is supplied")
-        valid_from = anchor.astimezone(SHANGHAI).date()
+        valid_from = business_date(anchor)
     if valid_to is not None and valid_to <= valid_from:
         raise ValueError("valid_to must be after valid_from")
     # Evidence date: explicit evidence_on, else the disclosure /
@@ -480,7 +495,7 @@ def register_nav_identity_link(db: Session, etf_security_id: str, *,
         if anchor is None:
             raise ValueError(
                 "valid_from required when no evidence time is supplied")
-        valid_from = anchor.astimezone(SHANGHAI).date()
+        valid_from = business_date(anchor)
     if valid_to is not None and valid_to <= valid_from:
         raise ValueError("valid_to must be after valid_from")
     ev_on = evidence_on

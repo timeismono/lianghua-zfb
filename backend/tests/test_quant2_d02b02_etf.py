@@ -593,6 +593,17 @@ def test_b02_coverage_five_bases_calendar_missing(db_session_factory):
 
 # --- API ----------------------------------------------------------------------------
 def test_b02_api_default_off_and_auth(client, monkeypatch):
+    # Deterministic clock in the exact window that used to fail:
+    # 2026-12-18T16:30Z is 2026-12-19 00:30 Asia/Shanghai, so the
+    # Shanghai business date (valid_from) is one day ahead of the UTC
+    # date. Deriving query_date from UTC returned MISSING instead of
+    # UNKNOWN whenever the suite ran 00:00-08:00 CST.
+    fixed_now = datetime(2026, 12, 18, 16, 30, tzinfo=UTC)
+    from app.quant2.api import etf_routes
+    monkeypatch.setattr(etf_routes, "_now", lambda: fixed_now)
+    business_day = svc.business_date(fixed_now)
+    assert business_day == date(2026, 12, 19)
+    assert fixed_now.date() == date(2026, 12, 18)  # UTC date differs
     login(client)
     r = client.get("/api/v1/quant2/etf-foundation/coverage")
     assert r.status_code == 404  # QUANT2_ENABLED default false
@@ -612,8 +623,10 @@ def test_b02_api_default_off_and_auth(client, monkeypatch):
     r = client.post("/api/v1/quant2/etf-foundation/mapping", json=body,
                     headers={"x-csrf-token": csrf})
     assert r.status_code == 200 and r.json()["outcome"] == "UNCHANGED"
-    cutoff = (datetime.now(UTC) + timedelta(days=1)).isoformat()
-    today = datetime.now(UTC).date().isoformat()
+    # Explicit PIT cutoff after the fixed observation instant, and
+    # the Asia/Shanghai business date as query/trade date.
+    cutoff = (fixed_now + timedelta(days=1)).isoformat()
+    today = business_day.isoformat()
     r = client.get(f"/api/v1/quant2/etf-foundation/{ETF}/mapping",
                    params={"query_date": today, "cutoff": cutoff})
     assert r.status_code == 200 and r.json()["status"] == "UNKNOWN"
