@@ -960,8 +960,13 @@ def compute_premium(*, premium_kind: str, cutoff: datetime,
         if obs is not None:
             if not _aware(obs) < cutoff:
                 ok = False
+                _add("IOPV_FUTURE_OBSERVATION" if premium_kind == "IOPV"
+                     else ("FUTURE_PRICE_LEAKAGE" if side == "price"
+                           else "FUTURE_NAV_LEAKAGE"))
             if avail is not None and _aware(avail) < _aware(obs):
                 ok = False
+                _add("IOPV_TIME_MISMATCH" if premium_kind == "IOPV"
+                     else f"{side.upper()}_TIME_IMPOSSIBLE")
             if obs_date is not None and _aware(obs).astimezone(
                     SHANGHAI).date() != obs_date:
                 ok = False
@@ -1053,8 +1058,18 @@ def compute_premium(*, premium_kind: str, cutoff: datetime,
         elif price_session != nav_session:
             _add("IOPV_SESSION_MISMATCH")
             price_visible = nav_visible = False
+    # Final gate (R1.1-P1, inviolable): premium/OK only when BOTH
+    # values are visible AND no blocker exists. Any invisible side
+    # yields premium=None, status=BLOCKED, that value cleared, with
+    # an accurate blocker even if a path above only flipped *_time_ok.
+    _need_price_reason = not price_visible and not blockers
+    _need_nav_reason = not nav_visible and not blockers
+    if _need_price_reason:
+        _add("PRICE_TIME_IMPOSSIBLE")
+    if _need_nav_reason:
+        _add("NAV_TIME_IMPOSSIBLE")
     premium = None
-    if not blockers:
+    if price_visible and nav_visible and not blockers:
         premium = price_d / nav_d - Decimal(1)
         if not premium.is_finite():
             premium = None
