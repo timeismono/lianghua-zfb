@@ -242,6 +242,25 @@ class AkshareProvider(DataProvider):
                                     close=_dec(r.get("close")), volume=_dec(r.get("volume")),
                                     amount_cny=_dec(r.get("amount"))))
         return out
+    def get_stock_adjust_factor_sina(self, provider_code: str) -> list[dict]:
+        """D02-B03 independent factor table (probe 2026-12-18):
+        stock_zh_a_hist_sina adjust='hfq-factor' returns change points
+        date/hfq_factor (factor as str) from sina hfq.js, separate from
+        the price interface. Backward price = raw * hfq_factor per
+        akshare source; anchored 1.0 at listing. Ex-date semantics not
+        independently verified downstream (UNVERIFIED)."""
+        df = self._call("stock_zh_a_hist_sina", symbol=provider_code,
+                        period="daily", start_date="19900101",
+                        end_date="20991231", adjust="hfq-factor")
+        out = []
+        for _, r in df.iterrows():
+            d = _date(r.get("date"))
+            if d is None:
+                continue
+            raw = r.get("hfq_factor")
+            out.append({"effective_date": d, "factor": _dec(raw),
+                        "raw_factor_text": None if raw is None else str(raw)})
+        return sorted(out, key=lambda x: x["effective_date"])
     def get_stock_news(self, symbol: str) -> list[dict]:
         df = self._call("stock_news_em", symbol=symbol.zfill(6))
         return [{str(k): (None if v is None else str(v)) for k, v in r.items()}

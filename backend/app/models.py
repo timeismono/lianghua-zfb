@@ -1597,3 +1597,158 @@ class Quant2EtfCollectionRun(Base):
         CheckConstraint("adjustment IN ('NONE','FORWARD','BACKWARD',"
                         "'UNKNOWN')", name="ck_q2_etf_run_adjustment"),
     )
+
+
+# --- D02-B03 stock unadjusted daily / adjustment-factor versions ----------
+class Quant2StockDailyVersion(Base):
+    """Append-only stock daily-bar versions (D02-B03).
+
+    Identity is MARKET:CODE (never bare symbol). Adjustment basis is part
+    of the logical identity: NONE (unadjusted) / FORWARD / BACKWARD /
+    UNKNOWN series never mix, and only NONE feeds PIT adjustment maths.
+    Evidence classes mirror B01/B02. Legacy quant2_stock_daily (bare
+    symbol, mutable, no PIT governance) is retained untouched and never
+    upgraded into this table."""
+    __tablename__ = "quant2_stock_daily_versions"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    security_id: Mapped[str] = mapped_column(String(48), nullable=False, index=True)
+    market: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
+    code: Mapped[str] = mapped_column(String(12), nullable=False, index=True)
+    trade_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    open: Mapped[Decimal | None] = mapped_column(Numeric(18, 6), nullable=True)
+    high: Mapped[Decimal | None] = mapped_column(Numeric(18, 6), nullable=True)
+    low: Mapped[Decimal | None] = mapped_column(Numeric(18, 6), nullable=True)
+    close: Mapped[Decimal | None] = mapped_column(Numeric(18, 6), nullable=True)
+    volume: Mapped[Decimal | None] = mapped_column(Numeric(28, 4), nullable=True)
+    volume_unit: Mapped[str] = mapped_column(String(24), nullable=False, default="UNKNOWN")
+    amount: Mapped[Decimal | None] = mapped_column(Numeric(28, 4), nullable=True)
+    amount_unit: Mapped[str] = mapped_column(String(24), nullable=False, default="UNKNOWN")
+    change_pct: Mapped[Decimal | None] = mapped_column(Numeric(12, 6), nullable=True)
+    currency: Mapped[str] = mapped_column(String(8), nullable=False, default="CNY")
+    adjustment: Mapped[str] = mapped_column(String(16), nullable=False, default="UNKNOWN")
+    source: Mapped[str] = mapped_column(String(60), nullable=False, index=True)
+    source_record_id: Mapped[str] = mapped_column(String(200), nullable=False, index=True)
+    version: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    raw_payload_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    fetched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    available_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    available_at_basis: Mapped[str] = mapped_column(String(40), nullable=False, default="UNKNOWN")
+    basis_level: Mapped[str] = mapped_column(String(1), nullable=False, default="D")
+    evidence_class: Mapped[str] = mapped_column(String(32), nullable=False, default="D_UNKNOWN")
+    is_revision: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    quality_status: Mapped[str] = mapped_column(String(24), nullable=False, default="UNKNOWN")
+    quality_detail: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    collection_run_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    detail: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    __table_args__ = (
+        CheckConstraint("(available_at IS NULL) = (basis_level = 'D')",
+                        name="ck_q2_stock_daily_v_avail_d"),
+        CheckConstraint("evidence_class IN ('ORIGINAL_RULE',"
+                        "'BACKFILL_UNVERIFIED','REVISION','D_UNKNOWN')",
+                        name="ck_q2_stock_daily_v_evidence"),
+        CheckConstraint("adjustment IN ('NONE','FORWARD','BACKWARD',"
+                        "'UNKNOWN')", name="ck_q2_stock_daily_v_adjustment"),
+        CheckConstraint("security_id = market || ':' || code",
+                        name="ck_q2_stock_daily_v_identity"),
+        CheckConstraint("market IN ('CN_SH','CN_SZ','CN_BJ','HK','US')",
+                        name="ck_q2_stock_daily_v_market"),
+        CheckConstraint("length(currency) = 3",
+                        name="ck_q2_stock_daily_v_currency"),
+        Index("ix_q2_stock_daily_v_pit", "security_id", "trade_date",
+              "available_at"),
+        Index("ix_q2_stock_daily_v_identity", "source", "source_record_id",
+              "version"),
+    )
+
+
+class Quant2StockAdjustFactor(Base):
+    """Append-only raw adjustment-factor versions (D02-B03).
+
+    One row = one source claim that from effective_date (ex-date) the
+    cumulative multiplier is `factor`, under the registered convention
+    CUMULATIVE: backward-adjusted price = raw price * factor, and a
+    PIT return over [t1, t2] is (P2*f2)/(P1*f1) - 1 using only factors
+    knowable at the cutoff. UNKNOWN convention / UNVERIFIED rows are
+    diagnostic only and never generate a formal research series; a
+    ratio reverse-derived from forward/backward prices is never stored
+    as a verified raw factor. Missing factor is MISSING, never 1."""
+    __tablename__ = "quant2_stock_adjust_factors"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    security_id: Mapped[str] = mapped_column(String(48), nullable=False, index=True)
+    market: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
+    code: Mapped[str] = mapped_column(String(12), nullable=False, index=True)
+    effective_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    factor: Mapped[Decimal | None] = mapped_column(Numeric(24, 10), nullable=True)
+    raw_factor_text: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    factor_convention: Mapped[str] = mapped_column(String(24), nullable=False, default="UNKNOWN")
+    base_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    event_type: Mapped[str] = mapped_column(String(24), nullable=False, default="UNKNOWN")
+    verification_status: Mapped[str] = mapped_column(String(24), nullable=False, default="UNVERIFIED")
+    source: Mapped[str] = mapped_column(String(60), nullable=False, index=True)
+    source_record_id: Mapped[str] = mapped_column(String(200), nullable=False, index=True)
+    version: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    raw_payload_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    fetched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    disclosed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    available_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    available_at_basis: Mapped[str] = mapped_column(String(40), nullable=False, default="UNKNOWN")
+    basis_level: Mapped[str] = mapped_column(String(1), nullable=False, default="D")
+    evidence_class: Mapped[str] = mapped_column(String(32), nullable=False, default="D_UNKNOWN")
+    is_revision: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    quality_status: Mapped[str] = mapped_column(String(24), nullable=False, default="UNKNOWN")
+    quality_detail: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    collection_run_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    detail: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    __table_args__ = (
+        CheckConstraint("(available_at IS NULL) = (basis_level = 'D')",
+                        name="ck_q2_stock_factor_avail_d"),
+        CheckConstraint("factor_convention IN ('CUMULATIVE','UNKNOWN')",
+                        name="ck_q2_stock_factor_convention"),
+        CheckConstraint("verification_status IN ('VERIFIED','UNVERIFIED',"
+                        "'QUARANTINED')", name="ck_q2_stock_factor_verification"),
+        CheckConstraint("event_type IN ('BASELINE','DIVIDEND','BONUS',"
+                        "'SPLIT','RIGHTS','COMBINED','UNKNOWN')",
+                        name="ck_q2_stock_factor_event"),
+        CheckConstraint("evidence_class IN ('ORIGINAL_RULE',"
+                        "'BACKFILL_UNVERIFIED','REVISION','D_UNKNOWN')",
+                        name="ck_q2_stock_factor_evidence"),
+        CheckConstraint("security_id = market || ':' || code",
+                        name="ck_q2_stock_factor_identity"),
+        CheckConstraint("market IN ('CN_SH','CN_SZ','CN_BJ','HK','US')",
+                        name="ck_q2_stock_factor_market"),
+        CheckConstraint("factor IS NULL OR factor > 0",
+                        name="ck_q2_stock_factor_positive"),
+        Index("ix_q2_stock_factor_pit", "security_id", "effective_date",
+              "available_at"),
+        Index("ix_q2_stock_factor_identity", "source", "source_record_id",
+              "version"),
+    )
+
+
+class Quant2StockCollectionRun(Base):
+    """One actual stock collection attempt (D02-B03), mirroring B02 runs."""
+    __tablename__ = "quant2_stock_collection_runs"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    security_id: Mapped[str] = mapped_column(String(48), nullable=False, index=True)
+    source: Mapped[str] = mapped_column(String(60), nullable=False)
+    interface: Mapped[str] = mapped_column(String(80), nullable=False)
+    provider_code: Mapped[str] = mapped_column(String(48), nullable=False)
+    adjustment: Mapped[str] = mapped_column(String(16), nullable=False, default="UNKNOWN")
+    status: Mapped[str] = mapped_column(String(24), nullable=False)
+    raw_result_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    raw_result_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    range_from: Mapped[date | None] = mapped_column(Date, nullable=True)
+    range_to: Mapped[date | None] = mapped_column(Date, nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    completed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    detail: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    __table_args__ = (
+        CheckConstraint("status IN ('SUCCESS','PARTIAL','FETCH_FAILED',"
+                        "'BLOCKED')", name="ck_q2_stock_run_status"),
+        CheckConstraint("adjustment IN ('NONE','FORWARD','BACKWARD',"
+                        "'UNKNOWN','FACTOR')", name="ck_q2_stock_run_adjustment"),
+    )
