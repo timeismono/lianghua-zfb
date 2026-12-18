@@ -257,6 +257,224 @@ sys.exit(1 if problems else 0)
 Set-Content -Path (Join-Path $script:HelperDir "check_junit.py") `
   -Encoding ASCII -Value $checkJunitPy
 
+# Structured constraint reconciliation. Records are unit-separator
+# joined: schema, owner kind, owner schema, owner name, constraint
+# name, type, validated, deferrable, deferred, hex definition.
+# Only ONE finite equivalence is normalized, in CHECK constraints:
+#   ANY ((ARRAY['a'::character varying, ...])::text[])
+#   ANY (ARRAY[('a'::character varying)::text, ...])
+# for unbounded-varchar string literals. Field name, operator,
+# the full literal list, and both conversion types are preserved
+# in the canonical form. Anything unrecognized compares strictly.
+$constraintReconcilePy = @'
+import hashlib
+import sys
+
+SEP = chr(31)
+FIELD_NAMES = ["schema", "owner_kind", "owner_schema",
+               "owner_name", "conname", "contype", "convalidated",
+               "condeferrable", "condeferred", "definition"]
+
+
+def parse_records(path):
+    records = {}
+    problems = []
+    text = open(path, encoding="utf-8-sig").read()
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        parts = line.split(SEP)
+        if len(parts) != len(FIELD_NAMES):
+            problems.append("bad record field count %d: %r"
+                            % (len(parts), line[:120]))
+            continue
+        rec = dict(zip(FIELD_NAMES, parts))
+        try:
+            rec["definition"] = bytes.fromhex(
+                rec["definition"]).decode("utf-8")
+        except (ValueError, UnicodeDecodeError):
+            problems.append("bad hex definition: %r" % line[:120])
+            continue
+        key = (rec["schema"], rec["owner_kind"],
+               rec["owner_schema"], rec["owner_name"],
+               rec["conname"])
+        if key in records:
+            problems.append("duplicate constraint key %r" % (key,))
+            continue
+        records[key] = rec
+    return records, problems
+
+
+def parse_literal(s, i):
+    if i >= len(s) or s[i] != "'":
+        return None
+    j = i + 1
+    while j < len(s):
+        if s[j] == "'":
+            if j + 1 < len(s) and s[j + 1] == "'":
+                j += 2
+                continue
+            return s[i:j + 1], j + 1
+        j += 1
+    return None
+
+
+def canonical_any(literals):
+    elems = ", ".join(
+        lit + "::character varying->text" for lit in literals)
+    return "ANY (ARRAY[" + elems + "])"
+
+
+def try_parse_any(s, i):
+    # Form A: ANY ((ARRAY['a'::character varying, ...])::text[])
+    prefix_a = "ANY ((ARRAY["
+    if s.startswith(prefix_a, i):
+        pos = i + len(prefix_a)
+        literals = []
+        while True:
+            parsed = parse_literal(s, pos)
+            if parsed is None:
+                return None
+            lit, pos = parsed
+            if not s.startswith("::character varying", pos):
+                return None
+            pos += len("::character varying")
+            literals.append(lit)
+            if s.startswith(", ", pos):
+                pos += 2
+                continue
+            if s.startswith("])::text[])", pos):
+                return canonical_any(literals), pos + len("])::text[])")
+            return None
+    # Form B: ANY (ARRAY[('a'::character varying)::text, ...])
+    prefix_b = "ANY (ARRAY["
+    if s.startswith(prefix_b, i):
+        pos = i + len(prefix_b)
+        literals = []
+        while True:
+            if pos >= len(s) or s[pos] != "(":
+                return None
+            parsed = parse_literal(s, pos + 1)
+            if parsed is None:
+                return None
+            lit, pos = parsed
+            suffix = "::character varying)::text"
+            if not s.startswith(suffix, pos):
+                return None
+            pos += len(suffix)
+            literals.append(lit)
+            if s.startswith(", ", pos):
+                pos += 2
+                continue
+            if s.startswith("])", pos):
+                return canonical_any(literals), pos + 2
+            return None
+    return None
+
+
+def normalize_definition(definition, contype):
+    if contype != "c":
+        return definition
+    out = []
+    i = 0
+    while i < len(definition):
+        if definition[i] == "'":
+            parsed = parse_literal(definition, i)
+            if parsed is None:
+                out.append(definition[i:])
+                break
+            lit, i = parsed
+            out.append(lit)
+            continue
+        if definition.startswith("ANY (", i):
+            parsed = try_parse_any(definition, i)
+            if parsed is not None:
+                canon, i = parsed
+                out.append(canon)
+                continue
+        out.append(definition[i])
+        i += 1
+    return "".join(out)
+
+
+def canonical_line(rec, normalized):
+    parts = []
+    for name in FIELD_NAMES:
+        value = rec[name]
+        if name == "definition" and normalized:
+            value = normalize_definition(value, rec["contype"])
+        parts.append(value)
+    return SEP.join(parts)
+
+
+def digest(records, normalized):
+    lines = [canonical_line(records[key], normalized)
+             for key in sorted(records)]
+    blob = "\n".join(lines).encode("utf-8")
+    return hashlib.sha256(blob).hexdigest()
+
+
+def main():
+    business, problems = parse_records(sys.argv[1])
+    restored, more = parse_records(sys.argv[2])
+    problems += more
+    print("constraint_count_business=%d" % len(business))
+    print("constraint_count_restore=%d" % len(restored))
+    print("constraint_raw_digest_business=%s"
+          % digest(business, False))
+    print("constraint_raw_digest_restore=%s"
+          % digest(restored, False))
+    print("constraint_normalized_digest_business=%s"
+          % digest(business, True))
+    print("constraint_normalized_digest_restore=%s"
+          % digest(restored, True))
+    equivalent = []
+    mismatches = list(problems)
+    for key in sorted(set(business) | set(restored)):
+        label = ".".join(key)
+        if key not in business:
+            mismatches.append(label + " MISSING_IN_BUSINESS")
+            continue
+        if key not in restored:
+            mismatches.append(label + " MISSING_IN_RESTORE")
+            continue
+        b = business[key]
+        r = restored[key]
+        if canonical_line(b, True) == canonical_line(r, True):
+            if canonical_line(b, False) != canonical_line(r, False):
+                equivalent.append(label)
+            continue
+        diffs = []
+        for name in FIELD_NAMES:
+            bv = b[name]
+            rv = r[name]
+            if name == "definition":
+                bv = normalize_definition(bv, b["contype"])
+                rv = normalize_definition(rv, r["contype"])
+            if bv != rv:
+                diffs.append("%s business=%r restore=%r"
+                             % (name, b[name], r[name]))
+        mismatches.append(label + " DIFF " + "; ".join(diffs))
+    print("constraint_equivalent_count=%d" % len(equivalent))
+    for label in equivalent:
+        print("EQUIVALENT " + label)
+    print("constraint_mismatch_count=%d" % len(mismatches))
+    for item in mismatches:
+        print("MISMATCH " + item)
+    if mismatches:
+        print("CONSTRAINT_RECONCILE_FAIL")
+        return 1
+    print("CONSTRAINT_RECONCILE_PASS")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+'@
+Set-Content -Path (Join-Path $script:HelperDir `
+  "constraint_reconcile.py") -Encoding ASCII `
+  -Value $constraintReconcilePy
+
 # Fixed required test nodes: PG concurrency (two connections) plus
 # authority/BSE/A-B-A. Verified from JUnit XML, never from keyword-filter counts.
 $script:RequiredNodes = @(
@@ -315,7 +533,8 @@ function Build-Manifest {
   $lines += ($scriptHash +
     "  acceptance/D01.2-R4.1.2-P1-Docker-PG-Acceptance.ps1")
   foreach ($helper in @("identity.py", "verify_manifest.py",
-                        "check_junit.py", "required_nodes.txt")) {
+                        "check_junit.py", "constraint_reconcile.py",
+                        "required_nodes.txt")) {
     $hp = Join-Path $script:HelperDir $helper
     $hh = (Get-FileHash $hp -Algorithm SHA256).Hash.ToLower()
     $lines += ($hh + "  acceptance/" + $helper)
@@ -617,9 +836,29 @@ try {
     "coalesce(character_maximum_length::text,'') || ':' || " +
     "is_nullable, ',' order by table_name, ordinal_position)) " +
     "from information_schema.columns where table_schema='public'"
-  $constraintSql = "select md5(string_agg(conname || ':' || " +
-    "pg_get_constraintdef(oid), ',' order by conname)) " +
-    "from pg_constraint where connamespace='public'::regnamespace"
+  # Structured constraint records, deterministically ordered:
+  # schema, owner kind (table/domain), owner schema, owner name,
+  # constraint name, type, validated, deferrable, deferred, and
+  # the hex-encoded definition. Reconciled by
+  # constraint_reconcile.py, never by definition text alone.
+  $constraintSql = "select n.nspname || chr(31) || " +
+    "case when c.conrelid <> 0 then 'table' " +
+    "when c.contypid <> 0 then 'domain' else 'other' end || " +
+    "chr(31) || coalesce(rn.nspname, tn.nspname, '') || " +
+    "chr(31) || coalesce(rc.relname, rt.typname, '') || " +
+    "chr(31) || c.conname || chr(31) || c.contype || chr(31) || " +
+    "c.convalidated::text || chr(31) || " +
+    "c.condeferrable::text || chr(31) || c.condeferred::text || " +
+    "chr(31) || encode(convert_to(pg_get_constraintdef(c.oid), " +
+    "'UTF8'), 'hex') from pg_constraint c " +
+    "join pg_namespace n on n.oid = c.connamespace " +
+    "left join pg_class rc on rc.oid = c.conrelid " +
+    "left join pg_namespace rn on rn.oid = rc.relnamespace " +
+    "left join pg_type rt on rt.oid = c.contypid " +
+    "left join pg_namespace tn on tn.oid = rt.typnamespace " +
+    "where n.nspname = 'public' order by n.nspname, " +
+    "coalesce(rn.nspname, tn.nspname, ''), " +
+    "coalesce(rc.relname, rt.typname, ''), c.conname, c.contype"
   function Table-Digest-Sql($Table) {
     return ("select count(*)::text || '|' || coalesce(md5(" +
       "string_agg(md5(x::text), '' order by md5(x::text))), " +
@@ -675,6 +914,10 @@ try {
   try {
     [void](Snap-Query ("BEGIN TRANSACTION ISOLATION LEVEL " +
       "REPEATABLE READ READ ONLY;"))
+    # Fixed query environment for every snapshot read below; the
+    # restore side runs with the identical search_path.
+    [void](Snap-Query ("SET LOCAL search_path = public, " +
+      "pg_catalog;"))
     $snapId = Snap-Scalar "SELECT pg_export_snapshot();" `
       "snapshot id"
     Assert-True ($snapId -match '^[0-9A-Fa-f-]+$') `
@@ -701,8 +944,18 @@ try {
       }
     }
     $snapSchema = Snap-Scalar ($schemaSql + ";") "schema digest"
-    $snapConstraints = Snap-Scalar ($constraintSql + ";") `
-      "constraint digest"
+    # Constraint records from the SAME snapshot transaction that
+    # exported the backup; reconciled after restore.
+    $snapConstraintRows = @(Snap-Query ($constraintSql + ";") |
+      Where-Object { $_ -ne "" })
+    Assert-True ($snapConstraintRows.Count -gt 0) `
+      "snapshot constraint records captured"
+    $bizConstraintFile = Join-Path $outDir `
+      "constraints-business.txt"
+    Set-Content -Path $bizConstraintFile -Encoding UTF8 `
+      -Value $snapConstraintRows
+    Log-Line ("snapshot_constraint_count=" +
+      $snapConstraintRows.Count)
     $snapAlembic = $null
     if ($present -contains "alembic_version") {
       $snapAlembic = Snap-Scalar ("select version_num from " +
@@ -761,8 +1014,33 @@ try {
   }
   Assert-True ((Iso-Sql $RestoreDb $schemaSql) -eq $snapSchema) `
     "same-snapshot schema digest exact"
-  Assert-True ((Iso-Sql $RestoreDb $constraintSql) -eq `
-    $snapConstraints) "same-snapshot constraint definitions exact"
+  # Restore-side constraint records under the identical fixed
+  # search_path, then structured reconciliation in the candidate
+  # image. Raw and normalized digests, counts, the equivalent
+  # list, and true mismatch details are printed by the helper;
+  # any true mismatch exits nonzero and stops acceptance.
+  $restoreConstraintResult = Invoke-Native `
+    "restore constraint records (fixed search_path)" "docker" @(
+    "exec", "-e", "PGOPTIONS=-c search_path=public,pg_catalog",
+    $PgContainer, "psql", "-v", "ON_ERROR_STOP=1",
+    "-U", "accept_admin", "-d", $RestoreDb, "-tAc", $constraintSql)
+  $restoreConstraintRows = @($restoreConstraintResult.StdOut `
+    -split "`r?`n" | Where-Object { $_ -ne "" })
+  Assert-True ($restoreConstraintRows.Count -gt 0) `
+    "restore constraint records captured"
+  $restoreConstraintFile = Join-Path $outDir `
+    "constraints-restore.txt"
+  Set-Content -Path $restoreConstraintFile -Encoding UTF8 `
+    -Value $restoreConstraintRows
+  $constraintReconcile = Invoke-Candidate `
+    "structured constraint reconciliation" @(
+    "/accept/constraint_reconcile.py",
+    "/accept-out/constraints-business.txt",
+    "/accept-out/constraints-restore.txt") `
+    @($helperMount, $outMount)
+  Assert-True ($constraintReconcile.StdOut -match `
+    "CONSTRAINT_RECONCILE_PASS") `
+    "same-snapshot constraint definitions exact"
   if ($snapAlembic) {
     Assert-True ((Iso-Sql $RestoreDb `
       "select version_num from alembic_version") -eq $snapAlembic) `

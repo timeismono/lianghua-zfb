@@ -32,7 +32,8 @@ def test_no_backslash_quote_or_inline_python_or_stream_merge():
     assert "<redacted>" not in TEXT and "TODO" not in TEXT
     # helpers are separate files mounted read-only
     assert ":/accept:ro" in TEXT
-    for name in ("identityPy", "verifyManifestPy", "checkJunitPy"):
+    for name in ("identityPy", "verifyManifestPy", "checkJunitPy",
+                 "constraintReconcilePy"):
         compile(_helper(name), name, "exec")
 
 
@@ -200,11 +201,11 @@ def test_snap_scalar_single_row_not_first_character():
     assert "$rows = @(Snap-Query $Sql)" in TEXT
     assert "$rows.Count -eq 1" in TEXT
     assert "([string]$rows[0]).Trim()" in TEXT
-    # snapshot id, table digest, schema, constraints, alembic version
-    assert TEXT.count("Snap-Scalar ") >= 5
+    # snapshot id, table digest, schema, alembic version
+    # (constraint records are multi-row, reconciled separately)
+    assert TEXT.count("Snap-Scalar ") >= 4
     for label in ('"snapshot id"', '"table digest "',
-                  '"schema digest"', '"constraint digest"',
-                  '"alembic version"'):
+                  '"schema digest"', '"alembic version"'):
         assert label in TEXT, label
 
     # Mirror of the PowerShell semantics: a single row unrolls to a
@@ -253,3 +254,227 @@ def test_business_tmp_backup_cleanup_recorded_paths_only():
     assert "$script:RetainedBackup = $backupFile" in TEXT
     assert "retained controlled backup kept" in TEXT
     assert "retained controlled backup missing" in TEXT
+
+
+# ---- structured constraint reconciliation (PG 16.16 finding) ----
+# Business 111 / restore 111 constraints, 104 identical, 7 CHECK
+# definitions serialized differently but semantically equivalent:
+#   ANY ((ARRAY['active'::character varying, ...])::text[])
+#   ANY (ARRAY[('active'::character varying)::text, ...])
+
+def _constraint_record(table, name, definition, contype="c",
+                       validated="true", deferrable="false",
+                       deferred="false", kind="table"):
+    fields = ["public", kind, "public", table, name, contype,
+              validated, deferrable, deferred,
+              definition.encode("utf-8").hex()]
+    return chr(31).join(fields)
+
+
+def _form_a(field, values):
+    elems = ", ".join("'%s'::character varying" % v
+                      for v in values)
+    return ("CHECK ((%s = ANY ((ARRAY[%s])::text[])))"
+            % (field, elems))
+
+
+def _form_b(field, values):
+    elems = ", ".join("('%s'::character varying)::text" % v
+                      for v in values)
+    return ("CHECK ((%s = ANY (ARRAY[%s])))" % (field, elems))
+
+
+def _run_reconcile(tmp_path, business, restored):
+    helper = tmp_path / "constraint_reconcile.py"
+    helper.write_text(_helper("constraintReconcilePy"))
+    biz = tmp_path / "constraints-business.txt"
+    res = tmp_path / "constraints-restore.txt"
+    biz.write_text("\n".join(business) + "\n", encoding="utf-8")
+    res.write_text("\n".join(restored) + "\n", encoding="utf-8")
+    return subprocess.run(
+        [sys.executable, str(helper), str(biz), str(res)],
+        capture_output=True, text=True)
+
+
+_SEVEN = [
+    ("users", "ck_users_status", "status",
+     ["active", "inactive"]),
+    ("quant2_funds", "ck_funds_type", "fund_type",
+     ["stock", "bond", "mixed", "index", "qdii", "etf"]),
+    ("quant2_news_items", "ck_news_state", "state",
+     ["pending", "linked", "ignored"]),
+    ("quant2_calendar_snapshots", "ck_snap_authority",
+     "authority_level",
+     ["OFFICIAL_VERIFIED", "THIRD_PARTY_VERIFIED",
+      "THIRD_PARTY_UNVERIFIED", "UNKNOWN"]),
+    ("quant2_calendar_announcements", "ck_ann_review",
+     "review_status", ["PENDING", "VERIFIED", "REJECTED"]),
+    ("quant2_trading_calendar", "ck_cal_quality",
+     "quality_status", ["PASS", "WARNING", "FAIL"]),
+    ("quant2_fund_holdings", "ck_hold_source", "source",
+     ["manual", "imported"]),
+]
+
+
+def test_constraint_seven_equivalent_check_forms_pass(tmp_path):
+    business = [_constraint_record(t, n, _form_a(f, vals))
+                for t, n, f, vals in _SEVEN]
+    # an identical non-CHECK constraint rides along unchanged
+    business.append(_constraint_record(
+        "users", "users_pkey", "PRIMARY KEY (id)", contype="p"))
+    restored = [_constraint_record(t, n, _form_b(f, vals))
+                for t, n, f, vals in _SEVEN]
+    restored.append(_constraint_record(
+        "users", "users_pkey", "PRIMARY KEY (id)", contype="p"))
+    proc = _run_reconcile(tmp_path, business, restored)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "constraint_count_business=8" in proc.stdout
+    assert "constraint_count_restore=8" in proc.stdout
+    assert "constraint_equivalent_count=7" in proc.stdout
+    assert proc.stdout.count("EQUIVALENT ") == 7
+    assert "constraint_mismatch_count=0" in proc.stdout
+    assert "CONSTRAINT_RECONCILE_PASS" in proc.stdout
+    # raw digests differ (serialization), normalized digests equal
+    digests = dict(
+        line.split("=", 1) for line in proc.stdout.splitlines()
+        if "_digest_" in line)
+    assert (digests["constraint_raw_digest_business"]
+            != digests["constraint_raw_digest_restore"])
+    assert (digests["constraint_normalized_digest_business"]
+            == digests["constraint_normalized_digest_restore"])
+
+
+def test_constraint_missing_or_extra_fails(tmp_path):
+    business = [_constraint_record(t, n, _form_a(f, vals))
+                for t, n, f, vals in _SEVEN]
+    restored = [_constraint_record(t, n, _form_b(f, vals))
+                for t, n, f, vals in _SEVEN[:-1]]
+    proc = _run_reconcile(tmp_path, business, restored)
+    assert proc.returncode == 1
+    assert "MISSING_IN_RESTORE" in proc.stdout
+    assert "ck_hold_source" in proc.stdout
+    proc = _run_reconcile(tmp_path, restored, business)
+    assert proc.returncode == 1
+    assert "MISSING_IN_BUSINESS" in proc.stdout
+
+
+def test_constraint_changed_value_field_type_operator_fails(
+        tmp_path):
+    base_biz = [_constraint_record(
+        "users", "ck_users_status",
+        _form_a("status", ["active", "inactive"]))]
+    variants = [
+        # allowed string value changed
+        _form_b("status", ["active", "disabled"]),
+        # value dropped from the literal list
+        _form_b("status", ["active"]),
+        # field name changed
+        _form_b("state", ["active", "inactive"]),
+        # operator changed
+        _form_b("status", ["active", "inactive"]).replace(
+            "= ANY", "<> ANY"),
+        # length-limited varchar: not the finite equivalence
+        ("CHECK ((status = ANY ((ARRAY["
+         "'active'::character varying(10), "
+         "'inactive'::character varying(10)])::text[])))"),
+        # different target conversion type
+        ("CHECK ((status = ANY ((ARRAY["
+         "'active'::character varying, "
+         "'inactive'::character varying])::character varying[])))"),
+    ]
+    for definition in variants:
+        proc = _run_reconcile(tmp_path, base_biz, [
+            _constraint_record("users", "ck_users_status",
+                               definition)])
+        assert proc.returncode == 1, definition
+        assert "MISMATCH" in proc.stdout
+    # constraint type changed
+    proc = _run_reconcile(tmp_path, base_biz, [
+        _constraint_record(
+            "users", "ck_users_status",
+            _form_b("status", ["active", "inactive"]),
+            contype="u")])
+    assert proc.returncode == 1
+    assert "contype" in proc.stdout
+
+
+def test_constraint_validated_and_deferred_changes_fail(tmp_path):
+    base = _constraint_record(
+        "users", "ck_users_status",
+        _form_a("status", ["active", "inactive"]))
+    for kwargs in ({"validated": "false"},
+                   {"deferrable": "true"},
+                   {"deferred": "true"}):
+        proc = _run_reconcile(tmp_path, [base], [
+            _constraint_record(
+                "users", "ck_users_status",
+                _form_b("status", ["active", "inactive"]),
+                **kwargs)])
+        assert proc.returncode == 1, kwargs
+        assert "MISMATCH" in proc.stdout
+
+
+def test_constraint_same_name_different_tables_not_merged(
+        tmp_path):
+    business = [
+        _constraint_record("table_a", "ck_status",
+                           _form_a("status", ["on", "off"])),
+        _constraint_record("table_b", "ck_status",
+                           _form_a("status", ["yes", "no"])),
+    ]
+    same = [
+        _constraint_record("table_a", "ck_status",
+                           _form_b("status", ["on", "off"])),
+        _constraint_record("table_b", "ck_status",
+                           _form_b("status", ["yes", "no"])),
+    ]
+    proc = _run_reconcile(tmp_path, business, same)
+    assert proc.returncode == 0, proc.stdout
+    assert "constraint_count_business=2" in proc.stdout
+    # definitions swapped between the same-named constraints
+    swapped = [
+        _constraint_record("table_a", "ck_status",
+                           _form_b("status", ["yes", "no"])),
+        _constraint_record("table_b", "ck_status",
+                           _form_b("status", ["on", "off"])),
+    ]
+    proc = _run_reconcile(tmp_path, business, swapped)
+    assert proc.returncode == 1
+    assert proc.stdout.count("MISMATCH") >= 2
+
+
+def test_constraint_unknown_expression_strict(tmp_path):
+    business = [_constraint_record(
+        "t", "ck_pos", "CHECK ((amount > 0))")]
+    proc = _run_reconcile(tmp_path, business, [
+        _constraint_record("t", "ck_pos",
+                           "CHECK ((amount >= 0))")])
+    assert proc.returncode == 1
+    # the ANY equivalence is not granted to non-CHECK constraints
+    biz = [_constraint_record(
+        "t", "uq_status", _form_a("status", ["a", "b"]),
+        contype="u")]
+    proc = _run_reconcile(tmp_path, biz, [
+        _constraint_record("t", "uq_status",
+                           _form_b("status", ["a", "b"]),
+                           contype="u")])
+    assert proc.returncode == 1
+
+
+def test_constraint_reconcile_script_contract():
+    # structured fields, not a definition-text-only digest
+    for fragment in ("c.convalidated", "c.condeferrable",
+                     "c.condeferred", "c.contype", "c.conname",
+                     "rc.relname", "rt.typname",
+                     "pg_get_constraintdef(c.oid)"):
+        assert fragment in TEXT, fragment
+    assert "md5(string_agg(conname" not in TEXT
+    # same snapshot transaction + identical fixed search_path
+    assert "SET LOCAL search_path = public, " in TEXT
+    assert "PGOPTIONS=-c search_path=public,pg_catalog" in TEXT
+    assert TEXT.index("SET LOCAL search_path") > \
+        TEXT.index("REPEATABLE READ READ ONLY")
+    assert "constraints-business.txt" in TEXT
+    assert "constraints-restore.txt" in TEXT
+    assert "/accept/constraint_reconcile.py" in TEXT
+    assert '"constraint_reconcile.py"' in TEXT  # manifest helpers
