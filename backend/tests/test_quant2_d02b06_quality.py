@@ -50,8 +50,14 @@ def test_b06_missing_expected_explainable_vs_unknown():
         "stock_daily", [rec()], CUTOFF,
         expected_keys=[rec()["entity_key"], "x:1", "y:2"],
         expected_reasons={"x:1": "SUSPENDED"},
+        # R3: structured identity-bound evidence; a bare ref is
+        # retained as the fictitious negative in R3 tests.
         expected_reason_evidence={"x:1": {
-            "ref": "exchange://suspension-notice",
+            "kind": "SUSPENSION", "entity_key": "x:1",
+            "reason": "SUSPENDED", "record_id": "cal-1",
+            "source": "sse", "source_record_id": "cal-1",
+            "raw_payload_hash": "e" * 64, "basis_level": "B",
+            "verification_status": "VERIFIED",
             "available_at": CUTOFF - timedelta(days=1)}})
     assert r["summary"]["missing"] == 2
     assert r["summary"]["missing_explainable"] == 1
@@ -99,9 +105,21 @@ def test_b06_anomaly_jump_and_scale_unexplained_vs_corp_explained():
     r = svc.check_records("stock_daily", rows, CUTOFF)
     assert any("change_pct" in i["detail"] for i in r["issues"])
     assert any("scale jump" in i["detail"] for i in r["issues"])
+    # R3 correction: the boolean claim alone no longer explains
+    # (retained as negative); bound verified evidence does.
     rows[1]["corporate_action_explained"] = True
     r2 = svc.check_records("stock_daily", rows, CUTOFF)
-    assert not any("unexplained" in i["detail"] for i in r2["issues"])
+    assert any("unexplained" in i["detail"] for i in r2["issues"])
+    rows[1]["anomaly_explanation"] = {
+        "kind": "CORPORATE_ACTION", "subject": "CN_SH:600519",
+        "business_date": date(2026, 12, 19), "record_id": "act-1",
+        "source": "sina", "source_record_id": "act-1",
+        "raw_payload_hash": "e" * 64,
+        "available_at": datetime(2026, 12, 18, 16, 0, tzinfo=UTC),
+        "basis_level": "B", "verification_status": "VERIFIED",
+        "quality_status": "UNKNOWN"}
+    r3 = svc.check_records("stock_daily", rows, CUTOFF)
+    assert not any("unexplained" in i["detail"] for i in r3["issues"])
 
 
 def test_b06_anomaly_nonpositive_price():

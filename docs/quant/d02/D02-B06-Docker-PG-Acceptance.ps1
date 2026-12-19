@@ -407,7 +407,7 @@ $script:FrozenSpec = @(
 )
 
 # Fixed required test nodes: 31 D02-B06 nodes + 20 D02-B06-R1
-# counterexample/contract regression nodes (65 total)
+# counterexample/contract regression nodes (76 total)
 # (JUnit expected must equal seen). Script-static test reads this
 # script via the hash-verified read-only mount at
 # $env:D02B06_ACCEPTANCE_SCRIPT inside the test container.
@@ -476,7 +476,18 @@ $script:RequiredNodes = @(
   "tests/test_quant2_d02b06_r2_quality.py::test_b06r2_duplicate_expected_keys_denominator",
   "tests/test_quant2_d02b06_r2_quality.py::test_b06r2_unknown_unit_and_missing_evidence",
   "tests/test_quant2_d02b06_r2_quality.py::test_b06r2_api_rule_and_section_audit_chain",
-  "tests/test_quant2_d02b06_r2_quality.py::test_b06r2_script_nodes_include_r2_and_count"
+  "tests/test_quant2_d02b06_r2_quality.py::test_b06r2_script_nodes_include_r2_and_count",
+  "tests/test_quant2_d02b06_r3_quality.py::test_b06r3_valid_historical_plus_later_invalid_evidence",
+  "tests/test_quant2_d02b06_r3_quality.py::test_b06r3_same_identity_current_and_historical_coexist",
+  "tests/test_quant2_d02b06_r3_quality.py::test_b06r3_census_pit_agree_future_revision_ignored",
+  "tests/test_quant2_d02b06_r3_quality.py::test_b06r3_backfill_section_rejected",
+  "tests/test_quant2_d02b06_r3_quality.py::test_b06r3_current_evidence_section_rejected_historical_ok",
+  "tests/test_quant2_d02b06_r3_quality.py::test_b06r3_duplicate_unknown_ids_rejected_and_hashed",
+  "tests/test_quant2_d02b06_r3_quality.py::test_b06r3_fund_anomaly_boolean_vs_real_dividend",
+  "tests/test_quant2_d02b06_r3_quality.py::test_b06r3_missing_reason_fictitious_vs_real_calendar",
+  "tests/test_quant2_d02b06_r3_quality.py::test_b06r3_metadata_conflict_order_independent",
+  "tests/test_quant2_d02b06_r3_quality.py::test_b06r3_api_service_coverage_persisted_consistent",
+  "tests/test_quant2_d02b06_r3_quality.py::test_b06r3_script_nodes_include_r3_and_count"
 )
 $script:NodesFile = Join-Path $script:HelperDir "required_nodes.txt"
 Set-Content -Path $script:NodesFile -Encoding ASCII `
@@ -580,6 +591,7 @@ function Build-Manifest {
                       "backend/tests/test_quant2_d02b06_quality.py",
                       "backend/tests/test_quant2_d02b06_r1_quality.py",
                       "backend/tests/test_quant2_d02b06_r2_quality.py",
+                      "backend/tests/test_quant2_d02b06_r3_quality.py",
                       "backend/alembic/versions/0024_quant2_d02b05_cross_source.py",
                       "backend/tests/test_quant2_d02b05_cross_source.py",
                       "backend/alembic/versions/0024_quant2_d02b05_cross_source.py",
@@ -769,6 +781,7 @@ try {
                      "backend/tests/test_quant2_d02b06_quality.py",
                      "backend/tests/test_quant2_d02b06_r1_quality.py",
                      "backend/tests/test_quant2_d02b06_r2_quality.py",
+                     "backend/tests/test_quant2_d02b06_r3_quality.py",
                      "backend/alembic/versions/0024_quant2_d02b05_cross_source.py",
                      "backend/tests/test_quant2_d02b05_cross_source.py",
                      "backend/tests/test_quant2_d02b05_r1.py",
@@ -790,13 +803,14 @@ try {
   }
   foreach ($rel in @("backend/tests/test_quant2_d02b06_quality.py",
                      "backend/tests/test_quant2_d02b06_r1_quality.py",
-                     "backend/tests/test_quant2_d02b06_r2_quality.py")) {
+                     "backend/tests/test_quant2_d02b06_r2_quality.py",
+                     "backend/tests/test_quant2_d02b06_r3_quality.py")) {
     $hit = Select-String -LiteralPath (Join-Path $ProjectDir $rel) `
       -SimpleMatch "D02B06_PG_TEST_URL"
     Assert-True ($null -ne $hit) `
       ("test file reads D02B06_PG_TEST_URL " + $rel)
   }
-  Assert-True (@($script:RequiredNodes).Count -eq 65) "exactly 65 required D02-B06 nodes"
+  Assert-True (@($script:RequiredNodes).Count -eq 76) "exactly 76 required D02-B06 nodes"
   $dockerVer = Invoke-Native "docker version" "docker" @(
     "version", "--format", "{{.Server.Version}}")
   $script:DockerOk = $true

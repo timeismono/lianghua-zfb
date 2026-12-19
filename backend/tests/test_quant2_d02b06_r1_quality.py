@@ -297,7 +297,10 @@ def test_b06r1_conflicted_evidence_not_valid(db_session_factory):
         cov = svc.coverage_report(
             db, CUTOFF)["domains"]["cross_source_evidence"]
         assert cov["valid_at_cutoff"] == 0
-        assert cov["invalid_selected"] >= 1
+        # R3: binding-invalid evidence is excluded BEFORE
+        # aggregation (B05 partition), so it is never selected.
+        assert cov["invalid_evidence_excluded"] >= 1
+        assert cov["selected_versions"] == 0
 
 
 # 14 fund daily_growth_pct real ORM adaptation, >20% frozen rule
@@ -351,8 +354,14 @@ def test_b06r1_missing_ratio_limit_gates():
         "stock_daily", [rec()], CUTOFF,
         expected_keys=[rec()["logical_key"], "x:1"],
         expected_reasons={"x:1": "SUSPENDED"},
+        # R3: structured identity-bound evidence; a bare ref is
+        # retained as the fictitious negative in R3 tests.
         expected_reason_evidence={"x:1": {
-            "ref": "exchange://suspension-notice",
+            "kind": "SUSPENSION", "entity_key": "x:1",
+            "reason": "SUSPENDED", "record_id": "cal-1",
+            "source": "sse", "source_record_id": "cal-1",
+            "raw_payload_hash": "e" * 64, "basis_level": "B",
+            "verification_status": "VERIFIED",
             "available_at": CUTOFF - timedelta(days=1)}},
         config={"missing_ratio_limit": "0.2"})
     assert ok["summary"]["missing_ratio_exceeded"] is False
