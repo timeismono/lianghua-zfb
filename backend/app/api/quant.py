@@ -87,7 +87,8 @@ def _job_out(job: QuantJob) -> dict:
         "cutoff_at": job.cutoff_at,
         "snapshot_hash": job.snapshot_hash,
         "snapshot_points": len((job.snapshot or {}).get("series", [])),
-        "evaluation": job.evaluation,
+        "evaluation": None,  # R1: archive metadata only
+        "result": None,
         "failure_reason": job.failure_reason,
         "attempts": job.attempts,
         "created_at": job.created_at,
@@ -298,80 +299,30 @@ def _pinball(actual: float, quantile_value: float, tau: float) -> float:
 @router.get("/quant/validation")
 def quant_validation(user: User = Depends(get_current_user),
                      db: Session = Depends(get_db)):
-    """Forward-validation scoring for the owner's succeeded forecast jobs.
+    """Archive metadata only (D02-B-C01-R1).
 
-    A forecast step matures only when a later NAV disclosure exists whose
-    available_at has passed; immature steps stay 'pending' and are never
-    scored early. Pinball/CRPS-approx follow quant/mini.score_quantiles.
+    FORMAL_RESEARCH is BLOCKED: legacy forecasts and matured NAV are
+    never re-consumed here and no MAE/Pinball/CRPS/coverage scoring
+    function is invoked. Scoring helpers stay defined for a future
+    owner-approved reopening; this endpoint must not call them.
     """
-    now = datetime.now(timezone.utc)
     jobs = db.scalars(select(QuantJob).where(
         QuantJob.owner_id == user.id, QuantJob.status == "succeeded",
         QuantJob.job_type == "forecast",
     ).order_by(QuantJob.created_at.desc()).limit(50)).all()
     results = []
     for job in jobs:
-        fund = db.get(Fund, job.fund_id)
         snapshot_series = (job.snapshot or {}).get("series", [])
-        snapshot_last = snapshot_series[-1]["nav_date"] if snapshot_series else None
-        basis = snapshot_series[0].get("nav_basis") if snapshot_series else None
-        forecasts = db.scalars(select(QuantForecast).where(
-            QuantForecast.job_id == job.id, QuantForecast.owner_id == user.id,
-        ).order_by(QuantForecast.step)).all()
-        actuals: list[float] = []
-        if fund is not None and snapshot_last:
-            for point in _nav_points(db, fund):
-                if point["date"].isoformat() <= snapshot_last:
-                    continue
-                available = point["available_at"]
-                if not available:
-                    continue  # undisclosed/unknown disclosure time: not mature
-                try:
-                    available_dt = datetime.fromisoformat(
-                        str(available).replace("Z", "+00:00"))
-                except ValueError:
-                    continue
-                if available_dt.tzinfo is None:
-                    available_dt = available_dt.replace(tzinfo=timezone.utc)
-                if available_dt > now:
-                    continue
-                actual = (point["accumulated_nav"] if basis == "total_return"
-                          else point["unit_nav"])
-                if actual is not None:
-                    actuals.append(actual)
-        matured = min(len(actuals), len(forecasts))
-        scoring = None
-        if matured:
-            pairs = [(actuals[i], forecasts[i]) for i in range(matured)]
-            quantile_pairs = [(a, f) for a, f in pairs
-                              if f.q10 is not None and f.q50 is not None
-                              and f.q90 is not None]
-            point_pairs = [(a, float(f.q50 if f.q50 is not None else f.point_value))
-                           for a, f in pairs
-                           if f.q50 is not None or f.point_value is not None]
-            scoring = {"samples": matured}
-            if point_pairs:
-                scoring["mae_q50"] = round(
-                    sum(abs(a - p) for a, p in point_pairs) / len(point_pairs), 6)
-            if quantile_pairs:
-                per_tau = {}
-                for tau, attr in ((0.1, "q10"), (0.5, "q50"), (0.9, "q90")):
-                    per_tau[f"pinball_q{int(tau * 100)}"] = round(
-                        sum(_pinball(a, float(getattr(f, attr)), tau)
-                            for a, f in quantile_pairs) / len(quantile_pairs), 6)
-                scoring.update(per_tau)
-                scoring["crps_approx"] = round(
-                    2 * sum(per_tau.values()) / len(per_tau), 6)
-                scoring["coverage_q10_q90"] = round(
-                    sum(1 for a, f in quantile_pairs
-                        if float(f.q10) <= a <= float(f.q90)) / len(quantile_pairs), 4)
         results.append({
-            "job_id": job.id, "model_key": job.model_key, "fund_id": job.fund_id,
-            "horizon": job.horizon, "snapshot_last_date": snapshot_last,
-            "nav_basis": basis, "forecast_steps": len(forecasts),
-            "matured_steps": matured,
-            "state": "ARCHIVED",
-            "scoring": None,
+            "job_id": job.id, "model_key": job.model_key,
+            "fund_id": job.fund_id, "horizon": job.horizon,
+            "snapshot_last_date": (snapshot_series[-1]["nav_date"]
+                                   if snapshot_series else None),
+            "nav_basis": (snapshot_series[0].get("nav_basis")
+                          if snapshot_series else None),
+            "forecast_steps": None, "matured_steps": None,
+            "state": "ARCHIVED", "scoring": None, "evaluation": None,
+            "result": None,
             "archive_status": gate.ARCHIVE_STATUS,
             "gate": gate.archive_payload(run_id=job.id,
                                          kind="quant_validation",

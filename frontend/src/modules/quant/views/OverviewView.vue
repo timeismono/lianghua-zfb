@@ -19,13 +19,13 @@ defineProps<{ ctx: any }>()
             </article>
             <article class="metric-card">
               <div class="metric-top"><span>预测中位趋势</span><span class="metric-icon amber-icon">↘</span></div>
-              <div class="metric-value" :class="ctx.overviewKpis.trendPct >= 0 ? 'positive' : 'negative'">{{ ctx.fmtPct(ctx.overviewKpis.trendPct) }}<span class="metric-unit">%</span></div>
-              <div class="metric-foot"><span class="foot-negative">{{ ctx.overviewKpis.trendPct >= 0 ? '中位上行' : '轻微下行' }}</span><span>{{ ctx.overviewKpis.trendLabel }}</span></div>
+              <div class="metric-value" :class="(ctx.overviewKpis.trendPct ?? 0) >= 0 ? 'positive' : 'negative'">{{ ctx.fmtPct(ctx.overviewKpis.trendPct) }}<span class="metric-unit">%</span></div>
+              <div class="metric-foot"><span class="foot-negative">{{ ctx.formalBlocked ? 'FORMAL_RESEARCH BLOCKED' : '中位趋势' }}</span><span>{{ ctx.overviewKpis.trendLabel }}</span></div>
               <div class="metric-spark spark-red"><svg viewBox="0 0 120 32"><path d="M1 5 13 9 25 7 37 14 49 11 61 18 73 14 85 22 97 19 109 27 119 25"/></svg></div>
             </article>
             <article class="metric-card">
               <div class="metric-top"><span>q10 路径最大回撤</span><span class="metric-icon red-icon">⌁</span></div>
-              <div class="metric-value negative">{{ ctx.overviewKpis.q10DrawdownPct.toFixed(1) }}<span class="metric-unit">%</span></div>
+              <div class="metric-value negative">{{ ctx.overviewKpis.q10DrawdownPct != null ? ctx.overviewKpis.q10DrawdownPct.toFixed(1) : '—' }}<span class="metric-unit">%</span></div>
               <div class="metric-foot"><span class="foot-warn">模型悲观情景</span><span>非 VaR</span></div>
               <div class="metric-spark spark-red"><svg viewBox="0 0 120 32"><path d="M1 4 13 9 25 8 37 15 49 13 61 19 73 17 85 25 97 22 109 29 119 27"/></svg></div>
             </article>
@@ -34,7 +34,7 @@ defineProps<{ ctx: any }>()
           <div class="content-grid overview-grid">
             <section class="panel chart-panel">
               <div class="panel-heading">
-                <div><div class="panel-kicker">FUND NAV FORECAST</div><h2>基金净值与预测趋势</h2><p>{{ ctx.hasRealChart ? '真实净值与模型预测区间' : '历史样本与模型预测区间 · 视觉示意' }}</p></div>
+                <div><div class="panel-kicker">FUND NAV FORECAST</div><h2>基金净值与预测趋势</h2><p>{{ ctx.hasRealChart ? '真实净值 · 正式预测已阻断' : '暂无真实净值 · 正式预测已阻断' }}</p></div>
                 <div class="chart-tools">
                   <div class="segmented">
                     <button v-for="r in ['1M','3M','6M']" :key="r" :class="{selected: ctx.chartRange === r}" @click="ctx.chartRange = r">{{ r }}</button>

@@ -181,12 +181,23 @@ def compare(body: CompareIn, db: Session = Depends(get_db),
 
 @router.get("/quant2/screener/configs")
 def configs(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    svc.get_or_create_default_config(db)
+    # R1: GET is strictly read-only. Default-config initialisation is
+    # a governance write and only happens via the operator POST below;
+    # an ordinary read must never INSERT/COMMIT. With no persisted
+    # config, return the read-only default definition (id=None).
     rows = db.scalars(select(Quant2ScreeningConfig)
                       .order_by(Quant2ScreeningConfig.name, Quant2ScreeningConfig.version)).all()
-    return {"items": [{"id": c.id, "name": c.name, "version": c.version,
-                       "weights": c.weights, "gates": c.gates,
-                       "category_weights": c.category_weights} for c in rows]}
+    items = [{"id": c.id, "name": c.name, "version": c.version,
+              "weights": c.weights, "gates": c.gates,
+              "category_weights": c.category_weights,
+              "persisted": True} for c in rows]
+    if not items:
+        items = [{"id": None, "name": "default", "version": 1,
+                  "weights": svc.DEFAULT_WEIGHTS, "gates": svc.DEFAULT_GATES,
+                  "category_weights": svc.CATEGORY_WEIGHTS,
+                  "persisted": False}]
+    return {"items": items,
+            "gate": gate.gate_payload(gate.QUALITY_DIAGNOSTIC)}
 
 
 class ConfigIn(BaseModel):

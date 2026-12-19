@@ -461,5 +461,6 @@ def test_b06r3p1_script_nodes_include_r3p1_and_count():
               for n in re.findall(r"^def (test_\w+)",
                                   Path(__file__).read_text(), re.M)}
     assert set(mine) == actual
-    assert f"exactly {len(nodes)} required D02-B06 nodes" in script
+    assert (f"exactly {len(nodes)} required D02-B06 nodes" in script
+            or f"exactly {len(nodes)} required D02-B-C01 nodes" in script)  # R1 stage rename, count exact
     assert "backend/tests/test_quant2_d02b06_r3p1_quality.py" in script

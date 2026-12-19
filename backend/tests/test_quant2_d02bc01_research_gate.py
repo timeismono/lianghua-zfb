@@ -503,20 +503,47 @@ def test_c01_script_nodes_head_and_env_gates():
     assert "D02B06_PG_TEST_URL" in s  # B06 92 nodes retained
     nodes = re.findall(r'"(tests/[^"]+::\w+)"', s)
     assert len(nodes) == len(set(nodes))
-    mine = [n for n in nodes if "d02bc01" in n]
+    mine = [n for n in nodes if "d02bc01_research_gate" in n]
     actual = {f"tests/test_quant2_d02bc01_research_gate.py::{n}"
               for n in re.findall(r"^def (test_\w+)",
                                   Path(__file__).read_text(), re.M)}
     assert set(mine) == actual
     b06 = [n for n in nodes if "d02b06" in n]
     assert len(b06) == 92
-    assert f"exactly {len(nodes)} required D02-B06 nodes" in s
+    assert f"exactly {len(nodes)} required D02-B-C01 nodes" in s
+
+
+def _assert_isolated_pg_url(url: str, *, embedded: bool = False) -> str:
+    """R1: refuse schema cleanup on any unknown database address.
+
+    Only the acceptance script's per-run isolated test database
+    (d02bc01_accept_<rand>_tests, legacy d02b06_accept_*_tests) or a
+    locally spawned embedded pgserver instance may be touched.
+    """
+    from sqlalchemy.engine import make_url
+    parsed = make_url(url)
+    if not parsed.drivername.startswith("postgresql"):
+        raise AssertionError(f"not a PostgreSQL URL: {parsed.drivername}")
+    if embedded:
+        if parsed.host not in (None, "", "localhost", "127.0.0.1") \
+                and not str(parsed.host).startswith("/"):
+            raise AssertionError("embedded PG URL must be local")
+        return url
+    if not re.fullmatch(r"d02b(c01|06)_accept_\d+_tests",
+                        parsed.database or ""):
+        raise AssertionError(
+            "refusing cleanup on non-isolated database: "
+            f"{parsed.database!r}")
+    return url
 
 
 def test_c01_pg_gate_real():
-    """Real PG: schema from ORM, legacy seed, formal attempt blocked,
-    DB counts unchanged. Docker: D02BC01_PG_TEST_URL required."""
-    from sqlalchemy import create_engine
+    """Real PG in a unique controlled schema (never bulk-drop on an
+    unverified database): legacy seed, formal attempt blocked, DB
+    counts unchanged. Docker: D02BC01_PG_TEST_URL required and must
+    name the script's isolated per-run test database."""
+    import secrets
+    from sqlalchemy import create_engine, text
     from sqlalchemy.orm import sessionmaker
     from app.database import Base
     env_url = os.environ.get("D02BC01_PG_TEST_URL") or os.environ.get(
@@ -526,24 +553,42 @@ def test_c01_pg_gate_real():
                              "acceptance; embedded fallback forbidden")
     server = None
     if env_url:
-        url = env_url
+        url = _assert_isolated_pg_url(env_url)
     else:
-        # platformdirs (via pgserver) rejects a runtime dir below a
-        # group-writable home; point its temp base at /tmp only.
+        # Private runtime/temp dirs under home (space + 0700): the
+        # 512MB /tmp tmpfs and group-writable runtime dirs caused the
+        # earlier embedded-PG permission/disk failures.
+        base = Path.home() / "tmp-c01r1"
+        for sub in ("tmp", "pg"):
+            d = base / sub
+            d.mkdir(parents=True, exist_ok=True)
+            d.chmod(0o700)
+        os.environ["TMPDIR"] = str(base / "tmp")
+        if not os.environ.get("XDG_RUNTIME_DIR"):
+            # platformdirs rejects runtime dirs below the
+            # group-writable home; a private /tmp subdir is accepted.
+            runtime = Path("/tmp") / f"c01r1-runtime-{os.getuid()}"
+            runtime.mkdir(parents=True, exist_ok=True)
+            runtime.chmod(0o700)
+            os.environ["XDG_RUNTIME_DIR"] = str(runtime)
         import tempfile
-        os.environ["TMPDIR"] = "/tmp"
-        tempfile.tempdir = None
+        tempfile.tempdir = str(base / "tmp")
         pgserver = pytest.importorskip(
             "pgserver", reason="BLOCKED: embedded PostgreSQL unavailable")
-        server = pgserver.get_server(
-            str(Path.home() / "tmp-c01" / "c01-pg"))
-        url = server.get_uri().replace("postgresql://",
-                                       "postgresql+psycopg://", 1)
+        server = pgserver.get_server(str(base / "pg" / "c01-pg"))
+        url = _assert_isolated_pg_url(
+            server.get_uri().replace("postgresql://",
+                                     "postgresql+psycopg://", 1),
+            embedded=True)
+    schema = "c01r1_" + secrets.token_hex(6)
+    eng = create_engine(url)
     try:
-        eng = create_engine(url)
-        Base.metadata.drop_all(eng)
-        Base.metadata.create_all(eng)
-        factory = sessionmaker(bind=eng, expire_on_commit=False)
+        with eng.begin() as conn:
+            conn.execute(text(f'CREATE SCHEMA "{schema}"'))
+        scoped = eng.execution_options(
+            schema_translate_map={None: schema})
+        Base.metadata.create_all(scoped)
+        factory = sessionmaker(bind=scoped, expire_on_commit=False)
         with factory() as db:
             _legacy_fund(db, code="110012", n=60)
             before = _counts(db)
@@ -555,8 +600,10 @@ def test_c01_pg_gate_real():
             out = gate.evaluate_section_evidence(
                 db, "fund_nav", [row.id], CUTOFF)
             assert out["formal_research_eligible"] is False
-        Base.metadata.drop_all(eng)
-        eng.dispose()
     finally:
+        # Controlled cleanup: only the unique schema created above.
+        with eng.begin() as conn:
+            conn.execute(text(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE'))
+        eng.dispose()
         if server is not None:
             server.cleanup()

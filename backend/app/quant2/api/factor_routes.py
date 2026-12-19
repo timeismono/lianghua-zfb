@@ -57,7 +57,7 @@ def factors(db: Session = Depends(get_db), user: User = Depends(get_current_user
     return {"factor_version": fr.FACTOR_VERSION, "items": items,
             "research_factors": fr.RESEARCH_FACTORS,
             "status_counts": None,
-            "last_run_id": exp.id if exp else None,
+            "last_run_id": exp["id"] if exp else None,
             "archive_status": gate.ARCHIVE_STATUS,
             "gate": gate.gate_payload(
                 gate.FORMAL_SCREENING_RANKING_FACTOR),
@@ -160,7 +160,7 @@ def factor_detail(factor_id: str, db: Session = Depends(get_db),
             "archive_status": gate.ARCHIVE_STATUS,
             "gate": gate.gate_payload(
                 gate.FORMAL_SCREENING_RANKING_FACTOR),
-            "last_run_id": exp.id if exp else None}
+            "last_run_id": exp["id"] if exp else None}
 
 
 @router.get("/quant2/factors/{factor_id}/ic")

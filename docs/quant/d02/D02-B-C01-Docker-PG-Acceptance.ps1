@@ -1,4 +1,5 @@
-# D02-B06 / D02-B06-R1 Docker PostgreSQL acceptance (owner PC, PS 5.1)
+# D02-B-C01 / D02-B-C01-R1 Docker PostgreSQL acceptance (owner PC, PS 5.1)
+# Stage: D02-B-C01-R1 (B06 92 regression nodes retained via compat env)
 # DOCKER_POSTGRESQL_GATE=BLOCKED / NOT_RUN until run on the owner PC
 # and the log is returned. Embedded pgserver does NOT substitute:
 # the test image deliberately does not install pgserver, so an
@@ -53,10 +54,10 @@ $ProjectDir = $ProjectDir.TrimEnd('\')
 $Stamp = Get-Date -Format "yyyyMMddHHmmss"
 $Rand = Get-Random -Minimum 100000 -Maximum 999999
 $RunId = $Stamp + "-" + $Rand
-$ControlRoot = Join-Path $env:LOCALAPPDATA "lianghua-d02b06"
+$ControlRoot = Join-Path $env:LOCALAPPDATA "lianghua-d02bc01"
 $ControlDir = Join-Path $ControlRoot $RunId
 $Log = Join-Path $ControlDir "acceptance.log"
-$TestDb = "d02b06_accept_" + $Rand
+$TestDb = "d02bc01_accept_" + $Rand
 $PgTestDb = $TestDb + "_tests"
 $PgContainer = "d02bc01-pg-" + $RunId
 $Network = "d02bc01-net-" + $RunId
@@ -523,7 +524,16 @@ $script:RequiredNodes = @(
   "tests/test_quant2_d02bc01_research_gate.py::test_c01_gate_contract_fields_and_global_state",
   "tests/test_quant2_d02bc01_research_gate.py::test_c01_frozen_spec_unchanged",
   "tests/test_quant2_d02bc01_research_gate.py::test_c01_script_nodes_head_and_env_gates",
-  "tests/test_quant2_d02bc01_research_gate.py::test_c01_pg_gate_real"
+  "tests/test_quant2_d02bc01_research_gate.py::test_c01_pg_gate_real",
+  "tests/test_quant2_d02bc01_r1_gate.py::test_c01r1_job_out_archive_metadata_only",
+  "tests/test_quant2_d02bc01_r1_gate.py::test_c01r1_frontend_gate_consumption_static",
+  "tests/test_quant2_d02bc01_r1_gate.py::test_c01r1_validation_scoring_never_called",
+  "tests/test_quant2_d02bc01_r1_gate.py::test_c01r1_call_worker_gate_before_http",
+  "tests/test_quant2_d02bc01_r1_gate.py::test_c01r1_worker_infer_boundary_blocked",
+  "tests/test_quant2_d02bc01_r1_gate.py::test_c01r1_get_configs_no_implicit_write",
+  "tests/test_quant2_d02bc01_r1_gate.py::test_c01r1_latest_experiment_projection",
+  "tests/test_quant2_d02bc01_r1_gate.py::test_c01r1_pg_url_guard_refuses_unknown",
+  "tests/test_quant2_d02bc01_r1_gate.py::test_c01r1_script_nodes_and_stage_naming"
 )
 $script:NodesFile = Join-Path $script:HelperDir "required_nodes.txt"
 Set-Content -Path $script:NodesFile -Encoding ASCII `
@@ -549,6 +559,9 @@ function Test-CandidatePath($Rel) {
   foreach ($entry in $script:FrozenSpec) {
     if ($Rel -eq @($entry -split "\|")[1]) { return $true }
   }
+  if ($Rel -match '^frontend/src/modules/quant/.+\.(vue|ts|css)$') { return $true }
+  if ($Rel -eq "frontend/tests/quant-gate.runtime.test.mjs") { return $true }
+  if ($Rel -in @("quant/server.py", "compose.quant.yml")) { return $true }
   if ($Rel -in @("backend/Dockerfile", "backend/requirements.txt",
                  "backend/requirements-dev.txt", "backend/alembic.ini",
                  "backend/pyproject.toml",
@@ -650,6 +663,12 @@ function Build-Manifest {
                       "docs/quant/s02-4/A02-FINAL-REVIEW-R1.2.md",
                       "docs/quant/d02/D02-B06-Docker-PG-Acceptance.ps1",
                       "backend/tests/test_quant2_d02bc01_research_gate.py",
+                      "backend/tests/test_quant2_d02bc01_r1_gate.py",
+                      "frontend/src/modules/quant/gate.ts",
+                      "frontend/src/modules/quant/QuantLab.vue",
+                      "frontend/tests/quant-gate.runtime.test.mjs",
+                      "quant/server.py",
+                      "compose.quant.yml",
                       "docs/quant/d02/D02-B-C01-Docker-PG-Acceptance.ps1")) {
     $found = $false
     foreach ($line in $lines) {
@@ -857,7 +876,7 @@ try {
     -SimpleMatch "D02BC01_PG_TEST_URL"
   Assert-True ($null -ne $hitC01) `
     "C01 test file reads D02BC01_PG_TEST_URL"
-  Assert-True (@($script:RequiredNodes).Count -eq 112) "exactly 112 required D02-B06 nodes (92 B06 + 20 C01)"
+  Assert-True (@($script:RequiredNodes).Count -eq 121) "exactly 121 required D02-B-C01 nodes (92 B06 + 20 C01 + 9 C01-R1)"
   $dockerVer = Invoke-Native "docker version" "docker" @(
     "version", "--format", "{{.Server.Version}}")
   $script:DockerOk = $true
@@ -1044,6 +1063,11 @@ try {
   # R3: mount ONLY the hash-verified controlled frozen context
   # (verbatim locked-commit blob bytes), never the working tree.
   $frozenMount = $script:FrozenCtx + ":/accept-frozen:ro"
+  # R1: read-only frontend/worker sources for gate-consumption nodes.
+  $frontendMount = (Join-Path $ProjectDir "frontend/src/modules/quant") + ":/accept-frontend-quant:ro"
+  $frontendTestsMount = (Join-Path $ProjectDir "frontend/tests") + ":/accept-frontend-tests:ro"
+  $workerMount = (Join-Path $ProjectDir "quant") + ":/accept-worker:ro"
+  $composeMount = (Join-Path $ProjectDir "compose.quant.yml") + ":/accept-compose.yml:ro"
   $outDir = Join-Path $ControlDir "out"
   New-Item -ItemType Directory -Force -Path $outDir | Out-Null
   $outMount = $outDir + ":/accept-out"
@@ -1178,8 +1202,8 @@ try {
   $pytestArgs = @("-m", "pytest") + $script:RequiredNodes + @(
     "-q", "-p", "no:cacheprovider",
     "--junitxml=/accept-out/junit.xml")
-  [void](Invoke-Candidate "required D02-B06 tests" `
-    $pytestArgs @($testsMount, $outMount, $scriptMount, $frozenMount, $manifestMount) $TestImage $testCred)
+  [void](Invoke-Candidate "required D02-B-C01 tests" `
+    $pytestArgs @($testsMount, $outMount, $scriptMount, $frozenMount, $manifestMount, $frontendMount, $frontendTestsMount, $workerMount, $composeMount) $TestImage $testCred)
   Assert-True (Test-Path $script:JunitFile) `
     "JUnit XML exported to controlled host directory"
   $junitItem = Get-Item $script:JunitFile

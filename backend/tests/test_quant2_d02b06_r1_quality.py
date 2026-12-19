@@ -523,7 +523,8 @@ def test_b06r1_script_nodes_include_r1_and_count():
                  re.findall(r"^def (test_\w+)",
                             Path(__file__).read_text(), re.M)}
     assert set(r1_nodes) == actual_r1
-    assert f"exactly {len(nodes)} required D02-B06 nodes" in script
+    assert (f"exactly {len(nodes)} required D02-B06 nodes" in script
+            or f"exactly {len(nodes)} required D02-B-C01 nodes" in script)  # R1 stage rename, count exact
     assert "0025_quant2_d02b06_quality" in script
     assert "0024_quant2_d02b05_xsrc" in script  # downgrade revision id
 

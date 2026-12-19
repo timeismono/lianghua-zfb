@@ -1640,6 +1640,19 @@ def _experiment_out(exp: Quant2FactorExperiment) -> dict:
             "finished_at": exp.finished_at.isoformat() if exp.finished_at else None}
 
 
-def latest_experiment(db: Session) -> Quant2FactorExperiment | None:
-    return db.scalar(select(Quant2FactorExperiment).order_by(
+def latest_experiment(db: Session) -> dict | None:
+    """Archive metadata projection only (D02-B-C01-R1).
+
+    The persisted legacy row (incl. its full ``result`` payload) is
+    preserved untouched in the DB, but routine consumers can never
+    obtain a re-consumable research result through this entry point:
+    only gated archive metadata is returned.
+    """
+    exp = db.scalar(select(Quant2FactorExperiment).order_by(
         Quant2FactorExperiment.started_at.desc()))
+    if exp is None:
+        return None
+    return {**_experiment_out(exp), "result": None,
+            "archive_status": gate.ARCHIVE_STATUS,
+            "gate": gate.archive_payload(run_id=exp.id,
+                                         kind="factor_experiment")}

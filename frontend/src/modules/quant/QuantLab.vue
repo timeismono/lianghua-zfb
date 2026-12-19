@@ -5,8 +5,8 @@
 // answers 404 and the UI explicitly shows the disabled/demo state.
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { api, type Fund } from '../../api'
-import { ACCEPTANCE, DEMO_FUND_OPTIONS, DEMO_HISTORY_VALUES, DEMO_MEDIAN_VALUES,
-  DEMO_RUN_ROWS, modelCards, navGroups, pageMeta, validationRows,
+import { ACCEPTANCE, DEMO_HISTORY_VALUES,
+  modelCards, navGroups, pageMeta,
   type QuantPage, type RunRow } from './data'
 import OverviewView from './views/OverviewView.vue'
 import ForecastView from './views/ForecastView.vue'
@@ -19,6 +19,7 @@ import DataCenterView from './views/DataCenterView.vue'
 import ScreenerView from './views/ScreenerView.vue'
 import FactorView from './views/FactorView.vue'
 import NewsCenterView from './views/NewsCenterView.vue'
+import { archiveRunState, gatedForecastRows, gatedMetric, isFormalBlocked, BLOCKED_EMPTY, BLOCKED_LABEL } from './gate'
 import './quant.css'
 
 const props = defineProps<{ funds: Fund[]; username?: string }>()
@@ -29,7 +30,7 @@ function pageFromHash(): QuantPage {
   return m && PAGES.includes(m[1] as QuantPage) ? (m[1] as QuantPage) : 'overview'
 }
 const activePage = ref<QuantPage>(pageFromHash())
-const selectedFund = ref(props.funds[0]?.id ?? 'demo:1')
+const selectedFund = ref(props.funds[0]?.id ?? '')
 const selectedModel = ref('Chronos-3 Mini')
 const horizon = ref('20')
 const chartRange = ref('3M')
@@ -48,11 +49,13 @@ const latestQuote = ref<{ date: string; value: string } | null>(null)
 const navStats = ref<any>(null)
 const navSeries = ref<any[]>([])
 const validationJobs = ref<any[]>([])
+const researchGate = ref<any>(null)  // server gate (authoritative)
+const formalBlocked = computed(() => isFormalBlocked(researchGate.value, quantEnabled.value))
 
 const selectedFundLabel = computed(() => fundOptions.value.find(o => o.value === selectedFund.value)?.label ?? selectedFund.value)
 const fundOptions = computed(() => props.funds.length
   ? props.funds.map(f => ({ value: f.id, label: `${f.name} · ${f.code} ${f.share_class}` }))
-  : DEMO_FUND_OPTIONS)
+  : [])  // R1: no demo funds auto-fill the real research pages
 const selectedRealFund = computed(() => props.funds.find(f => f.id === selectedFund.value) ?? null)
 
 async function loadQuant() {
@@ -66,8 +69,8 @@ async function loadQuant() {
     await loadNavStats()  // fund NAV stats still real via daily-quotes fallback
     return
   }
-  try { apiJobs.value = await api<any[]>('/quant/jobs') } catch { apiJobs.value = [] }
-  try { validationJobs.value = (await api<any>('/quant/validation')).jobs ?? [] } catch { validationJobs.value = [] }
+  try { apiJobs.value = await api<any[]>('/quant/jobs'); researchGate.value = apiJobs.value[0]?.gate ?? researchGate.value } catch { apiJobs.value = [] }
+  try { const v = await api<any>('/quant/validation'); validationJobs.value = v.jobs ?? []; researchGate.value = v.gate ?? researchGate.value } catch { validationJobs.value = [] }
   await loadForecasts(); await loadNavStats()
 }
 const MODEL_KEY: Record<string, string> = { 'Chronos-3 Mini': 'chronos3_mini', 'Qlib + LightGBM': 'qlib_lgbm' }
@@ -78,7 +81,8 @@ async function loadForecasts() {
     && j.model_key === key && j.status === 'succeeded' && j.job_type === 'forecast')
   try {
     const q = job ? `?job_id=${job.id}` : ''
-    const r = await api<{ job: any; forecasts: any[] }>(`/funds/${selectedRealFund.value.id}/forecasts${q}`)
+    const r = await api<{ job: any; forecasts: any[]; gate?: any }>(`/funds/${selectedRealFund.value.id}/forecasts${q}`)
+    researchGate.value = r.gate ?? researchGate.value
     // Without a matching-model job the endpoint returns another model's
     // latest job; never present it under the selected model name.
     if (!job && r.job && r.job.model_key !== key) { apiForecasts.value = []; apiForecastJob.value = null; return }
@@ -187,27 +191,21 @@ function linePath(values: (number | null)[], startX: number, endX: number, y: (v
   return pts.map((pt, i) => `${i === 0 ? 'M' : 'L'} ${pt}`).join(' ')
 }
 const historyValues = DEMO_HISTORY_VALUES
-const medianValues = DEMO_MEDIAN_VALUES
-const lowValues = medianValues.map((v, i) => v - (9 + (i % 4) * 1.2))
-const highValues = medianValues.map((v, i) => v + (7 + (i % 3) * 1.1))
 function mapY(v: number) { return 232 - v * 2.15 }
-function makeLine(values: number[], startX: number, endX: number) {
-  return linePath(values, startX, endX, mapY)
-}
 const lastActual = computed(() => chartHistory.value.at(-1)?.value != null
   ? Number(chartHistory.value.at(-1).value) : null)
 const historyPath = computed(() => hasRealChart.value
   ? linePath(chartHistory.value.map((p: any) => Number(p.value)), 28, 618, scaleY)
-  : makeLine(historyValues, 28, 618))
+  : '')  // R1: no demo curve fills a real/empty fund page
 const medianPath = computed(() => hasRealChart.value && forecastNums.value.length
   ? linePath([lastActual.value, ...forecastNums.value.map(r => r.q50)], 618, 872, scaleY)
-  : hasRealChart.value ? '' : makeLine([historyValues.at(-1)!, ...medianValues], 618, 872))
+  : '')  // blocked: formal forecast curve empty state
 const lowPath = computed(() => hasRealChart.value && forecastNums.value.length
   ? linePath([lastActual.value, ...forecastNums.value.map(r => r.q10)], 618, 872, scaleY)
-  : hasRealChart.value ? '' : makeLine([historyValues.at(-1)! - 8, ...lowValues], 618, 872))
+  : '')
 const highPath = computed(() => hasRealChart.value && forecastNums.value.length
   ? linePath([lastActual.value, ...forecastNums.value.map(r => r.q90)], 618, 872, scaleY)
-  : hasRealChart.value ? '' : makeLine([historyValues.at(-1)! + 7, ...highValues], 618, 872))
+  : '')
 const bandPath = computed(() => {
   if (hasRealChart.value) {
     if (!forecastNums.value.length) return ''
@@ -218,63 +216,49 @@ const bandPath = computed(() => {
     const b = down.map((v, i) => `L ${(618 + i * step).toFixed(1)} ${scaleY(v!).toFixed(1)}`).reverse()
     return [...a, ...b, 'Z'].join(' ')
   }
-  const up = [historyValues.at(-1)! + 7, ...highValues]
-  const down = [historyValues.at(-1)! - 8, ...lowValues]
-  const step = (872 - 618) / (up.length - 1)
-  const a = up.map((v, i) => `${i === 0 ? 'M' : 'L'} ${(618 + i * step).toFixed(1)} ${mapY(v).toFixed(1)}`)
-  const b = down.map((v, i) => `L ${(618 + i * step).toFixed(1)} ${mapY(v).toFixed(1)}`).reverse()
-  return [...a, ...b, 'Z'].join(' ')
+  return ''  // R1: no demo band
 })
 const chartTitle = computed(() => chartRange.value === '1M' ? '近 1 个月' : chartRange.value === '6M' ? '近 6 个月' : '近 3 个月')
 const chartAxisLabels = computed(() => {
-  if (!hasRealChart.value) return ['1.32', '1.29', '1.26', '1.23', '1.20']
+  if (!hasRealChart.value) return ['—', '—', '—', '—', '—']
   const { min, max } = chartScale.value
   return [0, 1, 2, 3, 4].map(i => (max - (max - min) * i / 4).toFixed(2))
 })
 const chartXLabels = computed(() => {
   const h = chartHistory.value
-  if (!hasRealChart.value) return ['09.16', '10.08', '10.30', '11.22', '12.16']
+  if (!hasRealChart.value) return ['—', '—', '—', '—', '—']
   const pick = (f: number) => String(h[Math.min(h.length - 1, Math.floor(h.length * f))].date).slice(5)
   return [pick(0), pick(0.25), pick(0.5), pick(0.75),
     forecastNums.value.length ? `未来 ${horizon.value} 步` : pick(1)]
 })
 const chartLastPointY = computed(() => hasRealChart.value && lastActual.value != null
-  ? scaleY(lastActual.value) : mapY(historyValues.at(-1)!))
+  ? scaleY(lastActual.value) : 235)
 const chartNote = computed(() => hasRealChart.value
   ? (forecastNums.value.length
       ? `真实净值序列（${navStats.value?.nav_basis === 'total_return' ? '累计净值/总回报口径' : '单位净值口径'}）+ 真实预测 q10/q50/q90。`
       : '真实净值序列；当前基金/模型暂无真实预测任务，预测区为空。')
-  : '曲线仅用于展示页面交互与图表样式，不代表基金真实净值或实际预测路径。')
+  : '暂无真实净值数据；正式预测已阻断，不以演示曲线填充。')
 
 // --- forecast rows: real API when available, else labelled demo -----------
-const hasRealForecasts = computed(() => quantEnabled.value === true && apiForecasts.value.length > 0)
-const forecastRows = computed(() => {
-  if (hasRealForecasts.value) {
-    return apiForecasts.value.slice(0, Number(horizon.value)).map((r: any) => ({
-      step: r.step, date: r.target_date ?? '待披露',
-      q10: r.q10 ?? '—', q50: r.q50 ?? r.point_value ?? '—', q90: r.q90 ?? '—', status: '待验证',
-    }))
-  }
-  return Array.from({ length: Number(horizon.value) }, (_, i) => {
-    const base = 1.2568 * (1 + (medianValues[Math.min(i, medianValues.length - 1)] - 85) / 1200)
-    const spread = 0.006 + i * 0.00065
-    return { step: i + 1, date: `2026-12-${String(16 + i).padStart(2, '0')}`,
-      q10: (base - spread).toFixed(4), q50: base.toFixed(4), q90: (base + spread * 0.9).toFixed(4), status: '待验证' }
-  })
-})
-const forecastSourceLabel = computed(() => hasRealForecasts.value
-  ? `真实 API · job ${String(apiForecastJob.value?.id ?? '').slice(0, 8)}`
-  : quantEnabled.value ? '暂无真实预测 · 数值为演示占位' : '量化未启用 · 数值为演示占位')
-const forecastChartNote = computed(() => hasRealForecasts.value
-  ? '明细表与走势图均为真实 API 数据（历史净值 + 落库预测分位数）。'
-  : quantEnabled.value ? '当前基金/模型暂无真实预测任务，明细为演示占位并已标注。'
-  : '量化未启用，明细为演示占位并已标注。')
+const hasRealForecasts = computed(() => !formalBlocked.value
+  && quantEnabled.value === true && apiForecasts.value.length > 0)
+const forecastRows = computed(() => gatedForecastRows(formalBlocked.value,
+  apiForecasts.value.slice(0, Number(horizon.value)).map((r: any) => ({
+    step: r.step, date: r.target_date ?? '待披露',
+    q10: r.q10 ?? '—', q50: r.q50 ?? r.point_value ?? '—',
+    q90: r.q90 ?? '—', status: '待验证',
+  }))))
+const forecastSourceLabel = computed(() => formalBlocked.value
+  ? BLOCKED_LABEL : `真实 API · job ${String(apiForecastJob.value?.id ?? '').slice(0, 8)}`)
+const forecastChartNote = computed(() => formalBlocked.value
+  ? BLOCKED_EMPTY : '明细表与走势图均为真实 API 数据。')
 
 
 // --- real metrics from forecasts / nav stats -------------------------------
 const fmtPct = (v: number | null | undefined, digits = 2) =>
   v == null || !Number.isFinite(v) ? '—' : `${v > 0 ? '+' : ''}${v.toFixed(digits)}`
 const forecastMetrics = computed(() => {
+  if (formalBlocked.value) return null  // old output != current evaluation
   const rows = forecastNums.value
   const base = lastActual.value
   if (!rows.length || !base) return null
@@ -299,6 +283,7 @@ const currentValidation = computed(() => validationJobs.value.find(
   (j: any) => j.job_id === apiForecastJob.value?.id) ?? null)
 const forecastStateLabel = computed(() => {
   const v = currentValidation.value
+  if (formalBlocked.value) return '已阻断 · LEGACY_UNVERIFIED'
   if (!hasRealForecasts.value) return '待验证'
   if (!v) return '待验证'
   return v.state === 'scored' ? '已评分' : v.state === 'partial' ? `部分验证 ${v.matured_steps}/${v.forecast_steps}` : '待验证'
@@ -307,12 +292,12 @@ const overviewKpis = computed(() => {
   const latestJob = apiJobs.value.find((j: any) => j.status === 'succeeded')
   const succeeded = apiJobs.value.filter((j: any) => j.status === 'succeeded').length
   return {
-    snapshotPoints: latestJob ? latestJob.snapshot_points : ACCEPTANCE.chronos.snapshotPoints,
-    snapshotLabel: latestJob ? `${MODEL_LABEL[latestJob.model_key] ?? latestJob.model_key} · 真实任务` : 'Chronos-3 Mini · 归档',
-    horizonSteps: latestJob ? latestJob.horizon : ACCEPTANCE.chronos.horizon,
-    trendPct: forecastMetrics.value?.trendPct ?? ACCEPTANCE.chronos.medianTrendPct,
-    trendLabel: forecastMetrics.value ? '真实预测 q50' : 'Chronos q50 · 归档',
-    q10DrawdownPct: forecastMetrics.value?.q10DrawdownPct ?? ACCEPTANCE.chronos.q10DrawdownPct,
+    snapshotPoints: latestJob ? latestJob.snapshot_points : 0,
+    snapshotLabel: latestJob ? `${MODEL_LABEL[latestJob.model_key] ?? latestJob.model_key} · LEGACY_UNVERIFIED 归档` : '无归档任务',
+    horizonSteps: latestJob ? latestJob.horizon : 0,
+    trendPct: gatedMetric(formalBlocked.value, forecastMetrics.value?.trendPct),
+    trendLabel: formalBlocked.value ? BLOCKED_LABEL : '真实预测 q50',
+    q10DrawdownPct: gatedMetric(formalBlocked.value, forecastMetrics.value?.q10DrawdownPct),
     fundCount: props.funds.length, jobCount: apiJobs.value.length, succeededJobs: succeeded,
   }
 })
@@ -331,32 +316,24 @@ const displayModelCards = computed(() => modelCards.map(card => {
   const jobs = apiJobs.value.filter((j: any) => j.model_key === key)
   const latest = jobs[0]
   const succeeded = jobs.filter((j: any) => j.status === 'succeeded').length
-  const ev = latest?.evaluation ?? {}
-  const evalText = ev.mae != null
-    ? `MAE ${Number(ev.mae).toFixed(4)}${ev.baseline_mae != null ? ` / 基线 ${Number(ev.baseline_mae).toFixed(4)}` : ''}`
-    : ev.median_trend_pct != null ? `中位趋势 ${fmtPct(Number(ev.median_trend_pct))}%` : null
+  // R1: legacy evaluation is never consumed as current model quality.
   return { ...card,
+    stats: card.stats.map(([k]: any) => [k, formalBlocked.value ? '— · 已阻断' : '—']),
+    tag: formalBlocked.value ? 'LEGACY_UNVERIFIED' : card.tag,
     versionLabel: apiModel?.versions?.at(-1)?.version_label ?? apiModel?.version_label ?? '归档版本',
     jobSummary: quantEnabled.value
-      ? `真实任务 ${jobs.length} 个 · 成功 ${succeeded}${latest ? ` · 最近 ${STATE_LABEL[latest.status]?.[0] ?? latest.status}` : ''}${latest?.duration_seconds != null ? ` · 耗时 ${Number(latest.duration_seconds).toFixed(1)}s` : ''}${evalText ? ` · ${evalText}` : ''}`
+      ? `归档任务 ${jobs.length} 个 · 历史成功 ${succeeded}（不代表当前可用）${latest ? ` · 最近 ${STATE_LABEL[latest.status]?.[0] ?? latest.status}` : ''}${latest?.duration_seconds != null ? ` · 耗时 ${Number(latest.duration_seconds).toFixed(1)}s` : ''}`
       : '量化未启用 · 归档指标',
   }
 }))
-const displayValidation = computed(() => {
-  if (quantEnabled.value && validationJobs.value.length) {
-    return validationJobs.value.map((j: any) => {
-      const fund = props.funds.find(f => f.id === j.fund_id)
-      const sc = j.scoring
-      return { id: String(j.job_id).slice(0, 8), model: MODEL_LABEL[j.model_key] ?? j.model_key,
-        target: `${fund ? fund.code + ' · ' : ''}未来第 1–${j.horizon} 步`,
-        predicted: '已生成',
-        actual: j.matured_steps ? `已披露 ${j.matured_steps}/${j.forecast_steps}` : '等待披露',
-        error: sc ? `MAE ${sc.mae_q50 ?? '—'}${sc.crps_approx != null ? ` · CRPS≈${sc.crps_approx}` : ''}` : '—',
-        state: j.state === 'scored' ? '已完成' : j.state === 'partial' ? '部分验证' : '待验证' }
-    })
-  }
-  return validationRows
-})
+const displayValidation = computed(() => validationJobs.value.map((j: any) => {
+  const fund = props.funds.find(f => f.id === j.fund_id)
+  return { id: String(j.job_id).slice(0, 8),
+    model: MODEL_LABEL[j.model_key] ?? j.model_key,
+    target: `${fund ? fund.code + ' · ' : ''}未来第 1–${j.horizon} 步`,
+    predicted: '归档', actual: 'LEGACY_UNVERIFIED',
+    error: '— · 已阻断', state: '归档' }
+}))
 
 // --- research history: real jobs when available, else labelled demo -------
 const MODEL_LABEL: Record<string, string> = { chronos3_mini: 'Chronos-3 Mini', qlib_lgbm: 'Qlib + LightGBM' }
@@ -368,7 +345,7 @@ const displayRuns = computed<RunRow[]>(() => {
   if (quantEnabled.value && apiJobs.value.length) {
     return apiJobs.value.map((j: any) => {
       const fund = props.funds.find(f => f.id === j.fund_id)
-      const [state, cls] = STATE_LABEL[j.status] ?? [j.status, 'tag-warn']
+      const [state, cls] = archiveRunState(j.status)
       return { id: String(j.id).slice(0, 8), model: MODEL_LABEL[j.model_key] ?? j.model_key,
         fund: fund ? `${fund.name} · ${fund.code}` : j.fund_id,
         type: j.job_type === 'backtest' ? 'Walk-forward' : '预测任务',
@@ -376,39 +353,35 @@ const displayRuns = computed<RunRow[]>(() => {
         detail: `${j.horizon} 步 · ${j.snapshot_points} 点快照` }
     })
   }
-  return DEMO_RUN_ROWS
+  return []  // R1: no demo runs fill real history
 })
 const filteredRuns = computed(() => displayRuns.value.filter(r =>
   [r.id, r.model, r.fund, r.type, r.state].join(' ').toLowerCase().includes(historySearch.value.toLowerCase())))
 const historySourceLabel = computed(() => quantEnabled.value && apiJobs.value.length
-  ? 'REAL API · quant_jobs' : 'LOCAL DEMO SNAPSHOT')
-const historyNote = computed(() => quantEnabled.value && apiJobs.value.length
-  ? '当前列表来自真实 API（quant_jobs，按所有者隔离）。'
-  : '当前列表为原型演示记录。量化启用后将从 quant_jobs 查询，并按权限隔离基金数据。')
+  ? 'REAL API · quant_jobs · LEGACY_UNVERIFIED' : '无归档记录')
+const historyNote = computed(() => '历史任务均为 LEGACY_UNVERIFIED 归档元数据，不代表当前研究可用；正式研究 BLOCKED。')
 const historyDetailHint = computed(() => quantEnabled.value ? '可通过任务详情 API 查询。' : '量化未启用，暂无真实任务详情。')
 
 const filteredValidation = computed(() => validationFilter.value === '全部'
   ? displayValidation.value : displayValidation.value.filter(x => x.state === validationFilter.value))
 const validationPendingSteps = computed(() => validationJobs.value.length
-  ? validationJobs.value.reduce((a: number, j: any) => a + Math.max(0, j.forecast_steps - j.matured_steps), 0)
-  : 20)
-const validationSourceLabel = computed(() => quantEnabled.value && validationJobs.value.length
-  ? '真实 API · /quant/validation' : '归档状态 · 量化未启用或暂无任务')
+  ? 0 : 0)  // R1: no re-scoring queue while blocked
+const validationSourceLabel = computed(() => 'LEGACY_UNVERIFIED 归档 · FORMAL_RESEARCH BLOCKED')
 
 // --- fund hero -------------------------------------------------------------
-const fundAvatar = computed(() => selectedRealFund.value?.name?.slice(0, 1) ?? '星')
-const fundProfileKicker = computed(() => selectedRealFund.value ? 'FUND PROFILE · REAL API' : 'FUND PROFILE · DEMO')
-const fundHeroName = computed(() => selectedRealFund.value?.name ?? '星河成长精选')
-const fundHeroCode = computed(() => selectedRealFund.value?.code ?? 'DEMO-001')
+const fundAvatar = computed(() => selectedRealFund.value?.name?.slice(0, 1) ?? '—')
+const fundProfileKicker = computed(() => selectedRealFund.value ? 'FUND PROFILE · REAL API' : 'FUND PROFILE · EMPTY')
+const fundHeroName = computed(() => selectedRealFund.value?.name ?? '暂无基金档案')
+const fundHeroCode = computed(() => selectedRealFund.value?.code ?? '—')
 const fundHeroNote = computed(() => selectedRealFund.value
   ? navStats.value?.points ? `基金概况与 KPI 来自真实接口（${navStats.value.points} 点净值，${navStats.value.nav_basis === 'total_return' ? '累计净值口径' : '单位净值口径'}）。` : '基金概况来自真实基金档案接口；暂无净值历史，KPI 显示空状态。'
-  : '基金概况为原型展示数据，正式版从基金档案接口读取。')
-const fundHeroTag = computed(() => selectedRealFund.value ? '真实档案' : '演示数据')
+  : '暂无真实基金档案；不以演示基金填充。')
+const fundHeroTag = computed(() => selectedRealFund.value ? '真实档案' : '无数据')
 const fundHeroTagClass = computed(() => selectedRealFund.value ? 'tag-green' : 'tag-warn')
 const fundShareLabel = computed(() => selectedRealFund.value
-  ? `份额类别：${selectedRealFund.value.share_class}` : '份额类别：A（示意）')
-const latestNavValue = computed(() => latestQuote.value?.value ?? '1.2568')
-const latestNavLabel = computed(() => latestQuote.value ? '真实 API · 本机导入' : '示意值')
+  ? `份额类别：${selectedRealFund.value.share_class}` : '份额类别：—')
+const latestNavValue = computed(() => latestQuote.value?.value ?? '—')
+const latestNavLabel = computed(() => latestQuote.value ? '真实 API · 本机导入' : '暂无净值')
 const latestNavDate = computed(() => latestQuote.value?.date ?? '非实时')
 
 // --- shell status labels ----------------------------------------------------
@@ -419,11 +392,13 @@ const apiState = computed(() => quantEnabled.value === null ? 'CHECKING' : quant
 const isQuant2Page = computed(() => ['datacenter', 'screener', 'factors', 'newscenter'].includes(activePage.value))
 const demoPill = computed(() => isQuant2Page.value ? 'QUANT2 · REAL API'
   : quantEnabled.value ? (hasRealChart.value ? 'REAL API' : 'REAL API · NO NAV DATA') : (hasRealChart.value ? 'REAL NAV · QUANT OFF' : 'DEMO DATA'))
-const noticeText = computed(() => isQuant2Page.value
+const noticeText = computed(() => formalBlocked.value && !isQuant2Page.value
+  ? 'FORMAL_RESEARCH BLOCKED：历史任务/预测/评价均为 LEGACY_UNVERIFIED 归档，不作当前基金或模型正式评价；原始净值与基金档案浏览可用。'
+  : isQuant2Page.value
   ? '本页为 Quant Lab 2.0（QUANT2_ENABLED 独立开关）：数据来自真实 API 持久化结果，未启用时明确显示未启用状态，不展示演示数据。'
   : quantEnabled.value
   ? '量化只读接口已连接；净值与预测曲线为真实落库数据，无数据处显示空状态。新建预测按钮不会触发真实任务。'
-  : '量化功能未启用（QUANT_ENABLED=false）：基金净值 KPI/曲线仍为真实导入数据，预测与任务为演示占位并已标注。')
+  : '量化功能未启用（QUANT_ENABLED=false）：基金净值 KPI/曲线仍为真实导入数据，正式预测已阻断，历史为 LEGACY_UNVERIFIED 归档。')
 
 const currentMeta = computed(() => pageMeta[activePage.value])
 
@@ -448,7 +423,7 @@ async function refreshDemo() {
     : '量化未启用（QUANT_ENABLED=false）：已刷新本地演示状态，未连接生产任务。')
 }
 function createForecast() {
-  notify('演示提示：预测任务未提交真实模型，也未产生生产任务。')
+  notify('FORMAL_RESEARCH BLOCKED：未提交预测任务，未产生正式研究结果。')
 }
 function exportRows() {
   const csv = ['任务编号,模型,基金,类型,时间,状态', ...filteredRuns.value.map(r => [r.id, r.model, r.fund, r.type, r.date, r.state].join(','))].join('\n')
@@ -484,7 +459,7 @@ const ctx = reactive({
   systemTitle, systemSub, apiState, demoPill, noticeText, historySourceLabel,
   navStats, hasRealChart, chartAxisLabels, chartXLabels, chartLastPointY, chartNote,
   forecastMetrics, forecastStateLabel, overviewKpis, riskMetrics, displayModelCards,
-  validationPendingSteps, validationSourceLabel, fmtPct,
+  validationPendingSteps, validationSourceLabel, fmtPct, formalBlocked, researchGate,
   fundCount: computed(() => props.funds.length),
   historyNote, historyDetailHint, acceptance: ACCEPTANCE,
   quantFooterState: computed(() => quantEnabled.value ? 'READ-ONLY API CONNECTED' : 'DEMO / QUANT DISABLED'),

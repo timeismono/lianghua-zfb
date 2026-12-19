@@ -192,6 +192,11 @@ def claim_next_job(db: Session, now: datetime | None = None) -> QuantJob | None:
 
 
 def _call_worker(model_key: str, payload: dict) -> dict:
+    # R1 last-line gate: before payload construction, URL resolution,
+    # any network access or model execution. No caller identity,
+    # switch or payload content can bypass the formal block.
+    gate.require_formal(gate.FORMAL_BACKTEST_MODEL,
+                        reason_codes=("MODEL_EXECUTION_BLOCKED",))
     raw = json.dumps(payload, allow_nan=False).encode("utf-8")
     if len(raw) > MAX_PAYLOAD_BYTES:
         raise ValueError("worker payload too large")

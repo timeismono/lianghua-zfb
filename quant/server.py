@@ -55,7 +55,22 @@ def readiness():
         return ok, detail
 
 
+def _formal_research_blocked():
+    # D02-B-C01-R1: formal research is BLOCKED. The private worker
+    # refuses inference unless a future owner-approved stage sets
+    # QUANT_FORMAL_RESEARCH_ENABLED=true in the worker environment;
+    # compose.quant.yml does not set it, so the deployed boundary
+    # cannot bypass the C01 service-layer gate. Pure-math predict()
+    # assets are retained for unit tests, never auto-executed here.
+    return os.environ.get("QUANT_FORMAL_RESEARCH_ENABLED", "").strip().lower() \
+        not in ("1", "true", "yes", "on")
+
+
 def infer(request):
+    if _formal_research_blocked():
+        raise PermissionError(
+            "FORMAL_RESEARCH_BLOCKED: worker inference disabled "
+            "(D02-B-C01-R1)")
     if MODEL == "qlib":
         from baseline import predict
     elif MODEL == "chronos":
@@ -101,12 +116,20 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if self.path != "/infer":
             return self.reply(404, {})
+        if _formal_research_blocked():
+            return self.reply(403, {"error": "formal_research_blocked",
+                                    "detail": "FORMAL_RESEARCH_BLOCKED: "
+                                              "worker inference disabled "
+                                              "(D02-B-C01-R1)"})
         try:
             size = int(self.headers.get("Content-Length", 0))
             if not 0 < size <= 8_000_000:
                 raise ValueError()
             data = json.loads(self.rfile.read(size))
             self.reply(200, infer(data))
+        except PermissionError as exc:
+            self.reply(403, {"error": "formal_research_blocked",
+                             "detail": str(exc)[:200]})
         except (ValueError, KeyError, TypeError) as exc:
             self.reply(422, {"error": "input_rejected", "detail": str(exc)[:200]})
         except RuntimeError as exc:

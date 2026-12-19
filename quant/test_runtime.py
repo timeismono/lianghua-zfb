@@ -11,7 +11,7 @@ class Runtime(unittest.TestCase):
     def test_fail_closed(self):
         import server
         from unittest.mock import patch
-        with patch.object(server, 'MODEL', 'bad'), self.assertRaises(ValueError):
+        with patch.object(server, 'MODEL', 'bad'), self.assertRaises(PermissionError):
             infer({})
 
     def test_transport(self):
@@ -26,7 +26,7 @@ class Runtime(unittest.TestCase):
                 self.assertEqual(health_error.exception.code, 503)
                 with self.assertRaises(urllib.error.HTTPError) as e:
                     urllib.request.urlopen(url+'/infer', b'bad')
-                self.assertEqual(e.exception.code, 422)
+                self.assertEqual(e.exception.code, 403)  # C01-R1 formal gate
             finally:
                 service.shutdown()
                 thread.join()
