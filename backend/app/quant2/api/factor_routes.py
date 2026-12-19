@@ -12,7 +12,9 @@ from app.api.deps import get_current_user, require_csrf
 from app.database import get_db
 from app.models import Quant2FactorExperiment, User
 from ..services import factor_research_service as fr
+from ..services import research_gate_service as gate
 from .data_routes import require_quant2_enabled
+from .gate_deps import blocked_http, require_operator
 
 router = APIRouter(tags=["quant2-factors"],
                    dependencies=[Depends(require_quant2_enabled)])
@@ -29,16 +31,17 @@ class ResearchRunIn(BaseModel):
 
 
 def _latest_result(db: Session) -> dict | None:
-    exp = fr.latest_experiment(db)
-    if exp is None or not exp.result:
-        return None
-    return exp.result
+    """C01: persisted legacy experiment payloads are archive-only and
+    never re-consumed as IC/correlation/validation research results."""
+    return None
 
 
 def _not_run(what: str) -> dict:
-    return {"status": "NOT_RUN", "kind": what,
-            "note": "尚无持久化因子研究结果：POST /quant2/factors/research/run "
-                    "触发（GET 不重算）。"}
+    return {"status": "BLOCKED", "kind": what, "items": [],
+            "archive_status": gate.ARCHIVE_STATUS,
+            "gate": gate.archive_payload(kind=what),
+            "note": "FORMAL_RESEARCH BLOCKED (D02-B-C01); legacy factor "
+                    "results archived LEGACY_UNVERIFIED."}
 
 
 @router.get("/quant2/factors")
@@ -50,11 +53,14 @@ def factors(db: Session = Depends(get_db), user: User = Depends(get_current_user
         st = statuses.get(entry["factor_id"]) or {}
         items.append({**entry, "research_status": st.get("status"),
                       "primary_12m_pooled": st.get("primary_12m_pooled")})
+    exp = fr.latest_experiment(db)
     return {"factor_version": fr.FACTOR_VERSION, "items": items,
             "research_factors": fr.RESEARCH_FACTORS,
-            "status_counts": ((result or {}).get("factor_status") or {})
-            .get("status_counts"),
-            "last_run_id": (result or {}).get("run_id"),
+            "status_counts": None,
+            "last_run_id": exp.id if exp else None,
+            "archive_status": gate.ARCHIVE_STATUS,
+            "gate": gate.gate_payload(
+                gate.FORMAL_SCREENING_RANKING_FACTOR),
             "model_weights": {"qlib": 0, "chronos": 0}}
 
 
@@ -87,7 +93,11 @@ def experiments(limit: int = Query(20, ge=1, le=100),
                 user: User = Depends(get_current_user)):
     rows = db.scalars(select(Quant2FactorExperiment).order_by(
         Quant2FactorExperiment.started_at.desc()).limit(limit)).all()
-    return {"items": [fr._experiment_out(r) for r in rows]}
+    return {"items": [{**fr._experiment_out(r),
+                       "archive_status": gate.ARCHIVE_STATUS,
+                       "gate": gate.archive_payload(
+                           run_id=r.id, kind="factor_experiment")}
+                      for r in rows]}
 
 
 @router.get("/quant2/factors/experiments/{run_id}")
@@ -96,34 +106,44 @@ def experiment_detail(run_id: str, db: Session = Depends(get_db),
     exp = db.get(Quant2FactorExperiment, run_id)
     if exp is None:
         raise HTTPException(404, "experiment not found")
-    return {"experiment": fr._experiment_out(exp), "result": exp.result}
+    return {"experiment": fr._experiment_out(exp), "result": None,
+            "archive_status": gate.ARCHIVE_STATUS,
+            "gate": gate.archive_payload(run_id=exp.id,
+                                         kind="factor_experiment")}
 
 
-@router.post("/quant2/factors/research/run", dependencies=[Depends(require_csrf)])
+@router.post("/quant2/factors/research/run")
 def research_run(body: ResearchRunIn, db: Session = Depends(get_db),
-                 user: User = Depends(get_current_user)):
-    return fr.run_factor_research(db, body.model_dump(), created_by=user.id,
-                                  kind="research")
+                 user: User = Depends(require_operator)):
+    try:
+        return fr.run_factor_research(db, body.model_dump(),
+                                      created_by=user.id, kind="research")
+    except gate.ResearchGateBlocked as exc:
+        raise blocked_http(exc) from None
 
 
-@router.post("/quant2/factors/ablation/run", dependencies=[Depends(require_csrf)])
+@router.post("/quant2/factors/ablation/run")
 def ablation_run(body: ResearchRunIn, db: Session = Depends(get_db),
-                 user: User = Depends(get_current_user)):
-    """Ablation needs the full panel/IC/selection pipeline; runs it and
-    returns the ablation section plus experiment metadata."""
-    result = fr.run_factor_research(db, body.model_dump(), created_by=user.id,
-                                    kind="ablation")
+                 user: User = Depends(require_operator)):
+    try:
+        result = fr.run_factor_research(db, body.model_dump(),
+                                        created_by=user.id, kind="ablation")
+    except gate.ResearchGateBlocked as exc:
+        raise blocked_http(exc) from None
     return {"run_id": result.get("run_id"), "status": result.get("status"),
             "experiment": result.get("experiment"),
             "ablation": result.get("ablation"),
             "reason": result.get("reason")}
 
 
-@router.post("/quant2/factors/experiments", dependencies=[Depends(require_csrf)])
+@router.post("/quant2/factors/experiments")
 def create_experiment(body: ResearchRunIn, db: Session = Depends(get_db),
-                      user: User = Depends(get_current_user)):
-    return fr.run_factor_research(db, body.model_dump(), created_by=user.id,
-                                  kind="research")
+                      user: User = Depends(require_operator)):
+    try:
+        return fr.run_factor_research(db, body.model_dump(),
+                                      created_by=user.id, kind="research")
+    except gate.ResearchGateBlocked as exc:
+        raise blocked_http(exc) from None
 
 
 @router.get("/quant2/factors/{factor_id}")
@@ -135,8 +155,12 @@ def factor_detail(factor_id: str, db: Session = Depends(get_db),
     result = _latest_result(db)
     status = (((result or {}).get("factor_status") or {}).get("factors")
               or {}).get(factor_id)
-    return {**entry, "research": status,
-            "last_run_id": (result or {}).get("run_id")}
+    exp = fr.latest_experiment(db)
+    return {**entry, "research": None,
+            "archive_status": gate.ARCHIVE_STATUS,
+            "gate": gate.gate_payload(
+                gate.FORMAL_SCREENING_RANKING_FACTOR),
+            "last_run_id": exp.id if exp else None}
 
 
 @router.get("/quant2/factors/{factor_id}/ic")

@@ -229,6 +229,7 @@ onUnmounted(() => window.removeEventListener('hashchange', onHashChange))
         <button v-for="t in TABS" :key="t[0]" :class="{ active: tab === t[0] }"
           @click="setTab(t[0])">{{ t[1] }}</button>
       </div>
+      <p class="msg"><b>FORMAL_RESEARCH BLOCKED（D02-B-C01）</b>：因子实验/IC/相关性/消融已在服务端硬阻断；历史实验为 LEGACY_UNVERIFIED 档案元数据。因子注册表仍可浏览。</p>
       <p v-if="message" class="msg">{{ message }}</p>
       <p v-if="notRun" class="msg warn">NOT_RUN：尚无持久化因子研究结果。GET 不重算；请在「组合实验室」运行实验后查看。</p>
 

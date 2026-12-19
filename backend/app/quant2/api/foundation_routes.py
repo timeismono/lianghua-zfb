@@ -11,6 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, require_csrf
+from .gate_deps import require_operator
 from app.config import settings
 from app.database import get_db
 from app.models import (Quant2FundDividend, Quant2FundFeeTier,
@@ -134,7 +135,7 @@ class SyncFundIn(BaseModel):
 
 @router.post("/quant2/foundation/sync/enrich")
 def sync_enrich(body: SyncFundIn, db: Session = Depends(get_db),
-                _=Depends(require_csrf)):
+                user: User = Depends(require_operator)):
     if not valid_fund_code(body.code):
         raise HTTPException(422, "invalid fund code")
     return svc.enrich_fund(db, _provider(), body.code)
@@ -142,7 +143,7 @@ def sync_enrich(body: SyncFundIn, db: Session = Depends(get_db),
 
 @router.post("/quant2/foundation/sync/dividends-fees")
 def sync_dividends_fees(body: SyncFundIn, db: Session = Depends(get_db),
-                        _=Depends(require_csrf)):
+                        user: User = Depends(require_operator)):
     if not valid_fund_code(body.code):
         raise HTTPException(422, "invalid fund code")
     provider, now = _provider(), datetime.now(timezone.utc)

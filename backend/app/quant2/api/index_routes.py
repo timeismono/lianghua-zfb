@@ -11,6 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, require_csrf
+from .gate_deps import require_operator
 from app.config import settings
 from app.database import get_db
 from app.models import Quant2IndexProfile, Quant2IndexProviderAlias, User
@@ -114,7 +115,7 @@ def quality(index_id: str, db: Session = Depends(get_db),
 
 
 @router.post("/quant2/index-foundation/seed")
-def seed(db: Session = Depends(get_db), _=Depends(require_csrf)):
+def seed(db: Session = Depends(get_db), user: User = Depends(require_operator)):
     return svc.seed_profiles(db, observed_at=datetime.now(timezone.utc))
 
 
@@ -125,7 +126,7 @@ class CollectIn(BaseModel):
 
 @router.post("/quant2/index-foundation/collect")
 def collect(body: CollectIn, db: Session = Depends(get_db),
-            _=Depends(require_csrf)):
+            user: User = Depends(require_operator)):
     if not settings.akshare_enabled:
         raise HTTPException(409, "AKSHARE_ENABLED=false; collect disabled")
     try:

@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 from app.models import (Quant2FactorStabilityRun, Quant2Fund,
                         Quant2FundConfidenceSnapshot, Quant2FundNav,
                         Quant2ValidationRun)
+from . import research_gate_service as gate
 
 LEVELS = ("INSUFFICIENT", "LOW", "MEDIUM", "HIGH")
 _PROTECTED_SUFFIX = ("ETF", "LOF", "QDII", "FOF", "REIT", "REITS")
@@ -80,8 +81,9 @@ def confidence_for(coverage: dict, peer_entity_count: int, factor_count_: int,
               "factor_count": factor_count_, "validation_status": validation_status,
               "stability": stability if isinstance(stability, (int, float)) else None}
     reasons, caps = [], []
-    if not cov.get("eligible") or samples < 252:
-        return {"level": "INSUFFICIENT", **detail,
+    if not cov.get("legacy_coverage_eligible", cov.get("eligible")) or samples < 252:
+        return {"level": "INSUFFICIENT", "formal_research_eligible": False,
+                "archive_status": gate.ARCHIVE_STATUS, **detail,
                 "reasons": cov.get("exclusion_reasons") or [f"samples {samples} < 252"],
                 "caps": ["not eligible for formal scoring"]}
     points = 0
@@ -139,7 +141,10 @@ def confidence_for(coverage: dict, peer_entity_count: int, factor_count_: int,
         cap("MEDIUM", "样本<504，最高 MEDIUM")
     if factor_count_ < 5:
         cap("LOW", "有效因子<5，最高 LOW")
-    return {"level": level, "points": points, **detail, "reasons": reasons, "caps": caps}
+    return {"level": level, "points": points, **detail, "reasons": reasons,
+            "caps": caps, "formal_research_eligible": False,
+            "archive_status": gate.ARCHIVE_STATUS,
+            "gate": gate.gate_payload(gate.QUALITY_DIAGNOSTIC)}
 
 
 def cost_analysis(fund: Quant2Fund, factors: dict | None = None,
@@ -180,6 +185,8 @@ def cost_analysis(fund: Quant2Fund, factors: dict | None = None,
 
 # --- shared loaders -------------------------------------------------------
 def _eligible_items(db: Session, as_of: date, relax_stale: bool = True) -> list[dict]:
+    gate.require_formal(gate.FORMAL_SCREENING_RANKING_FACTOR, cutoff=as_of,
+                        reason_codes=("LEGACY_NAV_NOT_PIT",))
     from . import screener_service as svc
     funds = db.scalars(select(Quant2Fund)).all()
     agg = svc._nav_aggregates(db)
@@ -191,7 +198,7 @@ def _eligible_items(db: Session, as_of: date, relax_stale: bool = True) -> list[
             continue
         cov = svc.coverage(f, a["count"], a["first"], a["last"],
                            a["acc_missing"] == 0, a["warnings"], as_of, gates=gates)
-        if not cov["eligible"]:
+        if not cov["legacy_coverage_eligible"]:
             continue
         rows = db.scalars(select(Quant2FundNav).where(
             Quant2FundNav.fund_code == f.code, Quant2FundNav.nav_date <= as_of)
@@ -389,6 +396,8 @@ def _regime_analysis(db: Session, items: list[dict], max_cutoffs: int = 8) -> di
 
 
 def stability_analysis(db: Session, as_of: date | None = None) -> dict:
+    gate.require_formal(gate.FORMAL_SCREENING_RANKING_FACTOR, cutoff=as_of,
+                        reason_codes=("LEGACY_NAV_NOT_PIT",))
     from . import screener_service as svc
     if as_of is None:
         as_of = db.scalar(select(func.max(Quant2FundNav.nav_date))) or date.today()
@@ -655,6 +664,9 @@ def _summarize_windows(windows: list[dict]) -> dict:
 def validation_v2(db: Session, horizon_days: int = 365, lags=(2, 3, 5),
                   min_funds: int = 10, bootstrap_iterations: int = 500,
                   seed: int = 42, max_cutoffs: int = 8) -> dict:
+    gate.require_formal(gate.FORMAL_BACKTEST_MODEL,
+                        reason_codes=("LEGACY_NAV_NOT_PIT",
+                                      "ASSUMED_LAG_NOT_PIT"))
     """Expanded walk-forward: strict time order, ASSUMED_AVAILABLE_AT lag
     sensitivity, entity dedupe, benchmarks, turnover, cost, bootstrap CI.
     Cutoffs capped at the most recent `max_cutoffs` year-ends for runtime
@@ -753,7 +765,7 @@ def coverage_detail(db: Session, as_of: date | None = None) -> dict:
         cat_entities[cov["category"]].add(key)
         if a["count"] > 0:
             with_nav += 1
-        if cov["eligible"]:
+        if cov["legacy_coverage_eligible"]:
             eligible += 1
             cat_eligible[cov["category"]] += 1
             eligible_entities.add(key)
@@ -770,9 +782,12 @@ def coverage_detail(db: Session, as_of: date | None = None) -> dict:
     return {"as_of": str(as_of), "total_funds": len(funds), "with_nav_history": with_nav,
             "without_nav_history": len(funds) - with_nav,
             "nav_records": sum(a["count"] for a in agg.values()),
-            "eligible_for_scoring": eligible, "insufficient_data": len(funds) - eligible,
+            "eligible_for_scoring": 0,
+            "legacy_coverage_eligible": eligible,
+            "insufficient_data": len(funds) - eligible,
             "independent_entities": len(entities),
-            "eligible_entities": len(eligible_entities),
+            "eligible_entities": 0,  # formal (C01 gate)
+            "legacy_eligible_entities": len(eligible_entities),
             "grades": {g: grades.get(g, 0) for g in "ABCD"},
             "categories": {c: {"funds": cats.get(c, 0), "eligible": cat_eligible.get(c, 0),
                                "entities": len(cat_entities.get(c, ()))}
@@ -784,12 +799,16 @@ def coverage_detail(db: Session, as_of: date | None = None) -> dict:
                           "progress_pct": round(100 * done / (done + queue), 1)
                           if done + queue else None},
             "status_counts": dict(Counter((f.status or "unknown") for f in funds)),
-            "note": "档案数≠可评分基金数；A/C 份额按底层主体去重后计独立样本。"}
+            "gate": gate.gate_payload(gate.QUALITY_DIAGNOSTIC),
+            "note": "Legacy 覆盖诊断（LEGACY_UNVERIFIED）；正式评分 BLOCKED。"
+                    "A/C 份额按底层主体去重后计独立样本。"}
 
 
 # --- persistence wrappers ---------------------------------------------------
 def run_stability(db: Session, as_of: date | None = None,
                   created_by: str | None = None) -> Quant2FactorStabilityRun:
+    gate.require_formal(gate.FORMAL_SCREENING_RANKING_FACTOR, cutoff=as_of,
+                        reason_codes=("LEGACY_NAV_NOT_PIT",))
     run = Quant2FactorStabilityRun(status="RUNNING", as_of_date=as_of,
                                    params={"as_of": str(as_of) if as_of else None},
                                    created_by=created_by)
@@ -838,6 +857,9 @@ def _snapshot_confidence(db: Session, stability_result: dict) -> None:
 
 def run_validation(db: Session, params: dict | None = None,
                    created_by: str | None = None) -> Quant2ValidationRun:
+    gate.require_formal(gate.FORMAL_BACKTEST_MODEL,
+                        reason_codes=("LEGACY_NAV_NOT_PIT",
+                                      "ASSUMED_LAG_NOT_PIT"))
     params = params or {}
     run = Quant2ValidationRun(status="RUNNING", params=params, created_by=created_by)
     db.add(run); db.commit(); db.refresh(run)
@@ -858,21 +880,13 @@ def run_validation(db: Session, params: dict | None = None,
 
 
 def latest_confidence(db: Session, limit: int = 100) -> dict:
-    rows = db.scalars(select(Quant2FundConfidenceSnapshot).order_by(
-        Quant2FundConfidenceSnapshot.created_at.desc(),
-        Quant2FundConfidenceSnapshot.id.desc()).limit(5000)).all()
-    seen, items = set(), []
-    for r in rows:
-        if r.fund_code in seen:
-            continue
-        seen.add(r.fund_code)
-        items.append({"fund_code": r.fund_code, "as_of_date": str(r.as_of_date),
-                      "level": r.level, "entity_key": r.entity_key,
-                      "peer_entity_count": r.peer_entity_count,
-                      "factor_count": r.factor_count,
-                      "validation_status": r.validation_status, "detail": r.detail})
-    counts = Counter(i["level"] for i in items)
-    return {"status": "COMPLETED" if items else "NOT_RUN",
-            "counts": {lv: counts.get(lv, 0) for lv in LEVELS},
-            "total": len(items), "items": items[:limit],
-            "note": None if items else "尚无可信度快照：先运行筛选或稳定性分析。"}
+    """Persisted legacy confidence: archive metadata only (C01); levels
+    are never re-served as formal confidence/research results."""
+    total = db.scalar(select(func.count()).select_from(
+        Quant2FundConfidenceSnapshot)) or 0
+    return {"status": "BLOCKED" if total else "NOT_RUN",
+            "counts": {}, "total": 0, "items": [],
+            "archived_snapshots": int(total),
+            "archive_status": gate.ARCHIVE_STATUS,
+            "gate": gate.archive_payload(kind="confidence_snapshot"),
+            "note": "历史置信度已归档 LEGACY_UNVERIFIED；正式研究 BLOCKED。"}

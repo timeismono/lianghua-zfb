@@ -25,6 +25,7 @@ from sqlalchemy.orm import Session
 from app import quant_data
 from app.config import settings
 from app.models import BenchmarkObservation, Fund, QuantForecast, QuantJob, QuantModelVersion
+from app.quant2.services import research_gate_service as gate
 
 MODEL_REGISTRY = {
     "qlib_lgbm": {
@@ -72,13 +73,15 @@ def _worker_url(model_key: str) -> str:
 def build_snapshot(db: Session, owner_id: str, fund_id: str, cutoff: datetime,
                    cadence: str, benchmark_code: str | None) -> dict:
     """Authorised, cutoff-filtered inputs. Raises ValueError on any gate."""
+    gate.require_formal(gate.FORMAL_BACKTEST_MODEL, cutoff=cutoff,
+                        reason_codes=("MODEL_INPUT_BLOCKED",))
     points = quant_data.series(db, fund_id, cutoff, cadence)
     benchmark = []
     if benchmark_code:
         rows = db.scalars(select(BenchmarkObservation).where(
             BenchmarkObservation.owner_id == owner_id,
             BenchmarkObservation.index_code == benchmark_code,
-            BenchmarkObservation.available_at <= cutoff,
+            BenchmarkObservation.available_at < cutoff,
         ).order_by(BenchmarkObservation.observation_date)).all()
         previous = None
         for row in rows:
@@ -110,6 +113,11 @@ def snapshot_hash(snapshot: dict) -> str:
 
 def create_job(db: Session, owner_id: str, payload) -> tuple[QuantJob, bool]:
     """Returns (job, created). Idempotency-Key replay returns the same job."""
+    # C01: formal forecast/backtest creation hard-blocked before any
+    # snapshot/idempotency replay can resurrect a legacy job.
+    gate.require_formal(gate.FORMAL_BACKTEST_MODEL,
+                        cutoff=getattr(payload, "cutoff_at", None),
+                        reason_codes=("MODEL_INPUT_BLOCKED",))
     if payload.idempotency_key:
         existing = db.scalar(select(QuantJob).where(
             QuantJob.owner_id == owner_id,
@@ -148,6 +156,8 @@ def claim_next_job(db: Session, now: datetime | None = None) -> QuantJob | None:
     never claim the same row. SQLite (tests) has no row locks; the status
     transition is still a single conditional UPDATE.
     """
+    gate.require_formal(gate.FORMAL_BACKTEST_MODEL,
+                        reason_codes=("QUEUED_JOB_BLOCKED",))
     now = now or datetime.now(timezone.utc)
     stale_before = now - timedelta(seconds=settings.quant_job_stale_seconds)
     db.execute(update(QuantJob).where(
@@ -259,6 +269,10 @@ def _model_version(db: Session, job: QuantJob, result: dict) -> QuantModelVersio
 
 def process_job(db: Session, job: QuantJob, worker_client=None) -> QuantJob:
     """Run one claimed job. Failure is recorded, never raised to callers."""
+    gate.require_formal(gate.FORMAL_BACKTEST_MODEL,
+                        cutoff=getattr(job, "cutoff_at", None),
+                        data_snapshot_hash=getattr(job, "snapshot_hash", None),
+                        reason_codes=("QUEUED_JOB_BLOCKED",))
     try:
         snapshot = job.snapshot or {}
         payload = {
@@ -310,7 +324,12 @@ def process_job(db: Session, job: QuantJob, worker_client=None) -> QuantJob:
 
 
 def run_once(db: Session, worker_client=None) -> QuantJob | None:
-    job = claim_next_job(db)
+    """Background entry: gate-blocked queue is a no-op (job stays
+    queued/archived, worker never called, no forecast persisted)."""
+    try:
+        job = claim_next_job(db)
+    except gate.ResearchGateBlocked:
+        return None
     if job is None:
         return None
     return process_job(db, job, worker_client=worker_client)

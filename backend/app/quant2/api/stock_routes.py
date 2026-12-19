@@ -10,6 +10,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, require_csrf
+from .gate_deps import require_operator
 from app.config import settings
 from app.database import get_db
 from app.models import User
@@ -132,7 +133,7 @@ class CollectIn(BaseModel):
 
 @router.post("/quant2/stock-adjustment/collect")
 def collect(body: CollectIn, db: Session = Depends(get_db),
-            _=Depends(require_csrf)):
+            user: User = Depends(require_operator)):
     if not settings.akshare_enabled:
         raise HTTPException(409, "AKSHARE_ENABLED=false; collect disabled")
     try:

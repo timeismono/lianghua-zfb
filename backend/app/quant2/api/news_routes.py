@@ -11,6 +11,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from app.api.deps import get_current_user, require_csrf
+from .gate_deps import require_operator
+from ..services import research_gate_service as gate
 from app.config import settings
 from app.database import get_db
 from app.models import (Quant2Etf, Quant2Fund, Quant2FundHolding, Quant2Index,
@@ -127,7 +129,7 @@ class CrossCheckIn(BaseModel):
 
 @router.post("/quant2/market/cross-check")
 def market_cross_check(body: CrossCheckIn, db: Session = Depends(get_db),
-                       user: User = Depends(get_current_user), _=Depends(require_csrf)):
+                       user: User = Depends(require_operator)):
     """AKShare vs Baostock same-symbol daily bars; conflicts flagged, never merged."""
     end = date.today(); start = end - timedelta(days=body.days)
     results, errors = {}, {}
@@ -401,8 +403,7 @@ def news_detail(news_id: str, db: Session = Depends(get_db),
 
 @router.post("/quant2/news/time-quality/backfill-legacy-links")
 def news_backfill_legacy_links(db: Session = Depends(get_db),
-                               user: User = Depends(get_current_user),
-                               _=Depends(require_csrf)):
+                               user: User = Depends(require_operator)):
     """Repair legacy NULL available_at links by the credible rule only
     (mentions -> fetched_at; UNKNOWN_DISCLOSED_ON stays NULL)."""
     return time_engine.backfill_legacy_link_availability(db)
@@ -415,13 +416,15 @@ def news_fund_impact(fund_code: str, limit: int = Query(50, ge=1, le=200),
         Quant2NewsFundImpact.fund_code == fund_code).order_by(
         Quant2NewsFundImpact.created_at.desc()).limit(limit)))
     return {"fund_code": fund_code, "research_only": True,
+            "formal_research_eligible": False,
+            "gate": gate.gate_payload(gate.QUALITY_DIAGNOSTIC),
             "disclaimer": "research impact score; not formal scoring, "
                           "not a trading signal",
             "items": [{"news_id": r.news_id, "security_id": r.security_id,
                        "industry": r.industry, "direction": r.direction,
                        "impact_score": dec(r.impact_score),
                        "confidence": dec(r.confidence),
-                       "signal_eligible": r.signal_eligible,
+                       "signal_eligible": False,
                        "components": r.components,
                        "signal_created_at": iso(r.signal_created_at),
                        "available_at": iso(r.available_at),
@@ -468,7 +471,7 @@ class CollectIn(BaseModel):
 
 @router.post("/quant2/news/collection/run")
 def collection_run(body: CollectIn, db: Session = Depends(get_db),
-                   user: User = Depends(get_current_user), _=Depends(require_csrf)):
+                   user: User = Depends(require_operator)):
     if not settings.news_enabled:
         raise HTTPException(409, "NEWS_ENABLED=false; collection disabled")
     running = db.scalar(select(Quant2NewsFetchRun).where(
@@ -563,8 +566,7 @@ def collection_run(body: CollectIn, db: Session = Depends(get_db),
                 "cooldown_until": (src.detail or {}).get("cooldown_until")}
 
 @router.post("/quant2/news/collection/pause")
-def collection_pause(db: Session = Depends(get_db), user: User = Depends(get_current_user),
-                     _=Depends(require_csrf)):
+def collection_pause(db: Session = Depends(get_db), user: User = Depends(require_operator)):
     # Scheduler is default-off and collection is synchronous per run; pause is
     # an explicit state marker for sources (no background loop to kill).
     for s in db.scalars(select(Quant2NewsSource)):
@@ -573,8 +575,7 @@ def collection_pause(db: Session = Depends(get_db), user: User = Depends(get_cur
     return {"status": "paused", "scheduler_enabled": settings.news_scheduler_enabled}
 
 @router.post("/quant2/news/collection/resume")
-def collection_resume(db: Session = Depends(get_db), user: User = Depends(get_current_user),
-                      _=Depends(require_csrf)):
+def collection_resume(db: Session = Depends(get_db), user: User = Depends(require_operator)):
     if not settings.news_enabled:
         raise HTTPException(409, "NEWS_ENABLED=false; cannot resume")
     for s in db.scalars(select(Quant2NewsSource)):

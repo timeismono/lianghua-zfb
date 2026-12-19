@@ -609,6 +609,7 @@ def test_b02_api_default_off_and_auth(client, monkeypatch):
     assert r.status_code == 404  # QUANT2_ENABLED default false
     from app.config import settings
     monkeypatch.setattr(settings, "quant2_enabled", True)
+    monkeypatch.setattr(settings, "quality_operator_usernames", "owner")  # C01
     r = client.get("/api/v1/quant2/etf-foundation/coverage")
     assert r.status_code == 200 and r.json()["gate"] == "BLOCKED"
     # mapping POST requires CSRF; idempotent on repeat

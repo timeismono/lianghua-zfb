@@ -16,6 +16,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, require_csrf
+from .gate_deps import require_operator
 from app.config import settings
 from app.database import get_db
 from app.models import User
@@ -115,8 +116,7 @@ class SinaSyncIn(BaseModel):
 
 @router.post("/quant2/calendar/sync/sina")
 def sync_sina(body: SinaSyncIn, db: Session = Depends(get_db),
-              user: User = Depends(get_current_user),
-              csrf: None = Depends(require_csrf)):
+              user: User = Depends(require_operator)):
     if not settings.akshare_enabled:
         raise HTTPException(status_code=409,
                             detail="AKSHARE_ENABLED=false; sync disabled")
@@ -146,8 +146,7 @@ def sync_sina(body: SinaSyncIn, db: Session = Depends(get_db),
 
 @router.post("/quant2/calendar/ingest/official-notice")
 def ingest_official_notice(payload: dict, db: Session = Depends(get_db),
-                           user: User = Depends(get_current_user),
-                           csrf: None = Depends(require_csrf)):
+                           user: User = Depends(require_operator)):
     """R4-03: an official-named payload is only a PENDING candidate.
     It enters the formal calendar only after a designated reviewer
     verifies the announcement evidence (review endpoint below)."""

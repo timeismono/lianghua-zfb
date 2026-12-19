@@ -42,7 +42,7 @@ def adapt(fund, rows, cutoff, cadence):
             raise ValueError("identity mismatch")
         if not allowed("QUANT_SOURCES", q.source) or q.available_at is None:
             raise ValueError("source or disclosure time missing")
-        if q.available_at > cutoff:
+        if q.available_at >= cutoff:  # C01 strict PIT: ==cutoff excluded
             continue
         lag = (q.available_at.astimezone(CST).date() - q.date).days
         if lag < 0:

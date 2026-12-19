@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from app.models import (Quant2Fund, Quant2FundFactorSnapshot, Quant2FundNav,
                         Quant2FundScreeningResult, Quant2ScreeningConfig,
                         Quant2ScreeningRun)
+from . import research_gate_service as gate
 
 CATEGORIES = ("股票型", "混合型", "债券型", "指数型", "ETF", "QDII", "货币型", "FOF", "其他", "UNKNOWN")
 DEFAULT_WEIGHTS = {"risk_adjusted": 30, "risk_control": 25, "stability": 20,
@@ -99,6 +100,9 @@ def max_drawdown(values):
 
 
 def compute_factors(dates: list[date], values: list[float], fund: Quant2Fund | None = None) -> dict:
+    """Pure arithmetic over caller-supplied arrays. Not a data path:
+    it reads no DB, persists nothing and grants no eligibility; every
+    DB/persist/serve consumer is gated (D02-B-C01)."""
     rets = daily_returns(values)
     n = len(rets)
     f: dict = {"samples": n, "basis_points": len(values)}
@@ -222,8 +226,12 @@ def coverage(fund: Quant2Fund, nav_count: int, first: date | None, last: date | 
         grade = "C"
     else:
         grade = "D"
+    # C01: legacy coverage grade is a quality diagnostic only. It is
+    # never formal eligibility (no versioned PIT/B05/B06 evidence).
     return {"category": category, "category_reliability": reliability, "grade": grade,
-            "eligible": eligible, "exclusion_reasons": reasons, "samples": samples,
+            "eligible": False, "formal_research_eligible": False,
+            "legacy_coverage_eligible": eligible,
+            "exclusion_reasons": reasons, "samples": samples,
             "nav_records": nav_count, "first_nav_date": str(first) if first else None,
             "latest_nav_date": str(last) if last else None, "stale_days": stale_days,
             "completeness": round(completeness, 4),
@@ -254,7 +262,9 @@ def _percentile(sorted_vals: list[float], v: float) -> float:
 
 
 def score_peers(items: list[dict], weights: dict, category_weights: dict | None = None) -> None:
-    """items: [{category, factors, ...}] scored in place. Missing factor ->
+    """Pure arithmetic over caller-supplied items (see compute_factors
+    gate boundary); DB/persist/serve ranking paths are BLOCKED.
+    items: [{category, factors, ...}] scored in place. Missing factor ->
     dimension uses available factors; missing dimension -> weights renormalize
     (never zero-filled)."""
     by_cat: dict[str, list[dict]] = defaultdict(list)
@@ -322,17 +332,27 @@ def coverage_summary(db: Session, as_of: date | None = None) -> dict:
                        a["count"] > 0 and a["acc_missing"] == 0, a["warnings"], as_of)
         grades[cov["grade"]] += 1
         cats[cov["category"]] += 1
-        eligible += 1 if cov["eligible"] else 0
+        eligible += 1 if cov["legacy_coverage_eligible"] else 0
     return {"as_of": str(as_of), "total_funds": len(funds),
             "with_nav_history": sum(1 for f in funds if agg.get(f.code, {}).get("count", 0) > 0),
             "nav_records": sum(a["count"] for a in agg.values()),
-            "eligible_for_scoring": eligible, "insufficient_data": len(funds) - eligible,
+            "eligible_for_scoring": 0,
+            "legacy_coverage_eligible": eligible,
+            "insufficient_data": len(funds) - eligible,
             "grades": dict(grades), "categories": dict(cats),
-            "note": "Archive count is not scored-fund count; INSUFFICIENT_DATA funds never enter formal ranking."}
+            "gate": gate.gate_payload(gate.QUALITY_DIAGNOSTIC),
+            "note": "Legacy coverage diagnostic only (LEGACY_UNVERIFIED); "
+                    "formal scoring/ranking is BLOCKED (D02-B-C01)."}
 
 
 def run_screening(db: Session, criteria: dict | None = None, config: Quant2ScreeningConfig | None = None,
                   as_of: date | None = None, created_by: str | None = None) -> Quant2ScreeningRun:
+    # C01 hard block before any read/compute/persistence: legacy
+    # Quant2FundNav (nav_date<=as_of, assumed lag, latest NAV, single
+    # quality_status) can never ground formal screening/ranking.
+    gate.require_formal(gate.FORMAL_SCREENING_RANKING_FACTOR,
+                        cutoff=as_of,
+                        reason_codes=("LEGACY_NAV_NOT_PIT",))
     criteria = criteria or {}
     config = config or get_or_create_default_config(db)
     as_of = as_of or date.today()
@@ -359,7 +379,7 @@ def run_screening(db: Session, criteria: dict | None = None, config: Quant2Scree
             if criteria.get("category") and cov["category"] != criteria["category"]:
                 continue
             base = {"fund": f, "category": cov["category"], "coverage": cov}
-            (items if cov["eligible"] else excluded).append(base)
+            (items if cov["legacy_coverage_eligible"] else excluded).append(base)
         # factors only for eligible funds (series load is bounded by gates)
         for it in items:
             rows = db.scalars(select(Quant2FundNav).where(
@@ -475,7 +495,9 @@ def fund_analysis(db: Session, code: str, as_of: date | None = None) -> dict | N
     cov = coverage(f, agg["count"], agg["first"], agg["last"],
                    agg["count"] > 0 and agg["acc_missing"] == 0, agg["warnings"], as_of)
     dates, values, basis = total_return_series(rows)
-    factors = compute_factors(dates, values, f) if len(values) > 1 else None
+    # C01: raw NAV browse + coverage diagnostic only; factor values
+    # from legacy NAV are formal-factor consumption and stay BLOCKED.
+    factors = None
     # drawdown curve (downsampled to <=400 points)
     dd_curve = []
     peak = -1
@@ -490,11 +512,17 @@ def fund_analysis(db: Session, code: str, as_of: date | None = None) -> dict | N
             "scale_cny": str(f.scale_cny) if f.scale_cny is not None else None,
             "source": f.source, "fetched_at": f.fetched_at.isoformat() if f.fetched_at else None,
             "coverage": cov, "nav_basis": basis, "factors": factors,
+            "gate": gate.gate_payload(gate.RAW_BROWSE, cutoff=as_of,
+                                      reason_codes=("LEGACY_NAV_NOT_PIT",)),
+            "archive_status": gate.ARCHIVE_STATUS,
             "nav_curve": nav_curve, "drawdown_curve": dd_curve[::step],
-            "available_at_basis": "ASSUMED_AVAILABLE_AT (T+2 conservative; real disclosure unknown)"}
+            "available_at_basis": "UNKNOWN (legacy NAV; assumed T+N is not PIT evidence)"}
 
 
 def compare_funds(db: Session, codes: list[str], as_of: date | None = None) -> dict:
+    gate.require_formal(gate.FORMAL_SCREENING_RANKING_FACTOR,
+                        cutoff=as_of,
+                        reason_codes=("LEGACY_NAV_NOT_PIT",))
     as_of = as_of or date.today()
     analyses = [fund_analysis(db, c, as_of) for c in codes]
     analyses = [a for a in analyses if a]
@@ -545,6 +573,9 @@ def _spearman(xs: list[float], ys: list[float]) -> float | None:
 
 def walk_forward_validation(db: Session, horizon_days: int = 365, lag_days: int = ASSUMED_LAG_DAYS,
                             min_funds: int = 10) -> dict:
+    gate.require_formal(gate.FORMAL_BACKTEST_MODEL,
+                        reason_codes=("LEGACY_NAV_NOT_PIT",
+                                      "ASSUMED_LAG_NOT_PIT"))
     """Score eligible funds at yearly cutoffs using only NAV available by then
     (nav_date + lag <= cutoff, ASSUMED_AVAILABLE_AT), compare with forward
     return. Descriptive-score validity check, not a prediction claim."""
@@ -629,24 +660,13 @@ def walk_forward_validation(db: Session, horizon_days: int = 365, lag_days: int 
 
 def research_report(result: Quant2FundScreeningResult, fund: Quant2Fund,
                     factors: dict | None) -> dict:
-    """Templated report over real computed values only (no external LLM)."""
-    cov = result.coverage or {}
-    lines = [f"基金 {fund.code} {fund.name}（{result.category}"
-             f"{'/' + result.share_class + '类' if result.share_class else ''}），"
-             f"数据来源 {fund.source}，覆盖等级 {result.coverage_grade}，"
-             f"净值样本 {cov.get('samples')}，最新净值日 {cov.get('latest_nav_date')}。"]
-    if not result.eligible:
-        lines.append(f"未入选正式排名：{result.exclusion_reason}。")
-    else:
-        lines.append(f"综合评分 {result.composite_score}，同类排名 {result.category_rank}/"
-                     f"{result.category_size}，置信等级 {result.confidence}。")
-        if factors:
-            lines.append(f"历史指标：年化收益 {factors.get('annualized_return')}，"
-                         f"年化波动 {factors.get('annualized_volatility')}，"
-                         f"最大回撤 {factors.get('max_drawdown')}，Sharpe {factors.get('sharpe')}，"
-                         f"近一年收益 {factors.get('return_1y')}。")
-        lines.append("不利因素与观察：历史表现不代表未来；费率/规模/经理等档案字段缺失时不作推断；"
-                     "Qlib/Chronos 决策权重为 0，未参与评分。")
-    return {"fund_code": fund.code, "generated_by": "template-v1 (no external LLM)",
-            "report": "\n".join(lines),
+    """Legacy screening result: archive metadata only (C01). Scores,
+    ranks and confidence are never re-served as a research result."""
+    return {"fund_code": fund.code,
+            "generated_by": "d02-b-c01 archive gate",
+            "report": "历史筛选结果已归档为 LEGACY_UNVERIFIED：正式研究门禁 "
+                      "BLOCKED，不提供评分/排名/置信度作为研究结果。",
+            "gate": gate.archive_payload(run_id=result.run_id,
+                                         kind="screening_result"),
+            "archive_status": gate.ARCHIVE_STATUS,
             "disclaimer": "研究解释，不构成投资建议或买卖信号。"}

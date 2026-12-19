@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from app.api.deps import get_current_user, require_csrf
+from .gate_deps import require_operator
 from app.config import settings
 from app.database import get_db
 from app.models import (Quant2DataQuality, Quant2DataSource, Quant2Etf, Quant2Fund,
@@ -180,18 +181,18 @@ def _guard_codes(codes):
     if bad: raise HTTPException(422, f"Invalid 6-digit codes: {bad}")
 
 @router.post("/quant2/data/sync/funds")
-def sync_funds(body: SyncFundsIn, db: Session = Depends(get_db), _=Depends(require_csrf)):
+def sync_funds(body: SyncFundsIn, db: Session = Depends(get_db), user: User = Depends(require_operator)):
     try: return _run_out(sync_service.upsert_funds(db, _provider(), limit=body.limit))
     except sync_service.SyncLocked as e: raise HTTPException(409, str(e)) from e
 
 @router.post("/quant2/data/sync/nav")
-def sync_nav(body: SyncNavIn, db: Session = Depends(get_db), _=Depends(require_csrf)):
+def sync_nav(body: SyncNavIn, db: Session = Depends(get_db), user: User = Depends(require_operator)):
     _guard_codes(body.codes)
     try: return _run_out(sync_service.sync_nav(db, _provider(), body.codes, body.incremental))
     except sync_service.SyncLocked as e: raise HTTPException(409, str(e)) from e
 
 @router.post("/quant2/data/sync/market")
-def sync_market(body: SyncMarketIn, db: Session = Depends(get_db), _=Depends(require_csrf)):
+def sync_market(body: SyncMarketIn, db: Session = Depends(get_db), user: User = Depends(require_operator)):
     _guard_codes(body.etf_codes + body.index_codes)
     end = date.today(); start = end - timedelta(days=body.days)
     try: return _run_out(sync_service.sync_market(db, _provider(), body.etf_codes, body.index_codes, start, end))
@@ -202,7 +203,7 @@ class SyncHoldingsIn(BaseModel):
     year: int = Field(ge=2000, le=2100)
 
 @router.post("/quant2/data/sync/holdings")
-def sync_holdings(body: SyncHoldingsIn, db: Session = Depends(get_db), _=Depends(require_csrf)):
+def sync_holdings(body: SyncHoldingsIn, db: Session = Depends(get_db), user: User = Depends(require_operator)):
     """Single-fund holdings sync only (S02.3-B): no full-market traversal.
     QUANT2_ENABLED via router dependency (404 when off); AKSHARE_ENABLED via
     _provider() (409 when off); login+CSRF via require_csrf. Upstream
@@ -216,7 +217,7 @@ def sync_holdings(body: SyncHoldingsIn, db: Session = Depends(get_db), _=Depends
         raise HTTPException(409, str(e)) from e
 
 @router.post("/quant2/data/quality/check")
-def quality_check(db: Session = Depends(get_db), _=Depends(require_csrf)):
+def quality_check(db: Session = Depends(get_db), user: User = Depends(require_operator)):
     codes = db.scalars(select(Quant2FundNav.fund_code).distinct()).all()
     findings_total = 0
     for code in codes:
@@ -243,19 +244,19 @@ def nav_batch_status(db: Session = Depends(get_db), user: User = Depends(get_cur
 
 @router.post("/quant2/data/nav-batch/enqueue")
 def nav_batch_enqueue(body: NavBatchEnqueueIn, db: Session = Depends(get_db),
-                      _=Depends(require_csrf)):
+                      user: User = Depends(require_operator)):
     return nav_batch_service.enqueue(db, body.items)
 
 @router.post("/quant2/data/nav-batch/run")
-def nav_batch_run(db: Session = Depends(get_db), _=Depends(require_csrf)):
+def nav_batch_run(db: Session = Depends(get_db), user: User = Depends(require_operator)):
     return nav_batch_service.run_batch(db, _provider())
 
 @router.post("/quant2/data/nav-batch/pause")
-def nav_batch_pause(db: Session = Depends(get_db), _=Depends(require_csrf)):
+def nav_batch_pause(db: Session = Depends(get_db), user: User = Depends(require_operator)):
     return nav_batch_service.set_paused(db, True)
 
 @router.post("/quant2/data/nav-batch/resume")
-def nav_batch_resume(db: Session = Depends(get_db), _=Depends(require_csrf)):
+def nav_batch_resume(db: Session = Depends(get_db), user: User = Depends(require_operator)):
     return nav_batch_service.set_paused(db, False)
 
 

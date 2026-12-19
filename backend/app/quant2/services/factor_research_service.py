@@ -27,6 +27,7 @@ from app.models import (Quant2FactorAblationRun, Quant2FactorCorrelationRun,
                         Quant2FactorRegistry, Quant2Fund, Quant2FundNav)
 from . import screener_service as svc
 from . import validation_service as vsvc
+from . import research_gate_service as gate
 
 FACTOR_VERSION = "factor-registry-v1"
 CONFIG_VERSION = "s022-v1"
@@ -327,6 +328,9 @@ def jacobi_eigenvalues(matrix: list[list[float]], sweeps: int = 60) -> list[floa
 
 # --- point-in-time panel ----------------------------------------------------
 def research_universe(db: Session) -> tuple[list[dict], dict]:
+    gate.require_formal(gate.FORMAL_SCREENING_RANKING_FACTOR,
+                        reason_codes=("LEGACY_NAV_NOT_PIT",
+                                      "ASSUMED_LAG_NOT_PIT"))
     """Funds with NAV history passing research gates (>=252 samples,
     accumulated NAV complete, category known), deduped to one representative
     per underlying entity (A class first, then longest history). Coverage
@@ -398,6 +402,9 @@ def build_panel(db: Session, lag_days: int = svc.ASSUMED_LAG_DAYS,
                 horizons=HORIZONS, frequency: str = "semiannual",
                 max_cutoffs: int = 32, universe: list[dict] | None = None,
                 quality: dict | None = None) -> dict:
+    gate.require_formal(gate.FORMAL_SCREENING_RANKING_FACTOR,
+                        reason_codes=("LEGACY_NAV_NOT_PIT",
+                                      "ASSUMED_LAG_NOT_PIT"))
     """Rows: one per (cutoff, entity) with factor values computed ONLY from
     nav_date+lag<=cutoff history and forward total-return labels per horizon
     (raw, peer-relative; benchmark-relative NOT_COMPUTABLE, no benchmark)."""
@@ -657,6 +664,9 @@ def _ic_for_scope(panel: dict, factor_id: str, horizon: int, scope: str,
 
 def factor_ic_table(panel: dict, horizons=HORIZONS,
                     cutoffs: list[date] | None = None) -> dict:
+    gate.require_formal(gate.FORMAL_SCREENING_RANKING_FACTOR,
+                        reason_codes=("LEGACY_NAV_NOT_PIT",
+                                      "ASSUMED_LAG_NOT_PIT"))
     """Every research factor x horizon x scope, BH-FDR across ALL attempts
     with a p-value in this table (attempt count recorded)."""
     categories = sorted({r["category"] for r in panel["rows"]})
@@ -732,6 +742,9 @@ def _corr_matrices(zrows: list[dict], factor_ids: list[str]):
 
 
 def factor_correlation(panel: dict, ic_table: dict | None = None) -> dict:
+    gate.require_formal(gate.FORMAL_SCREENING_RANKING_FACTOR,
+                        reason_codes=("LEGACY_NAV_NOT_PIT",
+                                      "ASSUMED_LAG_NOT_PIT"))
     rows = [r for r in panel["rows"] if r["category"] != "ETF"]
     if not rows:
         return {"status": "BLOCKED", "reason": "empty panel"}
@@ -972,6 +985,9 @@ SLIM_RULE = ("Pre-declared: train-segment pooled 12m IC only; select factors "
 
 
 def select_slim_factors(train_ic: dict, train_corr_spearman: dict) -> dict:
+    gate.require_formal(gate.FORMAL_SCREENING_RANKING_FACTOR,
+                        reason_codes=("LEGACY_NAV_NOT_PIT",
+                                      "ASSUMED_LAG_NOT_PIT"))
     cands = []
     for fid in RESEARCH_FACTORS:
         r = _ic_lookup(train_ic, fid, PRIMARY_HORIZON)
@@ -999,6 +1015,9 @@ def select_slim_factors(train_ic: dict, train_corr_spearman: dict) -> dict:
 
 
 def ablation_models(panel: dict, slim: dict, top_single: list[str]) -> dict:
+    gate.require_formal(gate.FORMAL_SCREENING_RANKING_FACTOR,
+                        reason_codes=("LEGACY_NAV_NOT_PIT",
+                                      "ASSUMED_LAG_NOT_PIT"))
     rows = panel["rows"]
     models = {
         "A_equal_weight": {"factor_count": 0, "scores": None,
@@ -1054,6 +1073,9 @@ def ablation_models(panel: dict, slim: dict, top_single: list[str]) -> dict:
 
 def run_ablation(panel: dict, models: dict, horizons=(PRIMARY_HORIZON, 182),
                  bootstrap_iterations: int = 300, seed: int = 42) -> dict:
+    gate.require_formal(gate.FORMAL_BACKTEST_MODEL,
+                        reason_codes=("LEGACY_NAV_NOT_PIT",
+                                      "ASSUMED_LAG_NOT_PIT"))
     """Consistent sample: rows where every scored model has a score and the
     label exists (per horizon); A is the equal-weight benchmark on the same
     rows. Primary horizon 12m, secondary 6m."""
@@ -1098,6 +1120,9 @@ def run_ablation(panel: dict, models: dict, horizons=(PRIMARY_HORIZON, 182),
 
 # --- internal-proxy regimes -------------------------------------------------
 def regime_analysis(panel: dict, models: dict) -> dict:
+    gate.require_formal(gate.FORMAL_BACKTEST_MODEL,
+                        reason_codes=("LEGACY_NAV_NOT_PIT",
+                                      "ASSUMED_LAG_NOT_PIT"))
     """Regime proxy built ONLY from information available at each cutoff:
     trailing-365d equal-weight return of sample entities present then, and
     median annualized volatility; high/low vol threshold is the expanding
@@ -1252,6 +1277,9 @@ def _segment_eval(panel, models, cutoffs, bootstrap_iterations, seed):
 
 def nested_validation(db: Session, panel: dict, params: dict,
                       slim: dict, models: dict) -> dict:
+    gate.require_formal(gate.FORMAL_BACKTEST_MODEL,
+                        reason_codes=("LEGACY_NAV_NOT_PIT",
+                                      "ASSUMED_LAG_NOT_PIT"))
     cutoffs = panel["cutoffs"]
     split = split_cutoffs(cutoffs)
     if split["status"] != "COMPLETED":
@@ -1346,6 +1374,9 @@ STATUS_RULES = {
 
 
 def judge_factors(ic_table: dict, correlation: dict, regimes: dict) -> dict:
+    gate.require_formal(gate.FORMAL_SCREENING_RANKING_FACTOR,
+                        reason_codes=("LEGACY_NAV_NOT_PIT",
+                                      "ASSUMED_LAG_NOT_PIT"))
     clusters = correlation.get("clusters_abs_rho_ge_0_7") or []
     reps = correlation.get("cluster_representatives") or {}
     cluster_of = {}
@@ -1464,6 +1495,9 @@ def _sync_registry(db: Session, experiment_id: str | None,
 def run_factor_research(db: Session, params: dict | None = None,
                         created_by: str | None = None,
                         kind: str = "research") -> dict:
+    gate.require_formal(gate.FORMAL_SCREENING_RANKING_FACTOR,
+                        reason_codes=("LEGACY_NAV_NOT_PIT",
+                                      "ASSUMED_LAG_NOT_PIT"))
     """Full S02.2 pipeline, synchronous, persisted. Returns the experiment
     dict (also stored in quant2_factor_experiments.result)."""
     params = dict(params or {})

@@ -149,6 +149,7 @@ def test_holdings_api_gates_and_validation(client, db_session_factory, monkeypat
                     json={"code": "012650", "year": 2025})
     assert r.status_code == 404
     monkeypatch.setattr(settings, "quant2_enabled", True)
+    monkeypatch.setattr(settings, "quality_operator_usernames", "owner")  # C01
     # AKSHARE off -> 409 (after profile check: seed first)
     with _db(db_session_factory) as db:
         _seed_fund(db)

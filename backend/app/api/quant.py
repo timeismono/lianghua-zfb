@@ -21,6 +21,8 @@ from app.database import get_db
 from app import quant_data
 from app.models import (BenchmarkObservation, DailyQuote, Fund, QuantForecast,
                         QuantJob, QuantModelVersion, User, UserSession)
+from app.quant2.api.gate_deps import blocked_http, require_operator
+from app.quant2.services import research_gate_service as gate
 
 
 def require_quant_enabled():
@@ -94,6 +96,9 @@ def _job_out(job: QuantJob) -> dict:
         "duration_seconds": (
             (job.finished_at - job.started_at).total_seconds()
             if job.started_at and job.finished_at else None),
+        "archive_status": gate.ARCHIVE_STATUS,
+        "gate": gate.archive_payload(run_id=job.id, kind="quant_job",
+                                     data_snapshot_hash=job.snapshot_hash),
     }
 
 
@@ -115,6 +120,8 @@ def list_models(_user: User = Depends(get_current_user), db: Session = Depends(g
 def _create(payload: JobCreate, user: User, db: Session, response: Response):
     try:
         job, created = quant_service.create_job(db, user.id, payload)
+    except gate.ResearchGateBlocked as exc:
+        raise blocked_http(exc) from None
     except LookupError:
         raise HTTPException(status_code=404, detail="Fund not found") from None
     except ValueError as exc:
@@ -126,16 +133,14 @@ def _create(payload: JobCreate, user: User, db: Session, response: Response):
 
 @router.post("/quant/jobs")
 def create_job(payload: JobCreate, response: Response,
-               user: User = Depends(get_current_user),
-               _csrf: UserSession = Depends(require_csrf),
+               user: User = Depends(require_operator),
                db: Session = Depends(get_db)):
     return _create(payload, user, db, response)
 
 
 @router.post("/quant/backtests")
 def create_backtest(payload: BacktestCreate, response: Response,
-                    user: User = Depends(get_current_user),
-                    _csrf: UserSession = Depends(require_csrf),
+                    user: User = Depends(require_operator),
                     db: Session = Depends(get_db)):
     return _create(payload, user, db, response)
 
@@ -164,31 +169,22 @@ def get_job(job_id: str, user: User = Depends(get_current_user),
 def fund_forecasts(fund_id: str, job_id: str | None = None,
                    user: User = Depends(get_current_user),
                    db: Session = Depends(get_db)):
+    """Legacy forecasts: archive metadata only, never prediction
+    evidence or model input (D02-B-C01)."""
     stmt = select(QuantJob).where(
         QuantJob.owner_id == user.id, QuantJob.fund_id == fund_id,
         QuantJob.status == "succeeded")
     if job_id:
         stmt = stmt.where(QuantJob.id == job_id)
-    job = db.scalar(stmt.order_by(QuantJob.finished_at.desc(), QuantJob.created_at.desc()).limit(1))
-    if job is None:
-        return {"fund_id": fund_id, "job": None, "forecasts": []}
-    rows = db.scalars(select(QuantForecast).where(
-        QuantForecast.job_id == job.id, QuantForecast.owner_id == user.id,
-    ).order_by(QuantForecast.step)).all()
-    forecasts = []
-    for row in rows:
-        width = (row.q90 - row.q10) if row.q10 is not None and row.q90 is not None else None
-        forecasts.append({
-            "step": row.step,
-            "target_date": row.target_date,
-            "point_value": str(row.point_value) if row.point_value is not None else None,
-            "q10": str(row.q10) if row.q10 is not None else None,
-            "q50": str(row.q50) if row.q50 is not None else None,
-            "q90": str(row.q90) if row.q90 is not None else None,
-            # Labelled risk measure: interquantile width in NAV units.
-            "quantile_width": str(width) if width is not None else None,
-        })
-    return {"fund_id": fund_id, "job": _job_out(job), "forecasts": forecasts}
+    job = db.scalar(stmt.order_by(QuantJob.finished_at.desc(),
+                                  QuantJob.created_at.desc()).limit(1))
+    return {"fund_id": fund_id,
+            "job": _job_out(job) if job else None,
+            "forecasts": [],
+            "archive_status": gate.ARCHIVE_STATUS,
+            "gate": gate.archive_payload(
+                run_id=job.id if job else None, kind="forecast",
+                data_snapshot_hash=job.snapshot_hash if job else None)}
 
 
 def _nav_points(db: Session, fund: Fund) -> list[dict]:
@@ -289,7 +285,9 @@ def fund_nav_stats(fund_id: str, limit: int = 500,
         "accumulated_nav": p["accumulated_nav"],
         "available_at": p["available_at"], "source": p["source"],
     } for p in points[-limit:]]
-    return {"fund_id": fund_id, "stats": stats, "series": series}
+    return {"fund_id": fund_id, "stats": stats, "series": series,
+            "gate": gate.gate_payload(gate.RAW_BROWSE),
+            "archive_status": gate.ARCHIVE_STATUS}
 
 
 def _pinball(actual: float, quantile_value: float, tau: float) -> float:
@@ -372,18 +370,21 @@ def quant_validation(user: User = Depends(get_current_user),
             "horizon": job.horizon, "snapshot_last_date": snapshot_last,
             "nav_basis": basis, "forecast_steps": len(forecasts),
             "matured_steps": matured,
-            "state": ("scored" if matured >= len(forecasts) and forecasts
-                      else "partial" if matured else "pending"),
-            "scoring": scoring,
+            "state": "ARCHIVED",
+            "scoring": None,
+            "archive_status": gate.ARCHIVE_STATUS,
+            "gate": gate.archive_payload(run_id=job.id,
+                                         kind="quant_validation",
+                                         data_snapshot_hash=job.snapshot_hash),
             "created_at": job.created_at, "finished_at": job.finished_at,
         })
-    return {"jobs": results}
+    return {"jobs": results,
+            "gate": gate.archive_payload(kind="quant_validation")}
 
 
 @router.post("/quant/benchmarks", status_code=status.HTTP_201_CREATED)
 def import_benchmarks(payload: BenchmarkImport,
-                      user: User = Depends(get_current_user),
-                      _csrf: UserSession = Depends(require_csrf),
+                      user: User = Depends(require_operator),
                       db: Session = Depends(get_db)):
     """Import owner-supplied authorised benchmark index observations.
 

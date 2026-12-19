@@ -63,12 +63,15 @@ def test_total_return_basis_and_dividend():
 def test_coverage_gates():
     as_of = date(2026, 12, 16)
     cov = svc.coverage(_fund(), 0, None, None, False, 0, as_of)
+    # C01: coverage grade is diagnostic only, never formal eligibility.
     assert cov["grade"] == "D" and not cov["eligible"]
+    assert cov["formal_research_eligible"] is False
     assert any("INSUFFICIENT_DATA" in r for r in cov["exclusion_reasons"])
     cov2 = svc.coverage(_fund(), 800, date(2023, 10, 2), date(2026, 12, 15), True, 0, as_of)
-    assert cov2["eligible"] and cov2["grade"] in ("A", "B")
+    assert cov2["legacy_coverage_eligible"] and not cov2["eligible"]
+    assert cov2["grade"] in ("A", "B")
     stale = svc.coverage(_fund(), 800, date(2022, 10, 2), date(2026, 1, 1), True, 0, as_of)
-    assert not stale["eligible"]
+    assert not stale["legacy_coverage_eligible"] and not stale["eligible"]
 
 
 def test_scoring_peer_percentile_and_missing_factor():
@@ -98,49 +101,52 @@ def _seed(db, code, ftype="混合型", share="A", n=800, drift=0.0004):
 
 
 def test_run_screening_and_exclusions(db_session_factory):
+    # C01 expected change: formal screening hard-blocked at service
+    # layer; no run/result/snapshot persisted (DB checked).
+    from app.quant2.services import research_gate_service as gate
+    from app.models import Quant2FundScreeningResult, Quant2ScreeningRun
     with db_session_factory() as db:
         last = _seed(db, "110011", drift=0.0006)
         _seed(db, "000001", drift=0.0001)
         db.add(_fund("999999"))  # archive only, no NAV
         db.commit()
-        run = svc.run_screening(db, {}, as_of=last + timedelta(days=1))
-        assert run.status == "COMPLETED" and run.scored == 2 and run.excluded == 1
-        # reproducible: rerun same criteria -> same scores
-        run2 = svc.run_screening(db, {}, as_of=last + timedelta(days=1))
-        from app.models import Quant2FundScreeningResult
-        s1 = {r.fund_code: r.composite_score for r in db.query(Quant2FundScreeningResult)
-              .filter_by(run_id=run.id, eligible=True)}
-        s2 = {r.fund_code: r.composite_score for r in db.query(Quant2FundScreeningResult)
-              .filter_by(run_id=run2.id, eligible=True)}
-        assert s1 == s2
+        for _ in range(2):  # rerun/replay also blocked, reproducible
+            with pytest.raises(gate.ResearchGateBlocked):
+                svc.run_screening(db, {}, as_of=last + timedelta(days=1))
+        assert db.query(Quant2ScreeningRun).count() == 0
+        assert db.query(Quant2FundScreeningResult).count() == 0
 
 
 def test_validation_blocked_with_few_funds(db_session_factory):
+    from app.quant2.services import research_gate_service as gate
     with db_session_factory() as db:
         _seed(db, "110011")
-        out = svc.walk_forward_validation(db)
-        assert out["status"] == "BLOCKED" and out["model_weights"] == {"qlib": 0, "chronos": 0}
-        assert "ASSUMED_AVAILABLE_AT" in out["method"]
+        with pytest.raises(gate.ResearchGateBlocked) as exc:
+            svc.walk_forward_validation(db)
+        assert exc.value.gate["gate_status"] == "BLOCKED"
 
 
 def test_api_disabled_and_enabled(client, db_session_factory, monkeypatch):
     login(client)
     assert client.get("/api/v1/quant2/screener/status").status_code == 404
     monkeypatch.setattr(settings, "quant2_enabled", True)
+    monkeypatch.setattr(settings, "quality_operator_usernames", "owner")
     with db_session_factory() as db:
         last = _seed(db, "110011", drift=0.0006)
         _seed(db, "000001", drift=0.0001)
     r = client.get("/api/v1/quant2/screener/coverage")
     assert r.status_code == 200 and r.json()["total_funds"] == 2
+    assert r.json()["eligible_for_scoring"] == 0  # C01 formal gate
     csrf = client.cookies.get("pfm_csrf")
     headers = {"X-CSRF-Token": csrf} if csrf else {}
     r = client.post("/api/v1/quant2/screener/run",
                     json={"criteria": {}, "as_of_date": str(last + timedelta(days=1))},
                     headers=headers)
-    assert r.status_code == 200
-    if True:
-        assert r.json()["scored"] == 2
-        rank = client.get("/api/v1/quant2/screener/rankings").json()
-        assert rank["total"] == 2
-        ana = client.get("/api/v1/quant2/screener/funds/110011/analysis").json()
-        assert ana["factors"]["samples"] == 799 and "research_report" in ana
+    assert r.status_code == 403 and "FORMAL_RESEARCH_BLOCKED" in r.text
+    rank = client.get("/api/v1/quant2/screener/rankings").json()
+    assert rank["total"] == 0 and rank["items"] == []
+    assert rank["archive_status"] == "LEGACY_UNVERIFIED"
+    ana = client.get("/api/v1/quant2/screener/funds/110011/analysis").json()
+    assert ana["factors"] is None and ana["nav_curve"]
+    assert "research_report" not in ana or ana["research_report"] is None or \
+        "LEGACY_UNVERIFIED" in str(ana.get("research_report"))

@@ -29,6 +29,9 @@ def enabled(monkeypatch):
     monkeypatch.setenv("QUANT_ENABLED", "true")
     monkeypatch.setenv("QUANT_FUNDS", "F1")
     monkeypatch.setenv("QUANT_SOURCES", "fixture")
+    # C01: research writes also need operator allowlist.
+    from app.config import settings
+    monkeypatch.setattr(settings, "quality_operator_usernames", "owner")
 
 
 def _headers(client):
@@ -64,60 +67,64 @@ def test_auth_csrf_and_validation(client, db_session_factory, enabled):
     assert client.post("/api/v1/quant/jobs", json=_payload()).status_code == 403  # CSRF
     headers = _headers(client)
     for bad in (_payload(horizon=0), _payload(horizon=61), _payload(model_key="gpt"),
-                _payload(url="http://evil.example"), _payload(fund_id="NOPE"),
+                _payload(url="http://evil.example"),
                 _payload(cutoff_at="2024-03-01T00:00:00")):  # naive cutoff
         assert client.post("/api/v1/quant/jobs", headers=headers, json=bad).status_code in (404, 422)
-    # Baseline needs >=120 disclosures; 40 must fail fast, not queue a doomed job.
-    response = client.post("/api/v1/quant/jobs", headers=headers,
-                           json=_payload(model_key="qlib_lgbm"))
-    assert response.status_code == 422 and "insufficient_history" in response.json()["detail"]
+    # C01: even a valid operator request hits the formal model gate
+    # before fund/history checks; nothing is queued.
+    for payload in (_payload(fund_id="NOPE"),
+                    _payload(model_key="qlib_lgbm")):
+        response = client.post("/api/v1/quant/jobs", headers=headers,
+                               json=payload)
+        assert response.status_code == 403, response.text
+        assert "FORMAL_RESEARCH_BLOCKED" in response.text
 
 
 def test_job_lifecycle_idempotency_and_owner_isolation(client, db_session_factory, enabled):
+    # C01: job creation/idempotency replay/queue execution all blocked;
+    # a directly-seeded legacy succeeded job is archive metadata only
+    # and owner-isolated.
+    from app.models import QuantForecast, User
     with db_session_factory() as db:
         seed_fund(db)
+        owner = db.query(User).filter_by(username="owner").one()
+        job = QuantJob(owner_id=owner.id, fund_id="F1", share_class="A",
+                       model_key="chronos3_mini", status="succeeded",
+                       horizon=20, cadence="daily",
+                       cutoff_at=datetime(2024, 2, 15, tzinfo=timezone.utc),
+                       params={}, snapshot={"series": [{}] * 40},
+                       snapshot_hash="a" * 64)
+        db.add(job)
+        db.flush()
+        db.add(QuantForecast(job_id=job.id, owner_id=owner.id, fund_id="F1",
+                             share_class="A", step=1, point_value="1.1",
+                             q10="1.0", q50="1.1", q90="1.25"))
+        db.commit()
+        job_id = job.id
     login(client)
     headers = _headers(client)
-    created = client.post("/api/v1/quant/jobs", headers=headers,
-                          json=_payload(idempotency_key="job-1"))
-    assert created.status_code == 201
-    job = created.json()
-    assert job["status"] == "pending" and job["horizon"] == 20
-    assert job["snapshot_points"] == 40 and len(job["snapshot_hash"]) == 64
-    replay = client.post("/api/v1/quant/jobs", headers=headers,
-                         json=_payload(idempotency_key="job-1"))
-    assert replay.status_code == 200 and replay.json()["id"] == job["id"]
-
-    def stub_worker(model_key, payload):
-        assert model_key == "chronos3_mini" and len(payload["series"]) == 40
-        assert "url" not in payload and "path" not in payload
-        return {
-            "model_version": "chronos-3-mini@5cb6b99",
-            "forecasts": [{"step": s, "q10": 1.0, "q50": 1.1, "q90": 1.25}
-                          for s in range(1, payload["horizon"] + 1)],
-            "evaluation": {"note": "stub"},
-            "risk": {"quantile_width_last": 0.25},
-            "elapsed_ms": 12.5,
-        }
-
+    for _ in range(2):  # create + idempotency replay both blocked
+        created = client.post("/api/v1/quant/jobs", headers=headers,
+                              json=_payload(idempotency_key="job-1"))
+        assert created.status_code == 403
+        assert "FORMAL_RESEARCH_BLOCKED" in created.text
+    called = []
     with db_session_factory() as db:
-        done = quant_service.run_once(db, worker_client=stub_worker)
-        assert done.status == "succeeded" and done.attempts == 1
-        assert done.evaluation["risk"]["quantile_width_last"] == 0.25
-    fetched = client.get(f"/api/v1/quant/jobs/{job['id']}").json()
-    assert fetched["status"] == "succeeded"
+        assert quant_service.run_once(
+            db, worker_client=lambda *a: called.append(a)) is None
+        assert db.query(QuantJob).count() == 1  # only seeded legacy row
+    assert called == []
+    fetched = client.get(f"/api/v1/quant/jobs/{job_id}").json()
+    assert fetched["archive_status"] == "LEGACY_UNVERIFIED"
     listed = client.get("/api/v1/quant/jobs").json()
-    assert [row["id"] for row in listed] == [job["id"]]
-    assert listed[0]["snapshot_points"] == 40
+    assert [row["id"] for row in listed] == [job_id]
     forecasts = client.get("/api/v1/funds/F1/forecasts").json()
-    assert len(forecasts["forecasts"]) == 20
-    assert forecasts["forecasts"][0]["quantile_width"] == "0.25000000"
-
-    # Another user cannot see the job or its forecasts.
+    assert forecasts["forecasts"] == []
+    assert forecasts["archive_status"] == "LEGACY_UNVERIFIED"
     client.post("/api/v1/auth/logout", headers=headers)
     assert client.post("/api/v1/auth/login", json={
         "username": "other", "password": "OtherPassword!2026"}).status_code == 200
-    assert client.get(f"/api/v1/quant/jobs/{job['id']}").status_code == 404
+    assert client.get(f"/api/v1/quant/jobs/{job_id}").status_code == 404
     assert client.get("/api/v1/quant/jobs").json() == []
     assert client.get("/api/v1/funds/F1/forecasts").json()["forecasts"] == []
 
@@ -128,16 +135,11 @@ def test_worker_failure_is_isolated_and_backtest_type(client, db_session_factory
     login(client)
     headers = _headers(client)
     created = client.post("/api/v1/quant/backtests", headers=headers, json=_payload())
-    assert created.status_code == 201 and created.json()["job_type"] == "backtest"
-
-    def failing_worker(model_key, payload):
-        raise RuntimeError("inference_unavailable: worker unreachable (URLError)")
-
+    assert created.status_code == 403
+    assert "FORMAL_RESEARCH_BLOCKED" in created.text
     with db_session_factory() as db:
-        done = quant_service.run_once(db, worker_client=failing_worker)
-        assert done.status == "failed"
-        assert done.failure_reason.startswith("inference_unavailable")
-    # Main API is unaffected by the quant failure.
+        assert quant_service.run_once(db) is None
+        assert db.query(QuantJob).count() == 0
     assert client.get("/health").json() == {"status": "ok"}
     assert client.get("/api/v1/quant/models").status_code == 200
     assert client.get("/api/v1/funds").status_code == 200
@@ -157,8 +159,12 @@ def test_stale_claim_recovery(db_session_factory, enabled):
                        claimed_at=datetime.now(timezone.utc) - timedelta(hours=2))
         db.add(job)
         db.commit()
-        claimed = quant_service.claim_next_job(db)
-        assert claimed is not None and claimed.id == job.id and claimed.attempts == 2
+        # C01: stale/queued jobs are never claimed for execution.
+        from app.quant2.services import research_gate_service as gate
+        with pytest.raises(gate.ResearchGateBlocked):
+            quant_service.claim_next_job(db)
+        db.refresh(job)
+        assert job.status == "running" and job.attempts == 1
 
 
 def _bench_obs(day_offset=0, **overrides):
@@ -242,9 +248,9 @@ def test_validation_pending_then_partial_scoring(client, db_session_factory, ena
     login(client)
     # No disclosures after snapshot last date yet -> pending, unscored.
     body = client.get("/api/v1/quant/validation").json()
-    assert body["jobs"][0]["state"] == "pending"
-    assert body["jobs"][0]["matured_steps"] == 0
+    assert body["jobs"][0]["state"] == "ARCHIVED"  # C01 legacy archive
     assert body["jobs"][0]["scoring"] is None
+    assert body["jobs"][0]["archive_status"] == "LEGACY_UNVERIFIED"
     # Add one disclosed actual after the snapshot (day 40 value 1.040).
     with db_session_factory() as db:
         day = START + timedelta(days=40)
@@ -256,8 +262,5 @@ def test_validation_pending_then_partial_scoring(client, db_session_factory, ena
         db.commit()
     body = client.get("/api/v1/quant/validation").json()
     row = body["jobs"][0]
-    assert row["job_id"] == job_id and row["state"] == "partial"
-    assert row["matured_steps"] == 1
-    assert row["scoring"]["mae_q50"] == 0.0
-    assert row["scoring"]["coverage_q10_q90"] == 1.0
-    assert row["scoring"]["crps_approx"] > 0
+    assert row["job_id"] == job_id and row["state"] == "ARCHIVED"
+    assert row["scoring"] is None  # never re-served as prediction evidence

@@ -14,9 +14,11 @@ from app.models import (Quant2FactorStabilityRun, Quant2Fund,
                         Quant2FundFactorSnapshot, Quant2FundScreeningResult,
                         Quant2ScreeningConfig, Quant2ScreeningRun,
                         Quant2ValidationRun, User)
+from ..services import research_gate_service as gate
 from ..services import screener_service as svc
 from ..services import validation_service as vsvc
 from .data_routes import require_quant2_enabled
+from .gate_deps import blocked_http, require_operator
 
 router = APIRouter(tags=["quant2-screener"], dependencies=[Depends(require_quant2_enabled)])
 
@@ -25,30 +27,20 @@ def _run_out(r: Quant2ScreeningRun) -> dict:
     return {"id": r.id, "status": r.status, "criteria": r.criteria,
             "config_version": r.config_version, "as_of_date": str(r.as_of_date),
             "model_version": r.model_version, "total_funds": r.total_funds,
-            "scored": r.scored, "excluded": r.excluded, "summary": r.summary,
+            "scored": r.scored, "excluded": r.excluded, "summary": None,
+            "archive_status": gate.ARCHIVE_STATUS,
+            "gate": gate.archive_payload(run_id=r.id, kind="screening_run"),
             "error": r.error,
             "started_at": r.started_at.isoformat() if r.started_at else None,
             "finished_at": r.finished_at.isoformat() if r.finished_at else None}
 
 
 def _result_out(db: Session, r: Quant2FundScreeningResult) -> dict:
-    f = db.get(Quant2Fund, r.fund_code)
-    return {"fund_code": r.fund_code, "name": f.name if f else None,
-            "category": r.category, "share_class": r.share_class,
-            "coverage_grade": r.coverage_grade, "coverage": r.coverage,
-            "eligible": r.eligible, "exclusion_reason": r.exclusion_reason,
-            "composite_score": float(r.composite_score) if r.composite_score is not None else None,
-            "return_score": float(r.return_score) if r.return_score is not None else None,
-            "risk_score": float(r.risk_score) if r.risk_score is not None else None,
-            "stability_score": float(r.stability_score) if r.stability_score is not None else None,
-            "cost_score": float(r.cost_score) if r.cost_score is not None else None,
-            "category_rank": r.category_rank, "category_size": r.category_size,
-            "confidence": r.confidence, "rationale": r.rationale,
-            # S02.1 confidence detail (back-compat: rationale keeps everything)
-            "confidence_detail": (r.rationale or {}).get("confidence_detail"),
-            "peer_entity_count": (r.rationale or {}).get("peer_entity_count"),
-            "entity_key": (r.rationale or {}).get("entity_key"),
-            "cost_analysis": (r.rationale or {}).get("cost_analysis")}
+    """Archive metadata only; legacy scores/ranks never re-served."""
+    return {"fund_code": r.fund_code, "run_id": r.run_id,
+            "archive_status": gate.ARCHIVE_STATUS,
+            "gate": gate.archive_payload(run_id=r.run_id,
+                                         kind="screening_result")}
 
 
 @router.get("/quant2/screener/status")
@@ -59,7 +51,10 @@ def status(db: Session = Depends(get_db), user: User = Depends(get_current_user)
             "coverage": svc.coverage_summary(db),
             "last_run": _run_out(last) if last else None,
             "model_weights": {"qlib": 0, "chronos": 0},
-            "note": "Historical descriptive scoring; not a prediction or trade signal."}
+            "gate": gate.gate_payload(
+                gate.FORMAL_SCREENING_RANKING_FACTOR),
+            "note": "FORMAL_RESEARCH BLOCKED (D02-B-C01); legacy results "
+                    "are LEGACY_UNVERIFIED archive metadata only."}
 
 
 @router.get("/quant2/screener/categories")
@@ -78,9 +73,14 @@ class RunIn(BaseModel):
     as_of_date: date | None = None
 
 
-@router.post("/quant2/screener/run", dependencies=[Depends(require_csrf)])
-def run(body: RunIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    r = svc.run_screening(db, body.criteria, as_of=body.as_of_date, created_by=user.id)
+@router.post("/quant2/screener/run")
+def run(body: RunIn, db: Session = Depends(get_db),
+        user: User = Depends(require_operator)):
+    try:
+        r = svc.run_screening(db, body.criteria, as_of=body.as_of_date,
+                              created_by=user.id)
+    except gate.ResearchGateBlocked as exc:
+        raise blocked_http(exc) from None
     return _run_out(r)
 
 
@@ -106,49 +106,35 @@ def rankings(run_id: str = "", category: str = "", q: str = "",
              sort: str = Query("composite", pattern="^(composite|risk|return|stability|cost)$"),
              limit: int = Query(50, ge=1, le=500), offset: int = Query(0, ge=0),
              db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    if not run_id:
-        last = db.scalar(select(Quant2ScreeningRun).where(
+    """Legacy ranking archive: metadata only. Scores/ranks are never
+    re-served as a formal ranking (old run_id/latest cannot bypass)."""
+    run_row = None
+    if run_id:
+        run_row = db.get(Quant2ScreeningRun, run_id)
+    else:
+        run_row = db.scalar(select(Quant2ScreeningRun).where(
             Quant2ScreeningRun.status == "COMPLETED")
             .order_by(Quant2ScreeningRun.started_at.desc()))
-        if last is None:
-            return {"run_id": None, "total": 0, "items": [],
-                    "note": "no completed screening run yet"}
-        run_id = last.id
-    col = {"composite": Quant2FundScreeningResult.composite_score,
-           "risk": Quant2FundScreeningResult.risk_score,
-           "return": Quant2FundScreeningResult.return_score,
-           "stability": Quant2FundScreeningResult.stability_score,
-           "cost": Quant2FundScreeningResult.cost_score}[sort]
-    stmt = select(Quant2FundScreeningResult).where(
-        Quant2FundScreeningResult.run_id == run_id,
-        Quant2FundScreeningResult.eligible.is_(True))
-    if category:
-        stmt = stmt.where(Quant2FundScreeningResult.category == category)
-    if q:
-        stmt = stmt.where(Quant2FundScreeningResult.fund_code.like(f"%{q}%"))
-    total = db.scalar(select(func.count()).select_from(stmt.subquery()))
-    rows = db.scalars(stmt.order_by(col.desc().nulls_last()).limit(limit).offset(offset)).all()
-    return {"run_id": run_id, "total": total, "items": [_result_out(db, r) for r in rows]}
+    archived = 0
+    if run_row is not None:
+        archived = db.scalar(select(func.count()).select_from(
+            Quant2FundScreeningResult).where(
+                Quant2FundScreeningResult.run_id == run_row.id)) or 0
+    return {"run_id": run_row.id if run_row else None, "total": 0,
+            "items": [], "archived_results": int(archived),
+            "archive_status": gate.ARCHIVE_STATUS,
+            "gate": gate.archive_payload(
+                run_id=run_row.id if run_row else None, kind="ranking"),
+            "note": "FORMAL_RESEARCH BLOCKED; legacy ranking archived "
+                    "LEGACY_UNVERIFIED, not a formal ranking."}
 
 
 @router.get("/quant2/screener/exclusions")
 def exclusions(run_id: str = "", limit: int = Query(50, ge=1, le=500),
                offset: int = Query(0, ge=0), db: Session = Depends(get_db),
                user: User = Depends(get_current_user)):
-    if not run_id:
-        last = db.scalar(select(Quant2ScreeningRun).where(
-            Quant2ScreeningRun.status == "COMPLETED")
-            .order_by(Quant2ScreeningRun.started_at.desc()))
-        if last is None:
-            return {"run_id": None, "total": 0, "items": []}
-        run_id = last.id
-    stmt = select(Quant2FundScreeningResult).where(
-        Quant2FundScreeningResult.run_id == run_id,
-        Quant2FundScreeningResult.eligible.is_(False))
-    total = db.scalar(select(func.count()).select_from(stmt.subquery()))
-    rows = db.scalars(stmt.order_by(Quant2FundScreeningResult.fund_code)
-                      .limit(limit).offset(offset)).all()
-    return {"run_id": run_id, "total": total, "items": [_result_out(db, r) for r in rows]}
+    return rankings(run_id=run_id, limit=limit, offset=offset, db=db,
+                    user=user)
 
 
 @router.get("/quant2/screener/funds/{code}/analysis")
@@ -160,12 +146,17 @@ def analysis(code: str, db: Session = Depends(get_db),
     last = db.scalar(select(Quant2FundScreeningResult).where(
         Quant2FundScreeningResult.fund_code == code)
         .order_by(Quant2FundScreeningResult.id.desc()))
-    out["latest_screening"] = _result_out(db, last) if last else None
+    out["latest_screening"] = (
+        {"run_id": last.run_id, "fund_code": last.fund_code,
+         "archive_status": gate.ARCHIVE_STATUS,
+         "gate": gate.archive_payload(run_id=last.run_id,
+                                      kind="screening_result")}
+        if last else None)
     fund_obj = db.get(Quant2Fund, code)
     out["entity_key"] = vsvc.fund_entity_key(fund_obj)
     out["cost_analysis"] = vsvc.cost_analysis(
         fund_obj, out.get("factors"),
-        gross_return=(out.get("factors") or {}).get("return_1y"))
+        gross_return=None)
     if last:
         snap = db.scalar(select(Quant2FundFactorSnapshot).where(
             Quant2FundFactorSnapshot.run_id == last.run_id,
@@ -179,10 +170,13 @@ class CompareIn(BaseModel):
     codes: list[str] = Field(min_length=2, max_length=10)
 
 
-@router.post("/quant2/screener/compare", dependencies=[Depends(require_csrf)])
+@router.post("/quant2/screener/compare")
 def compare(body: CompareIn, db: Session = Depends(get_db),
-            user: User = Depends(get_current_user)):
-    return svc.compare_funds(db, body.codes)
+            user: User = Depends(require_operator)):
+    try:
+        return svc.compare_funds(db, body.codes)
+    except gate.ResearchGateBlocked as exc:
+        raise blocked_http(exc) from None
 
 
 @router.get("/quant2/screener/configs")
@@ -202,9 +196,9 @@ class ConfigIn(BaseModel):
     category_weights: dict = Field(default_factory=dict)
 
 
-@router.post("/quant2/screener/configs", dependencies=[Depends(require_csrf)])
+@router.post("/quant2/screener/configs")
 def create_config(body: ConfigIn, db: Session = Depends(get_db),
-                  user: User = Depends(get_current_user)):
+                  user: User = Depends(require_operator)):
     if set(body.weights) != set(svc.DEFAULT_WEIGHTS) or abs(sum(body.weights.values()) - 100) > 0.01:
         raise HTTPException(422, "weights must cover 5 dimensions and sum to 100")
     latest = db.scalar(select(func.max(Quant2ScreeningConfig.version)).where(
@@ -220,12 +214,15 @@ def create_config(body: ConfigIn, db: Session = Depends(get_db),
 def _persisted_out(run, kind: str) -> dict:
     if run is None:
         return {"status": "NOT_RUN", "kind": kind,
-                "note": f"尚无持久化{kind}结果：POST /quant2/screener/{kind}/run 触发（GET 不重算）。"}
-    return {"id": run.id, "status": run.status, "params": run.params,
+                "gate": gate.gate_payload(gate.FORMAL_BACKTEST_MODEL),
+                "note": "FORMAL_RESEARCH BLOCKED (D02-B-C01); no new "
+                        "formal result can be generated."}
+    return {"id": run.id, "status": "BLOCKED", "params": run.params,
             "error": run.error,
             "started_at": run.started_at.isoformat() if run.started_at else None,
             "finished_at": run.finished_at.isoformat() if run.finished_at else None,
-            "result": run.result}
+            "result": None, "archive_status": gate.ARCHIVE_STATUS,
+            "gate": gate.archive_payload(run_id=run.id, kind=kind)}
 
 
 @router.get("/quant2/screener/confidence")
@@ -245,11 +242,15 @@ class StabilityRunIn(BaseModel):
     as_of_date: date | None = None
 
 
-@router.post("/quant2/screener/stability/run", dependencies=[Depends(require_csrf)])
+@router.post("/quant2/screener/stability/run")
 def stability_run(body: StabilityRunIn, db: Session = Depends(get_db),
-                  user: User = Depends(get_current_user)):
-    return _persisted_out(vsvc.run_stability(db, body.as_of_date, created_by=user.id),
-                          "stability")
+                  user: User = Depends(require_operator)):
+    try:
+        return _persisted_out(
+            vsvc.run_stability(db, body.as_of_date, created_by=user.id),
+            "stability")
+    except gate.ResearchGateBlocked as exc:
+        raise blocked_http(exc) from None
 
 
 @router.get("/quant2/screener/validation")
@@ -267,10 +268,14 @@ class ValidationRunIn(BaseModel):
     seed: int = 42
 
 
-@router.post("/quant2/screener/validation/run", dependencies=[Depends(require_csrf)])
+@router.post("/quant2/screener/validation/run")
 def validation_run(body: ValidationRunIn, db: Session = Depends(get_db),
-                   user: User = Depends(get_current_user)):
+                   user: User = Depends(require_operator)):
     if any(lag < 0 or lag > 30 for lag in body.lags):
         raise HTTPException(422, "lags must be within 0..30 days")
-    return _persisted_out(vsvc.run_validation(db, body.model_dump(), created_by=user.id),
-                          "validation")
+    try:
+        return _persisted_out(
+            vsvc.run_validation(db, body.model_dump(), created_by=user.id),
+            "validation")
+    except gate.ResearchGateBlocked as exc:
+        raise blocked_http(exc) from None

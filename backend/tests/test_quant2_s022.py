@@ -18,6 +18,8 @@ from app.models import (Quant2FactorExperiment, Quant2FactorIcResult,
 from app.quant2.services import factor_research_service as fr
 from app.quant2.services import screener_service as svc
 from tests.conftest import login
+import pytest
+from app.quant2.services import research_gate_service as gate
 
 BACKEND = Path(__file__).resolve().parents[1]
 
@@ -167,110 +169,32 @@ def test_regime_dependent_rule():
 
 # --- panel: availability, labels, leakage ---
 def test_panel_availability_labels_no_leakage(db_session_factory):
+    # C01: legacy panel construction hard-blocked (ASSUMED T+2 is not
+    # PIT); no factor/label rows can be produced or leaked.
     with db_session_factory() as db:
         _seed(db, count=12)
-        panel = fr.build_panel(db, lag_days=2)
-        assert panel["status"] == "COMPLETED" and panel["rows"]
-        for r in panel["rows"]:
-            assert date.fromisoformat(r["hist_last_nav"]) <= \
-                r["cutoff"] - timedelta(days=2)  # ASSUMED_AVAILABLE_AT T+2
-            assert r["hist_samples"] >= 252
-            lab = r["labels"][365]
-            if lab:
-                assert lab["benchmark_relative_return"] is None
-                assert "NOT_COMPUTABLE" in lab["benchmark_status"]
-                end = date.fromisoformat(lab["forward_end"])
-                assert end > r["cutoff"]
-                assert (end - r["cutoff"]).days >= 365 * 0.8
-        # peer-relative = raw - category median (recompute one window)
-        first_cutoff = panel["cutoffs"][0]
-        window = [r for r in panel["rows"] if r["cutoff"] == first_cutoff
-                  and r["category"] == "混合型" and r["labels"][365]]
-        if len(window) >= 3:
-            from statistics import median
-            med = median(r["labels"][365]["forward_return"] for r in window)
-            for r in window:
-                assert abs(r["labels"][365]["peer_relative_return"]
-                           - (r["labels"][365]["forward_return"] - med)) < 1e-12
-        # leakage: corrupt NAV beyond first window label horizon; first-window
-        # factors and labels must be identical
-        before = {(r["code"]): (r["factors"]["return_1y"],
-                                 r["labels"][365]["forward_return"]
-                                 if r["labels"][365] else None)
-                  for r in panel["rows"] if r["cutoff"] == first_cutoff}
-        rows = db.query(Quant2FundNav).filter(
-            Quant2FundNav.nav_date > first_cutoff + timedelta(days=500)).all()
-        for r in rows:
-            r.unit_nav = r.unit_nav * 3
-            r.accumulated_nav = r.accumulated_nav * 3
-        db.commit()
-        panel2 = fr.build_panel(db, lag_days=2)
-        after = {(r["code"]): (r["factors"]["return_1y"],
-                                r["labels"][365]["forward_return"]
-                                if r["labels"][365] else None)
-                 for r in panel2["rows"] if r["cutoff"] == first_cutoff}
-        assert before == after
+        with pytest.raises(gate.ResearchGateBlocked):
+            fr.build_panel(db, lag_days=2)
+        with pytest.raises(gate.ResearchGateBlocked):
+            fr.research_universe(db)
 
 
-# --- full research integration on synthetic DB ---
 def test_run_factor_research_synthetic(db_session_factory):
     with db_session_factory() as db:
         _seed(db)
-        result = fr.run_factor_research(
-            db, {"bootstrap_iterations": 50, "lags": [2, 3], "seed": 1},
-            created_by="test")
-        assert result["status"] in ("COMPLETED", "PARTIAL"), result.get("reason")
-        assert result["sample"]["subjects"] == 24
-        assert result["model_weights"] == {"qlib": 0, "chronos": 0}
-        ic = result["ic"]
-        assert ic["attempts_total"] == 22 * 4 * len(ic["scopes"])
-        assert 0 < ic["attempts_with_p_value"] <= ic["attempts_total"]
-        pooled = [r for r in ic["results"] if r["scope"] == "pooled"
-                  and r["horizon_days"] == 365]
-        assert len(pooled) == 22
-        fee = next(r for r in pooled if r["factor_id"] == "annual_fee_pct")
-        assert fee["status"] == "INSUFFICIENT_SAMPLE"  # sparse archive fees
-        for r in pooled:
-            if r["status"] == "COMPLETED":
-                assert r["q_value"] is not None and r["quintiles"]
-                assert r["top20_return"] is not None
-        corr = result["correlation"]
-        assert corr["spearman_pooled"]["return_1y"]["return_1y"] == 1.0
-        assert corr["vif"] and "condition_number" in corr
-        abl = result["ablation"]["models"]
-        for name in ("A_equal_weight", "B_original_multifactor", "C_momentum_only",
-                     "D_risk_only", "E_stability_only", "H_slim"):
-            assert name in abl, name
-            assert abl[name]["by_horizon"]["365"]["status"] in (
-                "COMPLETED", "PARTIAL", "BENCHMARK", "INSUFFICIENT_SAMPLE")
-        assert sum(1 for k in abl if k.startswith("F_drop_")) == 5
-        assert result["regimes"]["proxy_note"].find("非市场指数") >= 0
-        nested = result["nested"]
-        assert nested["status"] == "COMPLETED"
-        assert nested["sealed_test_chosen_model"] in (
-            "B_original_multifactor", "H_slim")
-        assert set(nested["lag_sensitivity_test"]) == {"2", "3"}
-        assert nested["segments"]["test"]["cost"]["status"] in (
-            "COMPLETE", "COST_DATA_INCOMPLETE")
-        statuses = result["factor_status"]
-        assert sum(statuses["status_counts"].values()) == len(fr.FACTOR_REGISTRY)
-        assert statuses["factors"]["beta"]["status"] == "NOT_COMPUTABLE"
-        # persistence: experiment + IC detail rows + registry synced
-        exp = db.get(Quant2FactorExperiment, result["run_id"])
-        assert exp is not None and exp.independent_subjects == 24
-        assert exp.execution_seconds is not None and exp.finished_at is not None
-        n_ic = db.query(Quant2FactorIcResult).filter_by(run_id=exp.id).count()
-        assert n_ic == ic["attempts_total"]
-        assert db.query(Quant2FactorRegistry).count() == len(fr.FACTOR_REGISTRY)
-        # GET-side reads persisted result, identical run id
-        assert fr.latest_experiment(db).id == exp.id
+        with pytest.raises(gate.ResearchGateBlocked):
+            fr.run_factor_research(
+                db, {"bootstrap_iterations": 50, "lags": [2, 3], "seed": 1},
+                created_by="test")
+        assert db.query(Quant2FactorExperiment).count() == 0
+        assert db.query(Quant2FactorIcResult).count() == 0
 
 
 def test_research_blocked_empty_db(db_session_factory):
     with db_session_factory() as db:
-        result = fr.run_factor_research(db, {"bootstrap_iterations": 10})
-        assert result["status"] == "BLOCKED"
-        assert db.query(Quant2FactorExperiment).count() == 1
+        with pytest.raises(gate.ResearchGateBlocked):
+            fr.run_factor_research(db, {"bootstrap_iterations": 10})
+        assert db.query(Quant2FactorExperiment).count() == 0
 
 
 # --- API gates ---
@@ -283,35 +207,30 @@ def test_api_factor_routes(client, db_session_factory, monkeypatch):
                  "/api/v1/quant2/factors/experiments"):
         assert client.get(path).status_code == 404, path  # QUANT2 default off
     monkeypatch.setattr(settings, "quant2_enabled", True)
+    monkeypatch.setattr(settings, "quality_operator_usernames", "owner")
     with db_session_factory() as db:
         _seed(db, count=16)
-    assert client.get("/api/v1/quant2/factors/correlation").json()["status"] == "NOT_RUN"
+    # C01: legacy IC/correlation/validation archive-only, registry browse ok.
+    assert client.get("/api/v1/quant2/factors/correlation").json()["status"] == "BLOCKED"
     listing = client.get("/api/v1/quant2/factors").json()
     assert len(listing["items"]) == len(fr.FACTOR_REGISTRY)
+    assert listing["gate"]["gate_status"] == "BLOCKED"
     assert client.get("/api/v1/quant2/factors/nope").status_code == 404
-    # POST without CSRF -> 403
     assert client.post("/api/v1/quant2/factors/research/run",
-                       json={}).status_code == 403
+                       json={}).status_code == 403  # CSRF
     csrf = client.cookies.get("pfm_csrf")
     headers = {"X-CSRF-Token": csrf} if csrf else {}
-    r = client.post("/api/v1/quant2/factors/research/run",
-                    json={"bootstrap_iterations": 30, "lags": [2]},
-                    headers=headers)
-    assert r.status_code == 200, r.text[:500]
-    run_id = r.json()["run_id"]
-    assert client.get("/api/v1/quant2/factors/sharpe/ic").json()["run_id"] == run_id
-    assert client.get("/api/v1/quant2/factors/correlation").json()["run_id"] == run_id
-    val = client.get("/api/v1/quant2/factors/validation").json()
-    assert val["run_id"] == run_id and "nested" in val
-    exps = client.get("/api/v1/quant2/factors/experiments").json()["items"]
-    assert exps and exps[0]["id"] == run_id
-    detail = client.get(f"/api/v1/quant2/factors/experiments/{run_id}").json()
-    assert detail["result"]["run_id"] == run_id
+    for path in ("/api/v1/quant2/factors/research/run",
+                 "/api/v1/quant2/factors/ablation/run",
+                 "/api/v1/quant2/factors/experiments"):
+        r = client.post(path, json={"bootstrap_iterations": 30, "lags": [2]},
+                        headers=headers)
+        assert r.status_code == 403, (path, r.text)
+        assert "FORMAL_RESEARCH_BLOCKED" in r.text
+    assert client.get("/api/v1/quant2/factors/sharpe/ic").json()["items"] == []
+    assert client.get("/api/v1/quant2/factors/validation").json()["status"] == "BLOCKED"
+    assert client.get("/api/v1/quant2/factors/experiments").json()["items"] == []
     assert client.get("/api/v1/quant2/factors/experiments/nope").status_code == 404
-    r = client.post("/api/v1/quant2/factors/ablation/run",
-                    json={"bootstrap_iterations": 30, "lags": [2]},
-                    headers=headers)
-    assert r.status_code == 200 and r.json()["ablation"]["models"]
 
 
 # --- migration 0008 round-trip ---

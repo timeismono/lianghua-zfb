@@ -149,6 +149,7 @@ onMounted(load)
         <button v-for="t in [['scan','全市场扫描'],['rankings','基金排行榜'],['analysis','深度分析'],['compare','横向对比'],['stability','稳定性'],['validation','历史验证'],['runs','筛选记录'],['coverage','覆盖与排除']]"
           :key="t[0]" :class="{ active: tab === t[0] }" @click="tab = t[0] as any">{{ t[1] }}</button>
       </div>
+      <p class="msg"><b>FORMAL_RESEARCH BLOCKED（D02-B-C01）</b>：正式筛选/排名/因子/回测已在服务端硬阻断；历史结果为 LEGACY_UNVERIFIED 档案元数据，不作正式排名或研究结果。原始净值与覆盖诊断仍可浏览。</p>
       <p v-if="message" class="msg">{{ message }}</p>
 
       <section v-if="tab === 'scan'" class="panel">
@@ -156,7 +157,7 @@ onMounted(load)
         <div class="kpis">
           <div><span>基金档案</span><b>{{ status.coverage.total_funds }}</b></div>
           <div><span>有净值历史</span><b>{{ status.coverage.with_nav_history }}</b></div>
-          <div><span>符合评分条件</span><b>{{ status.coverage.eligible_for_scoring }}</b></div>
+          <div><span>正式可评分（门禁）</span><b>{{ status.coverage.eligible_for_scoring }}</b></div>
           <div><span>数据不足</span><b>{{ status.coverage.insufficient_data }}</b></div>
           <div><span>净值记录</span><b>{{ status.coverage.nav_records }}</b></div>
           <div><span>最近筛选</span><b>{{ status.last_run ? status.last_run.status : '无' }}</b></div>
@@ -170,7 +171,7 @@ onMounted(load)
           <h4>覆盖率总览（S02.1，A/C 按底层主体去重）</h4>
           <div class="kpis">
             <div><span>独立主体</span><b>{{ coverageDetail.independent_entities }}</b></div>
-            <div><span>可评分主体</span><b>{{ coverageDetail.eligible_entities }}</b></div>
+            <div><span>Legacy 覆盖主体</span><b>{{ coverageDetail.legacy_coverage_eligible ?? coverageDetail.legacy_eligible_entities }}</b></div>
             <div><span>A/B/C/D</span><b>{{ ['A','B','C','D'].map(g => coverageDetail.grades[g]).join('/') }}</b></div>
             <div><span>档案完整度</span><b>{{ pct(coverageDetail.archive_completeness_avg) }}</b></div>
             <div><span>费率完整度</span><b>{{ pct(coverageDetail.fee_completeness_avg) }}</b></div>
@@ -362,7 +363,7 @@ onMounted(load)
         <p>覆盖等级：{{ Object.entries(status.coverage.grades).map(([k, v]) => `${k}: ${v}`).join(' · ') }}。
            数据不足基金只展示档案与原因，不进正式排名；手动关注可入队 nav_batch P0 待采集。</p>
         <p v-if="coverageDetail" class="note">档案 {{ coverageDetail.total_funds }} · 有净值 {{ coverageDetail.with_nav_history }}
-          · 独立主体 {{ coverageDetail.independent_entities }} · 可评分主体 {{ coverageDetail.eligible_entities }}
+          · 独立主体 {{ coverageDetail.independent_entities }} · Legacy 覆盖主体 {{ coverageDetail.legacy_coverage_eligible ?? coverageDetail.legacy_eligible_entities }}
           · 采集进度 {{ navProgress?.progress_pct ?? 'N/A' }}%（队列 {{ navProgress?.queue ?? 0 }} / 完成 {{ navProgress?.done ?? 0 }}）</p>
         <table>
           <thead><tr><th>代码</th><th>名称</th><th>类别</th><th>等级</th><th>排除原因</th><th>待采集</th></tr></thead>

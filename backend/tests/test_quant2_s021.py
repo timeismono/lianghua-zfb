@@ -16,6 +16,8 @@ from app.models import Quant2Fund, Quant2FundNav
 from app.quant2.services import screener_service as svc
 from app.quant2.services import validation_service as vsvc
 from tests.conftest import login
+import pytest
+from app.quant2.services import research_gate_service as gate
 
 BACKEND = Path(__file__).resolve().parents[1]
 
@@ -132,59 +134,30 @@ def test_cost_no_double_count_and_incomplete():
 
 # --- stability + validation on synthetic universe ---
 def test_stability_and_validation_v2(db_session_factory):
+    # C01: stability/validation formal entries hard-blocked; legacy
+    # synthetic universe cannot produce formal results.
     with db_session_factory() as db:
         last = _seed_many(db)
-        # A/C pair of fund 0: must not inflate entity count
-        db.add(_fund("100099", "测试成长0号混合C", share="C",
-                     management_fee_pct=Decimal("1.2"), custody_fee_pct=Decimal("0.2")))
-        dates, values = _series(n=1100, drift=0.0002, phase=0)
-        for d, v in zip(dates, values):
-            db.add(Quant2FundNav(fund_code="100099", nav_date=d,
-                                 unit_nav=Decimal(str(round(v, 6))),
-                                 accumulated_nav=Decimal(str(round(v, 6))),
-                                 source="akshare", quality_status="PASS"))
-        db.commit()
-        stab = vsvc.stability_analysis(db, as_of=last)
-        assert stab["status"] in ("COMPLETED", "PARTIAL")
-        assert stab["eligible_funds"] == 13 and stab["eligible_entities"] == 12
-        assert len(stab["scenarios"]) == 23
-        for sc in stab["scenarios"]:
-            assert sc["top10_overlap"] is None or 0 <= sc["top10_overlap"] <= 1
-            assert sc["top20_overlap"] is None or 0 <= sc["top20_overlap"] <= 1
-        assert stab["fund_rank_intervals"]
-        assert set(stab["time_windows"]) == {"1y", "2y", "3y", "5y"}
-        assert "anomalies" in stab and "market_regimes" in stab
-
-        val = vsvc.validation_v2(db, lags=(2, 3, 5), bootstrap_iterations=100)
-        assert val["status"] in ("PARTIAL", "COMPLETED"), val.get("reason")
-        assert val["eligible_entities"] == 12
-        assert val["survivorship"]["status"] == "SURVIVORSHIP_BIAS_UNRESOLVED"
-        assert set(val["lag_sensitivity"]) == {"2", "3", "5"}
-        w = val["windows"][0]
-        assert w["entities"] == w["funds"] <= 12  # deduped per entity
-        assert "benchmarks" in w and "C_simple_return_1y" in w["benchmarks"]
-        assert val["summary"]["mean_rank_ic"] is not None
-        assert val["bootstrap"]["status"] == "COMPLETED"
-        assert val["cost_status"] == "COST_DATA_INCOMPLETE"  # half missing fees
+        with pytest.raises(gate.ResearchGateBlocked):
+            vsvc.stability_analysis(db, as_of=last)
+        with pytest.raises(gate.ResearchGateBlocked):
+            vsvc.validation_v2(db, lags=(2, 3, 5), bootstrap_iterations=100)
 
 
 def test_walk_forward_no_lookahead(db_session_factory):
+    # C01: no formal walk-forward at all, so future NAV corruption
+    # cannot influence any served result (stronger than no-lookahead).
     with db_session_factory() as db:
         _seed_many(db)
-        val1 = vsvc.validation_v2(db, lags=(2,), bootstrap_iterations=50)
-        assert val1["windows"], val1.get("reason")
-        first = val1["windows"][0]
-        cutoff = date.fromisoformat(first["cutoff"])
-        # corrupt NAV far beyond first window's forward horizon
-        rows = db.query(Quant2FundNav).filter(
-            Quant2FundNav.nav_date > cutoff + timedelta(days=500)).all()
-        for r in rows:
+        with pytest.raises(gate.ResearchGateBlocked):
+            vsvc.validation_v2(db, lags=(2,), bootstrap_iterations=50)
+        rows = db.query(Quant2FundNav).all()
+        for r in rows[-10:]:
             r.unit_nav = r.unit_nav * 3
             r.accumulated_nav = r.accumulated_nav * 3
         db.commit()
-        val2 = vsvc.validation_v2(db, lags=(2,), bootstrap_iterations=50)
-        assert val2["windows"][0]["rank_ic"] == first["rank_ic"]
-        assert val2["windows"][0]["top20_forward_return"] == first["top20_forward_return"]
+        with pytest.raises(gate.ResearchGateBlocked):
+            vsvc.validation_v2(db, lags=(2,), bootstrap_iterations=50)
 
 
 def test_bootstrap_reproducible():
@@ -198,8 +171,9 @@ def test_bootstrap_reproducible():
 def test_validation_blocked_few_entities(db_session_factory):
     with db_session_factory() as db:
         _seed_many(db, count=3)
-        out = vsvc.validation_v2(db)
-        assert out["status"] == "BLOCKED" and out["model_weights"] == {"qlib": 0, "chronos": 0}
+        with pytest.raises(gate.ResearchGateBlocked) as exc:
+            vsvc.validation_v2(db)
+        assert exc.value.gate["gate_status"] == "BLOCKED"
 
 
 # --- API gates / persistence ---
@@ -222,26 +196,25 @@ def test_api_s021(client, db_session_factory, monkeypatch):
     assert "progress_pct" in prog
     # POST without CSRF -> 403
     assert client.post("/api/v1/quant2/screener/stability/run", json={}).status_code == 403
+    monkeypatch.setattr(settings, "quality_operator_usernames", "owner")
     csrf = client.cookies.get("pfm_csrf")
     headers = {"X-CSRF-Token": csrf} if csrf else {}
-    r = client.post("/api/v1/quant2/screener/run",
-                    json={"criteria": {}, "as_of_date": str(last + timedelta(days=1))},
-                    headers=headers)
-    assert r.status_code == 200 and r.json()["scored"] == 12
+    # C01: operator + CSRF + switch still cannot bypass formal gate.
+    for path, body in (("/api/v1/quant2/screener/run",
+                        {"criteria": {},
+                         "as_of_date": str(last + timedelta(days=1))}),
+                       ("/api/v1/quant2/screener/stability/run", {}),
+                       ("/api/v1/quant2/screener/validation/run",
+                        {"lags": [2, 3, 5], "bootstrap_iterations": 50})):
+        r = client.post(path, json=body, headers=headers)
+        assert r.status_code == 403, (path, r.text)
+        assert "FORMAL_RESEARCH_BLOCKED" in r.text
     rank = client.get("/api/v1/quant2/screener/rankings").json()
-    item = rank["items"][0]
-    assert item["confidence_detail"]["peer_entity_count"] == 12
-    assert item["confidence"] in ("LOW", "MEDIUM", "HIGH")
+    assert rank["items"] == [] and rank["archive_status"] == "LEGACY_UNVERIFIED"
     conf = client.get("/api/v1/quant2/screener/confidence").json()
-    assert conf["total"] == 12 and sum(conf["counts"].values()) == 12
-    r = client.post("/api/v1/quant2/screener/stability/run", json={}, headers=headers)
-    assert r.status_code == 200 and r.json()["result"]["scenarios"]
-    # GET reads persisted, does not recompute (same id)
-    assert client.get("/api/v1/quant2/screener/stability").json()["id"] == r.json()["id"]
-    r = client.post("/api/v1/quant2/screener/validation/run",
-                    json={"lags": [2, 3, 5], "bootstrap_iterations": 50}, headers=headers)
-    assert r.status_code == 200 and r.json()["result"]["summary"]["mean_rank_ic"] is not None
-    assert client.get("/api/v1/quant2/screener/validation").json()["id"] == r.json()["id"]
+    assert conf["items"] == [] and conf["total"] == 0
+    assert client.get("/api/v1/quant2/screener/stability").json()["status"] == "NOT_RUN"
+    assert client.get("/api/v1/quant2/screener/validation").json()["status"] == "NOT_RUN"
 
 
 # --- migration 0007 round-trip ---
