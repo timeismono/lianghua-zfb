@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.test_quant2_d02b05_contracts import _frozen_dir, _script_text
 from app.quant2.services import corporate_action_service as ca
 from app.quant2.services import cross_source_service as xs
 from app.quant2.services import stock_adjustment_service as st
@@ -830,9 +831,7 @@ def test_b05_pg_constraints_real():
 
 def test_b05_frozen_spec_unchanged():
     import hashlib
-    env_dir = os.environ.get("D02B05_FROZEN_DIR")
-    root = Path(env_dir) if env_dir else \
-        Path(__file__).resolve().parents[2] / "docs" / "quant" / "s02-4"
+    root = _frozen_dir()
     expected = {
         "A02-PIT-DATA-SPEC.md":
         "79a76a1cda571c252e7f7e4772f7d214c7b3469b150c88f0cf473a732f97a671",
@@ -853,12 +852,7 @@ def test_b05_frozen_spec_unchanged():
 
 
 def test_b05_script_nodes_and_head():
-    script = Path(__file__).resolve().parents[2] / "docs" / "quant" / \
-        "d02" / "D02-B05-Docker-PG-Acceptance.ps1"
-    env_path = os.environ.get("D02B05_ACCEPTANCE_SCRIPT")
-    if env_path:
-        script = Path(env_path)
-    s = script.read_text(encoding="ascii")
+    s = _script_text()
     assert '[string]$ExpectedHead = "0024_quant2_d02b05_xsrc"' in s
     assert "D02B05_DOCKER_POSTGRESQL_ACCEPTANCE_PASS" in s
     assert "D02B05_PG_TEST_URL" in s

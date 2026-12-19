@@ -22,6 +22,7 @@ from app.models import (Quant2CrossSourceEvidence,
                         Quant2SourceLineageVersion)
 from app.quant2.services import corporate_action_service as ca
 from app.quant2.services import cross_source_service as xs
+from tests.test_quant2_d02b05_contracts import _script_text
 from tests.test_quant2_d02b05_cross_source import (
     CUTOFF, FETCH_LATE, OBSERVED, SEED_AT, SID, TD, _bar, _event,
     _evidenced_pair, _factor, _lineage)
@@ -766,9 +767,7 @@ def test_b05r2_b04_same_instant_conflict_fail_closed(
 # --- 4. acceptance infrastructure ----------------------------------------------
 
 def test_b05r2_script_nodes_contract_and_manifest_refs():
-    script = Path(__file__).resolve().parents[2] / "docs" / "quant" / \
-        "d02" / "D02-B05-Docker-PG-Acceptance.ps1"
-    s = script.read_text(encoding="ascii")
+    s = _script_text()
     nodes = re.findall(r'"(tests/test_quant2_d02b05[^"]+::[^"]+)"', s)
     assert len(nodes) == len(set(nodes))
     here = Path(__file__).parent

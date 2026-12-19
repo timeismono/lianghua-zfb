@@ -16,6 +16,7 @@ from app.quant2.services import corporate_action_service as ca
 from app.quant2.services import cross_source_service as xs
 from app.quant2.services import etf_foundation_service as etf
 from app.quant2.services import stock_adjustment_service as st
+from tests.test_quant2_d02b05_contracts import _script_text
 from tests.test_quant2_d02b05_cross_source import (
     CUTOFF, FETCH, FETCH_LATE, OBSERVED, SEED_AT, SID, TD, _bar,
     _event, _evidenced_pair, _factor, _lineage)
@@ -799,9 +800,7 @@ def test_b05r1_evidence_binds_lineage_versions(db_session_factory):
 # --- 6. acceptance infrastructure ------------------------------------------------
 
 def test_b05r1_script_nodes_contract_and_manifest_refs():
-    script = Path(__file__).resolve().parents[2] / "docs" / "quant" / \
-        "d02" / "D02-B05-Docker-PG-Acceptance.ps1"
-    s = script.read_text(encoding="ascii")
+    s = _script_text()
     nodes = re.findall(r'"(tests/test_quant2_d02b05[^"]+::[^"]+)"', s)
     assert len(nodes) == len(set(nodes))
     here = Path(__file__).parent

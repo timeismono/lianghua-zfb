@@ -26,13 +26,51 @@ TABLES = ("quant2_source_lineage_versions",
           "quant2_conflict_governance_versions")
 
 
+def _docker_acceptance() -> bool:
+    return os.environ.get("D02B05_DOCKER_ACCEPTANCE") == "1"
+
+
 def _script_text() -> str:
+    """Single path-resolution mechanism for every B05 script-reading
+    test (R3-P1). Docker acceptance: D02B05_ACCEPTANCE_SCRIPT (the
+    read-only mounted script) is mandatory -- missing or unreadable
+    is a hard FAIL, never a fallback to a repo path that does not
+    exist inside the container and never a skip. Ordinary dev runs
+    may fall back to the in-repo script path."""
     env_path = os.environ.get("D02B05_ACCEPTANCE_SCRIPT")
     if env_path:
-        return Path(env_path).read_text(encoding="ascii")
+        path = Path(env_path)
+        if not path.is_file():
+            raise AssertionError(
+                "D02B05_ACCEPTANCE_SCRIPT is set but not a readable "
+                f"file: {env_path}")
+        return path.read_text(encoding="ascii")
+    if _docker_acceptance():
+        raise AssertionError(
+            "D02B05_ACCEPTANCE_SCRIPT required in Docker acceptance; "
+            "repo-path fallback is forbidden")
     return (Path(__file__).resolve().parents[2] / "docs" / "quant" /
             "d02" / "D02-B05-Docker-PG-Acceptance.ps1").read_text(
                 encoding="ascii")
+
+
+def _frozen_dir() -> Path:
+    """Same rule for the frozen-spec directory: Docker acceptance
+    must use the mounted D02B05_FROZEN_DIR, no repo fallback."""
+    env_dir = os.environ.get("D02B05_FROZEN_DIR")
+    if env_dir:
+        path = Path(env_dir)
+        if not path.is_dir():
+            raise AssertionError(
+                "D02B05_FROZEN_DIR is set but not a readable "
+                f"directory: {env_dir}")
+        return path
+    if _docker_acceptance():
+        raise AssertionError(
+            "D02B05_FROZEN_DIR required in Docker acceptance; "
+            "repo-path fallback is forbidden")
+    return (Path(__file__).resolve().parents[2] / "docs" / "quant" /
+            "s02-4")
 
 
 def _contract():
@@ -327,6 +365,28 @@ def test_b05c_preflight_and_cleanup_gates():
 
 
 def test_b05c_script_nodes_match_actual():
+    # R3-P1 regression, inside this existing node: Docker mode with
+    # the script env missing/unreadable must FAIL, never fall back.
+    saved = {k: os.environ.get(k) for k in
+             ("D02B05_DOCKER_ACCEPTANCE", "D02B05_ACCEPTANCE_SCRIPT",
+              "D02B05_FROZEN_DIR")}
+    try:
+        os.environ["D02B05_DOCKER_ACCEPTANCE"] = "1"
+        os.environ.pop("D02B05_ACCEPTANCE_SCRIPT", None)
+        os.environ.pop("D02B05_FROZEN_DIR", None)
+        with pytest.raises(AssertionError):
+            _script_text()
+        with pytest.raises(AssertionError):
+            _frozen_dir()
+        os.environ["D02B05_ACCEPTANCE_SCRIPT"] = "/nonexistent/x.ps1"
+        with pytest.raises(AssertionError):
+            _script_text()
+    finally:
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
     s = _script_text()
     nodes = re.findall(r'"(tests/test_quant2_d02b05[^"]+::[^"]+)"', s)
     assert nodes, "no required nodes in script"
