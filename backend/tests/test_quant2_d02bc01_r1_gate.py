@@ -31,6 +31,29 @@ ROOT = Path(__file__).resolve().parents[2]
 UTC = timezone.utc
 
 
+def _accept_path(env_name: str, fallback: Path) -> Path:
+    """R1-P1 P0-02: Docker acceptance reads ONLY the controlled
+    evidence mounts named by env vars. In Docker mode a missing
+    variable or missing mounted file fails immediately; falling
+    back to a host/workspace default path is forbidden. Outside
+    Docker (development) the repo path is used and must exist."""
+    env_val = os.environ.get(env_name)
+    if os.environ.get("D02BC01_DOCKER_ACCEPTANCE") == "1":
+        if not env_val:
+            raise AssertionError(
+                f"{env_name} required in Docker acceptance; "
+                "host default fallback forbidden")
+        path = Path(env_val)
+        if not path.exists():
+            raise AssertionError(
+                f"{env_name} mount missing in Docker acceptance: {path}")
+        return path
+    path = Path(env_val) if env_val else fallback
+    if not path.exists():
+        raise AssertionError(f"acceptance source missing: {path}")
+    return path
+
+
 def _seed_job(db, evaluation=None):
     owner = db.scalar(select(User).where(User.username == "owner"))
     db.add(Fund(id="F1", market="CN", code="000001", share_class="A",
@@ -93,10 +116,8 @@ def test_c01r1_job_out_archive_metadata_only(
 
 # P0-1: frontend consumes the gate; no demo/legacy metric fallbacks.
 def test_c01r1_frontend_gate_consumption_static():
-    env_q = os.environ.get("D02BC01_FRONTEND_QUANT_DIR")
-    if os.environ.get("D02BC01_DOCKER_ACCEPTANCE") == "1" and not env_q:
-        raise AssertionError("frontend mount required; fallback forbidden")
-    q = Path(env_q) if env_q else ROOT / "frontend/src/modules/quant"
+    q = _accept_path("D02BC01_FRONTEND_QUANT_DIR",
+                     ROOT / "frontend/src/modules/quant")
     lab = (q / "QuantLab.vue").read_text()
     assert "isFormalBlocked(researchGate.value" in lab
     assert "gatedForecastRows(formalBlocked.value" in lab
@@ -112,9 +133,9 @@ def test_c01r1_frontend_gate_consumption_static():
         assert token not in views, token
     assert views.count("LEGACY_UNVERIFIED") >= 5
     assert "FORMAL_RESEARCH BLOCKED" in views
-    env_t = os.environ.get("D02BC01_FRONTEND_TESTS_DIR")
-    runtime = (Path(env_t) / "quant-gate.runtime.test.mjs" if env_t
-               else ROOT / "frontend/tests/quant-gate.runtime.test.mjs")
+    runtime = _accept_path(
+        "D02BC01_FRONTEND_TESTS_DIR", ROOT / "frontend/tests") \
+        / "quant-gate.runtime.test.mjs"
     assert runtime.is_file() and "gatedForecastRows(true" in \
         runtime.read_text()
 
@@ -169,16 +190,15 @@ def test_c01r1_worker_infer_boundary_blocked(monkeypatch):
     import importlib.util
     spec = importlib.util.spec_from_file_location(
         "quant_worker_server",
-        Path(os.environ.get("D02BC01_WORKER_SERVER")
-             or ROOT / "quant/server.py"))
+        _accept_path("D02BC01_WORKER_SERVER", ROOT / "quant/server.py"))
     server = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(server)
     monkeypatch.delenv("QUANT_FORMAL_RESEARCH_ENABLED", raising=False)
     monkeypatch.setattr(server, "MODEL", "chronos")
     with pytest.raises(PermissionError):
         server.infer({"series": [1.0]})
-    compose = Path(os.environ.get("D02BC01_COMPOSE_QUANT")
-                   or ROOT / "compose.quant.yml").read_text()
+    compose = _accept_path("D02BC01_COMPOSE_QUANT",
+                           ROOT / "compose.quant.yml").read_text()
     assert 'QUANT_FORMAL_RESEARCH_ENABLED: "false"' in compose
 
 
@@ -229,7 +249,8 @@ def test_c01r1_pg_url_guard_refuses_unknown():
                 "sqlite:///tmp/x.db"):
         with pytest.raises(AssertionError):
             _assert_isolated_pg_url(bad)
-    ok = ("postgresql+psycopg://u:p@d02bc01-pg-x:5432/"
+    ok = ("postgresql+psycopg://accept_admin:p@"
+          "d02bc01-pg-20261219190000-123456:5432/"
           "d02bc01_accept_123456_tests")
     assert _assert_isolated_pg_url(ok) == ok
     src = Path(__file__).with_name(
@@ -258,7 +279,7 @@ def test_c01r1_script_nodes_and_stage_naming():
     assert len(nodes) == len(set(nodes))
     assert len([n for n in nodes if "d02b06" in n]) == 92
     assert len([n for n in nodes if "d02bc01_research" in n]) == 20
-    mine = [n for n in nodes if "d02bc01_r1" in n]
+    mine = [n for n in nodes if "d02bc01_r1_gate" in n]
     actual = {f"tests/test_quant2_d02bc01_r1_gate.py::{n}"
               for n in re.findall(r"^def (test_\w+)",
                                   Path(__file__).read_text(), re.M)}

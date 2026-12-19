@@ -19,7 +19,7 @@ import DataCenterView from './views/DataCenterView.vue'
 import ScreenerView from './views/ScreenerView.vue'
 import FactorView from './views/FactorView.vue'
 import NewsCenterView from './views/NewsCenterView.vue'
-import { archiveRunState, gatedForecastRows, gatedMetric, isFormalBlocked, BLOCKED_EMPTY, BLOCKED_LABEL } from './gate'
+import { archiveRunState, captureGate, chartScaleValues, forecastChartSeries, gatedForecastNums, gatedForecastRows, gatedMetric, isFormalBlocked, BLOCKED_EMPTY, BLOCKED_LABEL } from './gate'
 import './quant.css'
 
 const props = defineProps<{ funds: Fund[]; username?: string }>()
@@ -63,31 +63,31 @@ async function loadQuant() {
     apiModels.value = await api<any[]>('/quant/models')
     quantEnabled.value = true
   } catch {
-    quantEnabled.value = false
+    quantEnabled.value = false; researchGate.value = null
     apiModels.value = []; apiJobs.value = []; apiForecasts.value = []; apiForecastJob.value = null
     validationJobs.value = []
     await loadNavStats()  // fund NAV stats still real via daily-quotes fallback
     return
   }
-  try { apiJobs.value = await api<any[]>('/quant/jobs'); researchGate.value = apiJobs.value[0]?.gate ?? researchGate.value } catch { apiJobs.value = [] }
-  try { const v = await api<any>('/quant/validation'); validationJobs.value = v.jobs ?? []; researchGate.value = v.gate ?? researchGate.value } catch { validationJobs.value = [] }
+  try { apiJobs.value = await api<any[]>('/quant/jobs'); researchGate.value = captureGate(apiJobs.value[0]?.gate) } catch { apiJobs.value = []; researchGate.value = null }
+  try { const v = await api<any>('/quant/validation'); validationJobs.value = v.jobs ?? []; researchGate.value = captureGate(v.gate) } catch { validationJobs.value = []; researchGate.value = null }
   await loadForecasts(); await loadNavStats()
 }
 const MODEL_KEY: Record<string, string> = { 'Chronos-3 Mini': 'chronos3_mini', 'Qlib + LightGBM': 'qlib_lgbm' }
 async function loadForecasts() {
-  if (!quantEnabled.value || !selectedRealFund.value) { apiForecasts.value = []; apiForecastJob.value = null; return }
+  if (!quantEnabled.value || !selectedRealFund.value) { apiForecasts.value = []; apiForecastJob.value = null; researchGate.value = null; return }
   const key = MODEL_KEY[selectedModel.value]
   const job = apiJobs.value.find((j: any) => j.fund_id === selectedRealFund.value!.id
     && j.model_key === key && j.status === 'succeeded' && j.job_type === 'forecast')
   try {
     const q = job ? `?job_id=${job.id}` : ''
     const r = await api<{ job: any; forecasts: any[]; gate?: any }>(`/funds/${selectedRealFund.value.id}/forecasts${q}`)
-    researchGate.value = r.gate ?? researchGate.value
+    researchGate.value = captureGate(r.gate)
     // Without a matching-model job the endpoint returns another model's
     // latest job; never present it under the selected model name.
     if (!job && r.job && r.job.model_key !== key) { apiForecasts.value = []; apiForecastJob.value = null; return }
     apiForecastJob.value = r.job; apiForecasts.value = r.forecasts ?? []
-  } catch { apiForecasts.value = []; apiForecastJob.value = null }
+  } catch { apiForecasts.value = []; apiForecastJob.value = null; researchGate.value = null }
 }
 function computeNavStats(points: any[]) {
   // Client-side mirror of /quant/funds/{id}/nav-stats for the
@@ -167,14 +167,15 @@ watch(() => props.funds, funds => {
 const RANGE_POINTS: Record<string, number> = { '1M': 22, '3M': 66, '6M': 132 }
 const chartHistory = computed(() => navSeries.value.slice(-(RANGE_POINTS[chartRange.value] ?? 66)))
 const hasRealChart = computed(() => chartHistory.value.length >= 2)
-const forecastNums = computed(() => apiForecasts.value.slice(0, Number(horizon.value)).map((r: any) => ({
-  q10: r.q10 != null ? Number(r.q10) : null,
-  q50: Number(r.q50 ?? r.point_value),
-  q90: r.q90 != null ? Number(r.q90) : null,
-})).filter(r => Number.isFinite(r.q50)))
+// R1-P1 P0-03: unless formal research is explicitly allowed the
+// numeric forecast series is empty, even if a non-empty historical
+// forecast response is still held client-side. Every chart path,
+// band and coordinate range below derives from this gated series.
+const forecastNums = computed(() => gatedForecastNums(
+  formalBlocked.value, apiForecasts.value, Number(horizon.value)))
 const chartScale = computed(() => {
-  const values = [...chartHistory.value.map((p: any) => Number(p.value)),
-    ...forecastNums.value.flatMap(r => [r.q10, r.q50, r.q90].filter((v): v is number => v != null))]
+  const values = chartScaleValues(
+    chartHistory.value.map((p: any) => Number(p.value)), forecastNums.value)
   if (!values.length) return { min: 0, max: 1 }
   let min = Math.min(...values), max = Math.max(...values)
   const pad = (max - min) * 0.08 || max * 0.01 || 0.01
@@ -197,20 +198,22 @@ const lastActual = computed(() => chartHistory.value.at(-1)?.value != null
 const historyPath = computed(() => hasRealChart.value
   ? linePath(chartHistory.value.map((p: any) => Number(p.value)), 28, 618, scaleY)
   : '')  // R1: no demo curve fills a real/empty fund page
-const medianPath = computed(() => hasRealChart.value && forecastNums.value.length
-  ? linePath([lastActual.value, ...forecastNums.value.map(r => r.q50)], 618, 872, scaleY)
-  : '')  // blocked: formal forecast curve empty state
-const lowPath = computed(() => hasRealChart.value && forecastNums.value.length
-  ? linePath([lastActual.value, ...forecastNums.value.map(r => r.q10)], 618, 872, scaleY)
-  : '')
-const highPath = computed(() => hasRealChart.value && forecastNums.value.length
-  ? linePath([lastActual.value, ...forecastNums.value.map(r => r.q90)], 618, 872, scaleY)
-  : '')
+const forecastSeries = computed(() => forecastChartSeries(
+  formalBlocked.value, lastActual.value, forecastNums.value))
+const medianPath = computed(() => hasRealChart.value && forecastSeries.value.median.length
+  ? linePath(forecastSeries.value.median, 618, 872, scaleY)
+  : '')  // blocked: no median line
+const lowPath = computed(() => hasRealChart.value && forecastSeries.value.low.length
+  ? linePath(forecastSeries.value.low, 618, 872, scaleY)
+  : '')  // blocked: no lower bound
+const highPath = computed(() => hasRealChart.value && forecastSeries.value.high.length
+  ? linePath(forecastSeries.value.high, 618, 872, scaleY)
+  : '')  // blocked: no upper bound
 const bandPath = computed(() => {
   if (hasRealChart.value) {
-    if (!forecastNums.value.length) return ''
-    const up = [lastActual.value, ...forecastNums.value.map(r => r.q90 ?? r.q50)]
-    const down = [lastActual.value, ...forecastNums.value.map(r => r.q10 ?? r.q50)]
+    if (!forecastSeries.value.bandUp.length) return ''  // blocked: no band
+    const up = forecastSeries.value.bandUp
+    const down = forecastSeries.value.bandDown
     const step = (872 - 618) / (up.length - 1)
     const a = up.map((v, i) => `${i === 0 ? 'M' : 'L'} ${(618 + i * step).toFixed(1)} ${scaleY(v!).toFixed(1)}`)
     const b = down.map((v, i) => `L ${(618 + i * step).toFixed(1)} ${scaleY(v!).toFixed(1)}`).reverse()
@@ -236,7 +239,9 @@ const chartLastPointY = computed(() => hasRealChart.value && lastActual.value !=
 const chartNote = computed(() => hasRealChart.value
   ? (forecastNums.value.length
       ? `真实净值序列（${navStats.value?.nav_basis === 'total_return' ? '累计净值/总回报口径' : '单位净值口径'}）+ 真实预测 q10/q50/q90。`
-      : '真实净值序列；当前基金/模型暂无真实预测任务，预测区为空。')
+      : formalBlocked.value
+        ? '真实净值序列；FORMAL_RESEARCH BLOCKED，预测曲线/区间不渲染，坐标范围仅含历史净值。'
+        : '真实净值序列；当前基金/模型暂无真实预测任务，预测区为空。')
   : '暂无真实净值数据；正式预测已阻断，不以演示曲线填充。')
 
 // --- forecast rows: real API when available, else labelled demo -----------
@@ -441,8 +446,10 @@ function onChartMove(event: MouseEvent) {
   const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width))
   hoveredPoint.value = {
     x: Math.round(ratio * 100),
-    label: ratio < 0.69 ? '历史净值区间' : `预测第 ${Math.max(1, Math.round((ratio - 0.69) / 0.31 * Number(horizon.value)))} 步`,
-    value: ratio < 0.69 ? '历史样本示意' : '预测分位示意',
+    label: formalBlocked.value ? '历史净值区间 · 正式预测已阻断'
+      : ratio < 0.69 ? '历史净值区间' : `预测第 ${Math.max(1, Math.round((ratio - 0.69) / 0.31 * Number(horizon.value)))} 步`,
+    value: formalBlocked.value ? 'LEGACY_UNVERIFIED 归档不渲染'
+      : ratio < 0.69 ? '历史样本示意' : '预测分位示意',
   }
 }
 

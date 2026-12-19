@@ -513,12 +513,19 @@ def test_c01_script_nodes_head_and_env_gates():
     assert f"exactly {len(nodes)} required D02-B-C01 nodes" in s
 
 
-def _assert_isolated_pg_url(url: str, *, embedded: bool = False) -> str:
-    """R1: refuse schema cleanup on any unknown database address.
+def _assert_isolated_pg_url(url: str, *, embedded: bool = False,
+                            expected_host: str | None = None,
+                            expected_db: str | None = None,
+                            expected_user: str | None = None) -> str:
+    """R1-P1 P1-01: only this run's isolated acceptance instance.
 
-    Only the acceptance script's per-run isolated test database
-    (d02bc01_accept_<rand>_tests, legacy d02b06_accept_*_tests) or a
-    locally spawned embedded pgserver instance may be touched.
+    Host, database, user and port must ALL match the acceptance
+    script's per-run instance (d02bc01-pg-<stamp>-<rand> /
+    d02bc01_accept_<rand>_tests / accept_admin / 5432; legacy
+    d02b06 names retained for the B06 regression nodes). A business
+    database address, an unknown host, a different user, or any
+    query/fragment override is refused before any connection or
+    cleanup. Embedded pgserver (development only) must be local.
     """
     from sqlalchemy.engine import make_url
     parsed = make_url(url)
@@ -528,13 +535,71 @@ def _assert_isolated_pg_url(url: str, *, embedded: bool = False) -> str:
         if parsed.host not in (None, "", "localhost", "127.0.0.1") \
                 and not str(parsed.host).startswith("/"):
             raise AssertionError("embedded PG URL must be local")
+        # pgserver encodes its local socket dir as ?host=/path only.
+        if set(parsed.query) - {"host"} or (
+                "host" in parsed.query
+                and not str(parsed.query["host"]).startswith("/")):
+            raise AssertionError("embedded PG URL must be local")
         return url
+    if parsed.query:
+        raise AssertionError("isolated PG URL must not carry query options")
+    if not re.fullmatch(r"d02b(c01|06)-pg-\d{14}-\d{6}",
+                        parsed.host or ""):
+        raise AssertionError(
+            f"refusing non-isolated PG host: {parsed.host!r}")
     if not re.fullmatch(r"d02b(c01|06)_accept_\d+_tests",
                         parsed.database or ""):
         raise AssertionError(
             "refusing cleanup on non-isolated database: "
             f"{parsed.database!r}")
+    if parsed.username != "accept_admin":
+        raise AssertionError(
+            f"refusing non-acceptance PG user: {parsed.username!r}")
+    if parsed.port != 5432:
+        raise AssertionError(
+            f"refusing non-acceptance PG port: {parsed.port!r}")
+    for label, got, want in (("host", parsed.host, expected_host),
+                             ("database", parsed.database, expected_db),
+                             ("user", parsed.username, expected_user)):
+        if want is not None and got != want:
+            raise AssertionError(
+                f"isolated PG {label} mismatch: got {got!r} "
+                f"expected this run's {want!r}")
     return url
+
+
+def _verify_isolated_pg_identity(conn, url: str, *,
+                                 expected_system_id=None) -> dict:
+    """R1-P1 P1-01: prove the ACTUAL connection landed on this
+    run's isolated instance before any schema is created or
+    dropped: current_database/current_user/session_user must equal
+    the guarded URL, the connection must be TCP (inet_server_addr
+    present), and the server system_identifier must equal the one
+    the acceptance script read from its own isolated container."""
+    from sqlalchemy import text
+    from sqlalchemy.engine import make_url
+    parsed = make_url(url)
+    row = conn.execute(text(
+        "select current_database(), current_user, session_user, "
+        "inet_server_addr()::text, "
+        "(select system_identifier::text from pg_control_system())"
+    )).one()
+    ident = {"database": row[0], "user": row[1], "session_user": row[2],
+             "server_addr": row[3], "system_identifier": row[4]}
+    if ident["database"] != parsed.database:
+        raise AssertionError(f"connected database mismatch: {ident}")
+    if ident["user"] != parsed.username \
+            or ident["session_user"] != parsed.username:
+        raise AssertionError(f"connected user mismatch: {ident}")
+    if expected_system_id is not None:
+        if not ident["server_addr"]:
+            raise AssertionError(
+                f"not a TCP connection to isolated instance: {ident}")
+        if str(ident["system_identifier"]) != str(expected_system_id):
+            raise AssertionError(
+                "connected server is not this run's isolated "
+                f"instance: {ident}")
+    return ident
 
 
 def test_c01_pg_gate_real():
@@ -552,8 +617,20 @@ def test_c01_pg_gate_real():
         raise AssertionError("D02BC01_PG_TEST_URL required in Docker "
                              "acceptance; embedded fallback forbidden")
     server = None
+    expected_system_id = None
     if env_url:
-        url = _assert_isolated_pg_url(env_url)
+        exp = {k: os.environ.get("D02BC01_PG_EXPECTED_" + k)
+               for k in ("HOST", "DB", "USER", "SYSTEM_ID")}
+        if os.environ.get("D02BC01_DOCKER_ACCEPTANCE") == "1" \
+                and not all(exp.values()):
+            raise AssertionError(
+                "D02BC01_PG_EXPECTED_HOST/DB/USER/SYSTEM_ID required "
+                "in Docker acceptance; identity must be verified "
+                "against this run's isolated instance")
+        url = _assert_isolated_pg_url(
+            env_url, expected_host=exp["HOST"], expected_db=exp["DB"],
+            expected_user=exp["USER"])
+        expected_system_id = exp["SYSTEM_ID"]
     else:
         # Private runtime/temp dirs under home (space + 0700): the
         # 512MB /tmp tmpfs and group-writable runtime dirs caused the
@@ -583,6 +660,11 @@ def test_c01_pg_gate_real():
     schema = "c01r1_" + secrets.token_hex(6)
     eng = create_engine(url)
     try:
+        with eng.connect() as conn:
+            # Identity first: no schema/DDL before the connected
+            # database/user/server instance is proven isolated.
+            _verify_isolated_pg_identity(
+                conn, url, expected_system_id=expected_system_id)
         with eng.begin() as conn:
             conn.execute(text(f'CREATE SCHEMA "{schema}"'))
         scoped = eng.execution_options(

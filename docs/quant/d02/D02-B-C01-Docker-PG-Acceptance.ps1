@@ -1,5 +1,5 @@
-# D02-B-C01 / D02-B-C01-R1 Docker PostgreSQL acceptance (owner PC, PS 5.1)
-# Stage: D02-B-C01-R1 (B06 92 regression nodes retained via compat env)
+# D02-B-C01 / D02-B-C01-R1-P1 Docker PostgreSQL acceptance (owner PC, PS 5.1)
+# Stage: D02-B-C01-R1-P1 (B06 92 + C01 20 + R1 9 + R1-P1 6 = 127 nodes)
 # DOCKER_POSTGRESQL_GATE=BLOCKED / NOT_RUN until run on the owner PC
 # and the log is returned. Embedded pgserver does NOT substitute:
 # the test image deliberately does not install pgserver, so an
@@ -76,6 +76,8 @@ $script:BuildCtx = ""
 $script:TestCtx = ""
 $script:TestsCtx = ""
 $script:FrozenCtx = ""
+$script:EvidenceCtx = ""
+$script:PgSystemId = ""
 $script:MainOk = $false
 $script:PreflightOk = $false
 $script:CleanupOk = $false
@@ -197,6 +199,7 @@ $script:SqlTemplates = @{
   "pk_columns" = "select string_agg(a.attname,',' order by k.ord) from pg_constraint c join pg_class t on t.oid=c.conrelid cross join lateral unnest(c.conkey) with ordinality as k(attnum,ord) join pg_attribute a on a.attrelid=t.oid and a.attnum=k.attnum where c.conname='__OBJECT__'"
   "constraint_count" = "select count(*) from pg_constraint c join pg_class t on t.oid=c.conrelid join pg_namespace n on n.oid=t.relnamespace where n.nspname='__SCHEMA__' and t.relname='__TABLE__' and c.contype::text='__CTYPE__'"
   "idle_in_transaction" = "select count(*) from pg_stat_activity where state = 'idle in transaction' and pid <> pg_backend_pid()"
+  "instance_identity" = "select system_identifier::text from pg_control_system()"
 }
 function Get-Sql($Name, $Replacements) {
   if (-not $script:SqlTemplates.ContainsKey($Name)) {
@@ -241,20 +244,36 @@ import sqlalchemy as sa
 
 key = sys.argv[1]
 expected_db = sys.argv[2]
+expected_user = sys.argv[3]
+expected_system_id = sys.argv[4]
 url = os.environ[key]
 engine = sa.create_engine(url)
 with engine.connect() as conn:
-    db = conn.execute(sa.text("select current_database()")).scalar()
-    addr = conn.execute(sa.text("select inet_server_addr()")).scalar()
+    row = conn.execute(sa.text(
+        "select current_database(), current_user, session_user, "
+        "inet_server_addr()::text, "
+        "(select system_identifier::text from pg_control_system())"
+    )).one()
 engine.dispose()
+db, user, session_user, addr, system_id = row
 print(db)
+# R1-P1 P1-01: actual connected database, user and server
+# instance must all be this run's isolated acceptance instance.
 if db != expected_db:
     sys.stderr.write("identity mismatch: got %r expected %r\n"
                      % (db, expected_db))
     sys.exit(3)
+if user != expected_user or session_user != expected_user:
+    sys.stderr.write("user mismatch: got %r/%r expected %r\n"
+                     % (user, session_user, expected_user))
+    sys.exit(5)
 if addr is None:
     sys.stderr.write("no server address: not a TCP connection\n")
     sys.exit(4)
+if str(system_id) != str(expected_system_id):
+    sys.stderr.write("server instance mismatch: got %r expected %r\n"
+                     % (system_id, expected_system_id))
+    sys.exit(6)
 '@
 Set-Content -Path (Join-Path $script:HelperDir "identity.py") `
   -Encoding ASCII -Value $identityPy
@@ -407,8 +426,8 @@ $script:FrozenSpec = @(
   "A02-FINAL-REVIEW-R1.2.md|docs/quant/s02-4/A02-FINAL-REVIEW-R1.2.md|18fc1ee81c89cb24c123977aa9ed4ce29d2616042c54ed72474364d1b43cd6a3"
 )
 
-# Fixed required test nodes: 31 D02-B06 nodes + 20 D02-B06-R1
-# counterexample/contract regression nodes (92 total)
+# Fixed required test nodes: 92 D02-B06 + 20 C01 + 9 C01-R1
+# + 6 C01-R1-P1 counterexample/contract regression nodes (127 total)
 # (JUnit expected must equal seen). Script-static test reads this
 # script via the hash-verified read-only mount at
 # $env:D02B06_ACCEPTANCE_SCRIPT inside the test container.
@@ -533,7 +552,13 @@ $script:RequiredNodes = @(
   "tests/test_quant2_d02bc01_r1_gate.py::test_c01r1_get_configs_no_implicit_write",
   "tests/test_quant2_d02bc01_r1_gate.py::test_c01r1_latest_experiment_projection",
   "tests/test_quant2_d02bc01_r1_gate.py::test_c01r1_pg_url_guard_refuses_unknown",
-  "tests/test_quant2_d02bc01_r1_gate.py::test_c01r1_script_nodes_and_stage_naming"
+  "tests/test_quant2_d02bc01_r1_gate.py::test_c01r1_script_nodes_and_stage_naming",
+  "tests/test_quant2_d02bc01_r1p1_gate.py::test_c01r1p1_manifest_whitelist_covers_required",
+  "tests/test_quant2_d02bc01_r1p1_gate.py::test_c01r1p1_docker_env_mount_consistency",
+  "tests/test_quant2_d02bc01_r1p1_gate.py::test_c01r1p1_frontend_forecast_chart_gate_blocked",
+  "tests/test_quant2_d02bc01_r1p1_gate.py::test_c01r1p1_pg_isolation_identity_guard",
+  "tests/test_quant2_d02bc01_r1p1_gate.py::test_c01r1p1_validation_matured_scoring_never_called",
+  "tests/test_quant2_d02bc01_r1p1_gate.py::test_c01r1p1_script_nodes_and_stage"
 )
 $script:NodesFile = Join-Path $script:HelperDir "required_nodes.txt"
 Set-Content -Path $script:NodesFile -Encoding ASCII `
@@ -565,6 +590,7 @@ function Test-CandidatePath($Rel) {
   if ($Rel -in @("backend/Dockerfile", "backend/requirements.txt",
                  "backend/requirements-dev.txt", "backend/alembic.ini",
                  "backend/pyproject.toml",
+                 "docs/quant/d02/D02-B06-Docker-PG-Acceptance.ps1",
                  "docs/quant/d02/D02-B-C01-Docker-PG-Acceptance.ps1")) {
     return $true
   }
@@ -664,6 +690,7 @@ function Build-Manifest {
                       "docs/quant/d02/D02-B06-Docker-PG-Acceptance.ps1",
                       "backend/tests/test_quant2_d02bc01_research_gate.py",
                       "backend/tests/test_quant2_d02bc01_r1_gate.py",
+                      "backend/tests/test_quant2_d02bc01_r1p1_gate.py",
                       "frontend/src/modules/quant/gate.ts",
                       "frontend/src/modules/quant/QuantLab.vue",
                       "frontend/tests/quant-gate.runtime.test.mjs",
@@ -798,6 +825,67 @@ function New-FrozenContext {
   Log-Line "ASSERT PASS: frozen spec raw SHA256 6/6 from locked Git blobs"
 }
 
+function New-EvidenceContext {
+  # R1-P1 P0-02: frontend / worker / compose / acceptance-script
+  # sources enter a controlled evidence context OUTSIDE the work
+  # tree, copied ONLY from manifest entries (locked-commit tracked
+  # files), LF-normalized, hash-verified against the manifest, and
+  # mounted read-only. The project tree is never mounted directly,
+  # so an untracked or modified host file cannot be read by tests.
+  $ctx = Join-Path $ControlDir "evidence-ctx"
+  $script:EvidenceCtx = $ctx
+  New-Item -ItemType Directory -Force -Path $ctx | Out-Null
+  Assert-True (-not $ctx.StartsWith($ProjectDir,
+    [System.StringComparison]::OrdinalIgnoreCase)) `
+    "evidence context is outside the Git work tree"
+  $expected = @()
+  foreach ($line in Get-Content $script:ManifestFile) {
+    $parts = @($line -split "  ", 2)
+    $rel = $parts[1]
+    $isEvidence = $rel.StartsWith("frontend/src/modules/quant/") -or
+      $rel.StartsWith("frontend/tests/") -or
+      ($rel -in @("quant/server.py", "compose.quant.yml",
+                  "docs/quant/d02/D02-B06-Docker-PG-Acceptance.ps1",
+                  "docs/quant/d02/D02-B-C01-Docker-PG-Acceptance.ps1"))
+    if (-not $isEvidence) { continue }
+    $dst = Join-Path $ctx $rel
+    Copy-LfNormalized (Join-Path $ProjectDir $rel) $dst
+    $ch = (Get-FileHash $dst -Algorithm SHA256).Hash.ToLower()
+    Assert-True ($ch -eq $parts[0]) `
+      ("evidence context hash matches manifest " + $rel)
+    $expected += $rel
+  }
+  foreach ($must in @("frontend/src/modules/quant/gate.ts",
+                      "frontend/src/modules/quant/QuantLab.vue",
+                      "frontend/tests/quant-gate.runtime.test.mjs",
+                      "quant/server.py", "compose.quant.yml",
+                      "docs/quant/d02/D02-B06-Docker-PG-Acceptance.ps1",
+                      "docs/quant/d02/D02-B-C01-Docker-PG-Acceptance.ps1")) {
+    Assert-True ($expected -contains $must) `
+      ("evidence context contains " + $must)
+  }
+  $actual = @(Get-ChildItem $ctx -Recurse -File | ForEach-Object {
+    $_.FullName.Substring($ctx.Length + 1).Replace([string][char]92, "/") })
+  Assert-True ((@($actual | Sort-Object) -join "`n") -eq `
+    (@($expected | Sort-Object) -join "`n")) `
+    "evidence context file set exactly equals manifest evidence files"
+  Log-Line ("evidence_context_files=" + @($actual).Count)
+  $script:FrontendMount = (Join-Path $ctx "frontend/src/modules/quant") +
+    ":/accept-frontend-quant:ro"
+  $script:FrontendTestsMount = (Join-Path $ctx "frontend/tests") +
+    ":/accept-frontend-tests:ro"
+  $script:WorkerMount = (Join-Path $ctx "quant/server.py") +
+    ":/accept-worker/server.py:ro"
+  $script:ComposeMount = (Join-Path $ctx "compose.quant.yml") +
+    ":/accept-compose.yml:ro"
+  $script:ScriptMount = (Join-Path $ctx `
+    "docs/quant/d02/D02-B-C01-Docker-PG-Acceptance.ps1") +
+    ":/accept-script/D02-B-C01-Docker-PG-Acceptance.ps1:ro"
+  $script:B06ScriptMount = (Join-Path $ctx `
+    "docs/quant/d02/D02-B06-Docker-PG-Acceptance.ps1") +
+    ":/accept-script/D02-B06-Docker-PG-Acceptance.ps1:ro"
+}
+
 function Assert-CandidateLock {
   # Exact candidate lock: Git SHA + Alembic head + LF script SHA256.
   # Missing or malformed expectations fail closed in both modes.
@@ -876,13 +964,14 @@ try {
     -SimpleMatch "D02BC01_PG_TEST_URL"
   Assert-True ($null -ne $hitC01) `
     "C01 test file reads D02BC01_PG_TEST_URL"
-  Assert-True (@($script:RequiredNodes).Count -eq 121) "exactly 121 required D02-B-C01 nodes (92 B06 + 20 C01 + 9 C01-R1)"
+  Assert-True (@($script:RequiredNodes).Count -eq 127) "exactly 127 required D02-B-C01 nodes (92 B06 + 20 C01 + 9 C01-R1 + 6 C01-R1-P1)"
   $dockerVer = Invoke-Native "docker version" "docker" @(
     "version", "--format", "{{.Server.Version}}")
   $script:DockerOk = $true
   Log-Line ("docker_server_version=" + $dockerVer.StdOut.Trim())
   Build-Manifest
   New-FrozenContext
+  New-EvidenceContext
 
   if ($PreflightOnly) {
     Log-Line "PREFLIGHT ONLY: no container, network, image, or database created"
@@ -1000,6 +1089,11 @@ try {
   Log-Line ("isolated_postgres_version=" + $pgVersion)
   Assert-True ($pgVersion -match '^1[5-9]\.') `
     "isolated postgres major version >= 15"
+  $script:PgSystemId = Iso-Sql "postgres" `
+    (Get-Sql "instance_identity" $null)
+  Assert-True ($script:PgSystemId -match '^\d+$') `
+    "isolated postgres system_identifier read from its own container"
+  Log-Line ("isolated_postgres_system_identifier=" + $script:PgSystemId)
   [void](Iso-Sql "postgres" (Get-Sql "create_database" @{ DB = $TestDb }))
   [void](Iso-Sql "postgres" (Get-Sql "create_database" @{ DB = $PgTestDb }))
   Log-Line ("isolated_migration_db=" + $TestDb +
@@ -1032,7 +1126,15 @@ try {
     "D02BC01_DOCKER_ACCEPTANCE=1",
     "D02BC01_ACCEPTANCE_SCRIPT=/accept-script/D02-B-C01-Docker-PG-Acceptance.ps1",
     "D02BC01_FROZEN_DIR=/accept-frozen",
-    "D02BC01_MANIFEST=/accept-manifest.txt")
+    "D02BC01_MANIFEST=/accept-manifest.txt",
+    "D02BC01_FRONTEND_QUANT_DIR=/accept-frontend-quant",
+    "D02BC01_FRONTEND_TESTS_DIR=/accept-frontend-tests",
+    "D02BC01_WORKER_SERVER=/accept-worker/server.py",
+    "D02BC01_COMPOSE_QUANT=/accept-compose.yml",
+    ("D02BC01_PG_EXPECTED_HOST=" + $PgContainer),
+    ("D02BC01_PG_EXPECTED_DB=" + $PgTestDb),
+    "D02BC01_PG_EXPECTED_USER=accept_admin",
+    ("D02BC01_PG_EXPECTED_SYSTEM_ID=" + $script:PgSystemId))
   $helperMount = $script:HelperDir + ":/accept:ro"
   $manifestMount = $script:ManifestFile + ":/accept-manifest.txt:ro"
   # P0-02: never mount the project tests directory. Copy ONLY the
@@ -1058,16 +1160,17 @@ try {
   Assert-True ((@($actualTests | Sort-Object) -join "`n") -eq (@($expectedTests | Sort-Object) -join "`n")) "tests context file set exactly equals tracked manifest tests"
   Log-Line ("tests_context_files=" + @($actualTests).Count)
   $testsMount = $testsCtx + ":/app/tests:ro"
-  # Hash-verified acceptance script, read-only, for script-static tests.
-  $scriptMount = (Join-Path $ProjectDir "docs/quant/d02/D02-B-C01-Docker-PG-Acceptance.ps1") + ":/accept-script/D02-B-C01-Docker-PG-Acceptance.ps1:ro"
+  # R1-P1 P0-02: hash-verified controlled evidence context only,
+  # read-only; never the project working tree.
+  $scriptMount = $script:ScriptMount
+  $b06ScriptMount = $script:B06ScriptMount
   # R3: mount ONLY the hash-verified controlled frozen context
   # (verbatim locked-commit blob bytes), never the working tree.
   $frozenMount = $script:FrozenCtx + ":/accept-frozen:ro"
-  # R1: read-only frontend/worker sources for gate-consumption nodes.
-  $frontendMount = (Join-Path $ProjectDir "frontend/src/modules/quant") + ":/accept-frontend-quant:ro"
-  $frontendTestsMount = (Join-Path $ProjectDir "frontend/tests") + ":/accept-frontend-tests:ro"
-  $workerMount = (Join-Path $ProjectDir "quant") + ":/accept-worker:ro"
-  $composeMount = (Join-Path $ProjectDir "compose.quant.yml") + ":/accept-compose.yml:ro"
+  $frontendMount = $script:FrontendMount
+  $frontendTestsMount = $script:FrontendTestsMount
+  $workerMount = $script:WorkerMount
+  $composeMount = $script:ComposeMount
   $outDir = Join-Path $ControlDir "out"
   New-Item -ItemType Directory -Force -Path $outDir | Out-Null
   $outMount = $outDir + ":/accept-out"
@@ -1091,14 +1194,22 @@ try {
   # Identity: every connection candidate/migration/tests use must
   # land on this run's isolated databases, proven by connecting.
   $r = Invoke-Candidate "identity DATABASE_URL (migration)" @(
-    "/accept/identity.py", "DATABASE_URL", $TestDb) @($helperMount)
+    "/accept/identity.py", "DATABASE_URL", $TestDb,
+    "accept_admin", $script:PgSystemId) @($helperMount)
   Assert-True ($r.StdOut.Trim() -eq $TestDb) `
     "migration DATABASE_URL is exactly the isolated migration db"
   $r = Invoke-Candidate "identity D02B06_PG_TEST_URL" @(
-    "/accept/identity.py", "D02B06_PG_TEST_URL", $PgTestDb) `
+    "/accept/identity.py", "D02B06_PG_TEST_URL", $PgTestDb,
+    "accept_admin", $script:PgSystemId) `
     @($helperMount) $TestImage $testCred
   Assert-True ($r.StdOut.Trim() -eq $PgTestDb) `
     "D02B06_PG_TEST_URL is exactly the isolated PG test db"
+  $r = Invoke-Candidate "identity D02BC01_PG_TEST_URL" @(
+    "/accept/identity.py", "D02BC01_PG_TEST_URL", $PgTestDb,
+    "accept_admin", $script:PgSystemId) `
+    @($helperMount) $TestImage $testCred
+  Assert-True ($r.StdOut.Trim() -eq $PgTestDb) `
+    "D02BC01_PG_TEST_URL db/user/server instance is this run's isolated instance"
   [void](Invoke-Candidate "image source matches manifest" @(
     "/accept/verify_manifest.py", "/accept-manifest.txt", "image") `
     @($helperMount, $manifestMount))
@@ -1203,7 +1314,7 @@ try {
     "-q", "-p", "no:cacheprovider",
     "--junitxml=/accept-out/junit.xml")
   [void](Invoke-Candidate "required D02-B-C01 tests" `
-    $pytestArgs @($testsMount, $outMount, $scriptMount, $frozenMount, $manifestMount, $frontendMount, $frontendTestsMount, $workerMount, $composeMount) $TestImage $testCred)
+    $pytestArgs @($testsMount, $outMount, $scriptMount, $b06ScriptMount, $frozenMount, $manifestMount, $frontendMount, $frontendTestsMount, $workerMount, $composeMount) $TestImage $testCred)
   Assert-True (Test-Path $script:JunitFile) `
     "JUnit XML exported to controlled host directory"
   $junitItem = Get-Item $script:JunitFile
@@ -1372,7 +1483,7 @@ finally {
       $cleanupErrors += ("credential cleanup failed " + $f)
     }
   }
-  foreach ($d in @($script:BuildCtx, $script:TestCtx, $script:TestsCtx, $script:FrozenCtx)) {
+  foreach ($d in @($script:BuildCtx, $script:TestCtx, $script:TestsCtx, $script:FrozenCtx, $script:EvidenceCtx)) {
     if (-not $d) { continue }
     try {
       if (Test-Path $d) { Remove-Item $d -Recurse -Force }
@@ -1388,7 +1499,7 @@ finally {
   if (@($cleanupErrors).Count -eq 0) {
     $script:CleanupOk = $true
     Log-Line ("ASSERT PASS: isolated container and volumes, " +
-      "network, images, credential files, build, tests and frozen contexts " +
+      "network, images, credential files, build, tests, frozen and evidence contexts " +
       "cleaned and verified absent")
   } else {
     foreach ($e in $cleanupErrors) {
