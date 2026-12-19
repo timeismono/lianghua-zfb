@@ -3457,6 +3457,65 @@ def status_at_cutoff(db: Session, security_id: str, cutoff: datetime,
             "formal_blocker": "CROSS_SOURCE_NECESSARY_NOT_SUFFICIENT"}
 
 
+def validate_evidence_at_cutoff(db: Session, row, cutoff: datetime) -> dict:
+    """Public B05 adapter for downstream governance (D02-B06-R2).
+
+    This is the ONLY supported way for another module to decide
+    whether cross-source evidence is valid: it runs the complete
+    sealed B05 checks -- PIT visibility of the evidence itself,
+    verification_cutoff and observed_at strictly before cutoff,
+    _evidence_binding_problems over every bound record (mains,
+    factor prev records, corporate-action aggregate events, lineage
+    versions, B04 proof: ID/version/raw hash/available_at/basis/
+    quality), evidence hash + manifest, supersedes validity at the
+    cutoff and the governance action chain. Stored status strings
+    alone never grant validity. VERIFIED_CURRENT and
+    VERIFIED_HISTORICAL_PIT stay distinct in the result.
+    """
+    cutoff = _aware(cutoff)
+    problems = _evidence_binding_problems(db, _evidence_dict(row))
+    visible = _evidence_row_visible(db, row, cutoff)
+    out = evidence_out(db, row, cutoff)
+    effective = out["result_status"]
+    return {
+        "evidence_id": row.id,
+        "binding_valid": not problems,
+        "binding_problems": problems,
+        "visible_at_cutoff": visible,
+        "stored_result_status": row.result_status,
+        "effective_result_status": effective,
+        "superseded_at_cutoff": effective == "SUPERSEDED",
+        "governance_actions": out["governance_actions"],
+        "evidence_hash": row.evidence_hash,
+        "verified_current": bool(visible and not problems
+                                 and effective == "VERIFIED_CURRENT"),
+        "verified_historical_pit": bool(
+            visible and not problems
+            and effective == "VERIFIED_HISTORICAL_PIT"),
+        "formal_research_eligible": False,
+    }
+
+
+def partition_evidence_at_cutoff(db: Session, cutoff: datetime,
+                                 security_id=None, data_domain=None):
+    """Public wrapper over the sealed B05 partition: (fully
+    bound-valid PIT-visible rows, excluded invalid rows)."""
+    return _evidence_partition(db, cutoff, security_id, data_domain)
+
+
+def corporate_action_identity(row) -> dict:
+    """Public B05-R3 corporate-action identity for downstream use:
+    explicit logical_event_id takes precedence, otherwise the
+    source_record_id; announcement+subtype is only a weak
+    ambiguity key, never a merging key. Identity is scoped by
+    security and source by the caller."""
+    logical, invalid = _corp_explicit_id(row)
+    return {"explicit_logical_event_id": logical,
+            "invalid_logical_event_id": invalid,
+            "identity_keys": _corp_identity_keys(row),
+            "weak_key": _corp_weak_key(row)}
+
+
 def list_conflicts(db: Session, cutoff: datetime | None = None,
                    security_id: str | None = None) -> dict:
     """Current-at-cutoff conflicts only; superseded conflicts are

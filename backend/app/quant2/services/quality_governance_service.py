@@ -37,6 +37,8 @@ from app.models import (
     Quant2StockDailyVersion,
 )
 
+from app.quant2.services import cross_source_service as _b05
+
 RULE_VERSION = "b06-v1"
 EXPLAINABLE_MISSING = {"SUSPENDED", "NOT_LISTED", "NOT_DISCLOSED",
                        "COLLECTION_FAILED", "NON_TRADING_DAY"}
@@ -205,20 +207,27 @@ def _identity(r):
             "" if r.get("version") is None else str(r.get("version")))
 
 
+def _record_content_hash(r):
+    return _hash({k: v for k, v in r.items()
+                  if not k.startswith("_") and k != "record_id"})
+
+
 def _record_sort_key(r):
     avail = _aware(r.get("available_at"))
     return (_logical_key("", r), str(r.get("source") or ""),
             str(r.get("source_record_id") or ""),
             str(r.get("version") or ""), str(r.get("record_id") or ""),
             str(r.get("raw_payload_hash") or ""),
-            avail.isoformat() if avail else "")
+            avail.isoformat() if avail else "",
+            _record_content_hash(r))
 
 
 def evaluate_records(domain: str, records: list[dict], cutoff: datetime,
                      expected_keys: list[str] | None = None,
                      expected_reasons: dict | None = None,
                      config: dict | None = None, mode: str = "pit",
-                     rule_version: str = RULE_VERSION) -> dict:
+                     rule_version: str = RULE_VERSION,
+                     expected_reason_evidence: dict | None = None) -> dict:
     """Single quality-judgement mechanism. Returns status, issues,
     summary, input_hash and per-record classifications; coverage and
     checks both consume exactly this result."""
@@ -235,10 +244,25 @@ def evaluate_records(domain: str, records: list[dict], cutoff: datetime,
     price_fields = DOMAINS[domain][5]
     records = [dict(r) for r in records]
     for i, r in enumerate(records):
-        r.setdefault("record_id", f"row{i}")
+        # No temporary sequence identity: a missing record_id stays
+        # None and ordering/hashing fall back to the content hash,
+        # so input order can never change identity or input_hash.
+        r.setdefault("record_id", None)
         r["logical_key"] = _logical_key(domain, r)
         r["entity_key"] = r["logical_key"]
         r["_idx"] = i
+    # expected_keys: normalized, de-duplicated, identity-validated;
+    # duplicates can never change the denominator (R2 P1).
+    expected = None
+    if expected_keys is not None:
+        expected = []
+        for k in expected_keys:
+            if not isinstance(k, str) or not k.strip():
+                raise ValueError("expected_keys must be non-empty "
+                                 "business identity strings")
+            nk = k.strip()
+            if nk not in expected:
+                expected.append(nk)
 
     # --- PIT visibility: strict available_at < cutoff (P0-3) ---
     def visible(r):
@@ -249,12 +273,22 @@ def evaluate_records(domain: str, records: list[dict], cutoff: datetime,
               if _aware(r.get("available_at")) is not None
               and _aware(r["available_at"]) >= cutoff]
     null_avail = [r for r in records if r.get("available_at") is None]
+    claimed = [r for r in records if r.get("in_research_section")]
     if mode == "census":
+        # Whole-storage census: future/NULL rows are counted as raw
+        # storage, but (below) never as valid_at_cutoff.
         scope = list(records)
+        pool = list(records)
     elif mode == "section":
-        scope = [r for r in records if r.get("in_research_section")]
+        scope = claimed
+        # Selection legitimacy is judged against ALL PIT-visible
+        # versions, so claiming a superseded version fails even if
+        # the newer version was not itself claimed.
+        pool = [r for r in records if visible(r)] + [
+            r for r in claimed if not visible(r)]
     else:
         scope = [r for r in records if visible(r)]
+        pool = scope
 
     # --- version selection per (logical_key, source) (P0-5 / H) ---
     # Latest available_at wins; same-instant different payloads are a
@@ -262,12 +296,94 @@ def evaluate_records(domain: str, records: list[dict], cutoff: datetime,
     # (kept as raw rows, counted once). Different logical identities
     # are never merged, even with identical payloads. Weak identity
     # (no source_record_id) is never merged and never qualifies.
+    # Corporate-action identity resolution (B05-R3): explicit
+    # logical_event_id groups first within (subject, source); a
+    # plain source_record_id group joins an explicit group only
+    # when exactly one explicit identity carries that record id;
+    # bridging two explicit ids or sharing only the weak
+    # announcement+subtype key is identity-uncertain, never merged.
+    if domain == "corporate_action":
+        for r in records:
+            eid = r.get("explicit_logical_event_id")
+            r["logical_key"] = (
+                f"corporate_action:{r.get('subject', '')}:"
+                f"{r.get('source') or ''}:"
+                + (f"explicit:{eid}" if eid else
+                   f"srid:{r.get('source_record_id') or ''}"))
+            r["entity_key"] = r["logical_key"]
+    if domain == "cross_source_evidence":
+        for r in records:
+            if r.get("subject") and r.get("evidence_data_domain"):
+                r["logical_key"] = (
+                    f"cross_source_evidence:{r['subject']}:"
+                    f"{r['evidence_data_domain']}:{r['logical_key']}")
+                r["entity_key"] = r["logical_key"]
+    corp_uncertain: dict[int, str] = {}
+    corp_group_key: dict[int, tuple] = {}
+    if domain == "corporate_action":
+        explicit_by_srid: dict[tuple, set] = defaultdict(set)
+        for r in pool:
+            eid = r.get("explicit_logical_event_id")
+            if eid:
+                explicit_by_srid[(str(r.get("subject", "")),
+                                  str(r.get("source") or ""),
+                                  str(r.get("source_record_id") or "")
+                                  )].add(str(eid))
+        for r in pool:
+            subj, src = str(r.get("subject", "")), str(r.get("source") or "")
+            eid = r.get("explicit_logical_event_id")
+            if r.get("invalid_logical_event_id"):
+                corp_uncertain[r["_idx"]] = "INVALID_LOGICAL_EVENT_ID"
+            if eid:
+                corp_group_key[r["_idx"]] = (subj, src, "explicit", str(eid))
+            else:
+                ids = explicit_by_srid.get(
+                    (subj, src, str(r.get("source_record_id") or "")), set())
+                if len(ids) == 1:
+                    corp_group_key[r["_idx"]] = (
+                        subj, src, "explicit", next(iter(ids)))
+                else:
+                    corp_group_key[r["_idx"]] = (
+                        subj, src, "plain",
+                        str(r.get("source_record_id") or ""))
+                    if len(ids) > 1:
+                        corp_uncertain[r["_idx"]] = \
+                            "UNIDENTIFIED_BRIDGE_BETWEEN_EXPLICIT_IDS"
+        weak_groups: dict[tuple, set] = defaultdict(set)
+        for r in pool:
+            wk = r.get("weak_identity_key")
+            if wk:
+                weak_groups[(str(r.get("subject", "")),
+                             str(r.get("source") or ""), str(wk))].add(
+                                 corp_group_key[r["_idx"]])
+        for gkeys in weak_groups.values():
+            if len(gkeys) > 1 and not all(g[2] == "explicit"
+                                           for g in gkeys):
+                for r in pool:
+                    if corp_group_key[r["_idx"]] in gkeys:
+                        corp_uncertain.setdefault(
+                            r["_idx"], "WEAK_IDENTITY_AMBIGUITY")
     groups: dict[tuple, list[dict]] = defaultdict(list)
-    for r in scope:
-        if not r.get("source_record_id"):
-            groups[("__weak__", r["_idx"])].append(r)
+    for r in pool:
+        if domain == "corporate_action" and r.get("source_record_id"):
+            groups[corp_group_key[r["_idx"]]].append(r)
+        elif not r.get("source_record_id"):
+            # weak identity: grouped by content, never merged with a
+            # different payload, never qualified
+            groups[("__weak__", _record_content_hash(r))].append(r)
         else:
             groups[(r["logical_key"], str(r.get("source") or ""))].append(r)
+    if domain == "corporate_action":
+        # Canonical logical identity per resolved group: a plain
+        # old version joining an explicit identity is ONE logical
+        # record, not two.
+        for gkey, rows in groups.items():
+            if len(gkey) == 4:
+                canon = (f"corporate_action:{gkey[0]}:{gkey[1]}:"
+                         f"{gkey[2]}:{gkey[3]}")
+                for r in rows:
+                    r["logical_key"] = canon
+                    r["entity_key"] = canon
     selected, superseded, duplicates, conflicts = [], [], [], []
     revisions = 0
     for key, rows in groups.items():
@@ -367,22 +483,39 @@ def evaluate_records(domain: str, records: list[dict], cutoff: datetime,
                 reasons.append("corporate action not VERIFIED "
                                f"({r.get('verification_status')})")
         if domain == "cross_source_evidence":
-            status = r.get("result_status")
-            if status in UNVERIFIED_RESULTS or status not in VERIFIED_RESULTS:
-                reasons.append(f"cross-source result {status} is not "
-                               "valid verification evidence")
-            if r.get("independence_status") != "INDEPENDENT_EVIDENCED":
-                reasons.append("independence not evidenced")
-            if r.get("comparability_status") != "COMPARABLE":
-                reasons.append("comparability not established")
-            for side in ("left_available_at", "right_available_at"):
-                bound = _aware(r.get(side))
-                if bound is None or bound >= cutoff:
-                    reasons.append(f"bound record {side} not visible "
-                                   "at cutoff")
-            vc = _aware(r.get("verification_cutoff"))
-            if vc is None or vc >= cutoff:
-                reasons.append("verification_cutoff not before cutoff")
+            # B06 never grants evidence validity from status strings.
+            # Only the sealed B05 complete validation (binding of
+            # every record/version/hash/basis/PIT, lineage, B04
+            # proof, manifest + evidence hash, supersedes and
+            # governance timing) attached by the DB adapter counts;
+            # a record without it fails closed.
+            val = r.get("b05_validation")
+            if not isinstance(val, dict):
+                reasons.append("B05 complete evidence validation not "
+                               "performed; status strings never grant "
+                               "validity")
+            else:
+                if not val.get("binding_valid"):
+                    reasons.append(
+                        "B05 binding validation failed: "
+                        + "; ".join(val.get("binding_problems") or
+                                    ["unknown"]))
+                if not val.get("visible_at_cutoff"):
+                    reasons.append("B05 evidence not PIT-visible at "
+                                   "cutoff")
+                eff = val.get("effective_result_status")
+                if eff not in VERIFIED_RESULTS:
+                    reasons.append(f"B05 effective result {eff} is not "
+                                   "valid verification evidence")
+        if domain == "corporate_action" and r["_idx"] in corp_uncertain:
+            reasons.append("corporate-action identity uncertain: "
+                           + corp_uncertain[r["_idx"]])
+        for uf in ("volume_unit", "amount_unit", "cash_unit",
+                   "ratio_unit"):
+            if r.get(uf) == "UNKNOWN" and \
+                    r.get(uf[:-5]) is not None:
+                reasons.append(f"unknown unit isolates field "
+                               f"{uf[:-5]} ({uf}=UNKNOWN)")
         # bound evidence / lineage / governance visibility (B05)
         for field in ("evidence_available_at", "lineage_available_at",
                       "governance_available_at"):
@@ -392,10 +525,14 @@ def evaluate_records(domain: str, records: list[dict], cutoff: datetime,
         return reasons
 
     reasons_by_idx = {r["_idx"]: record_reasons(r) for r in selected}
+    pending_by_idx: dict[int, list[str]] = defaultdict(list)
 
     # --- anomaly issues on selected records (safe numerics) ---
+    claimed_ids = {r["_idx"] for r in claimed}
+    anomaly_scope = [r for r in selected
+                     if mode != "section" or r["_idx"] in claimed_ids]
     by_subject: dict[str, list[dict]] = defaultdict(list)
-    for r in selected:
+    for r in anomaly_scope:
         by_subject[str(r.get("subject", ""))].append(r)
         o, h, lo, c = (_safe_decimal(r.get(x))[0]
                        for x in ("open", "high", "low", "close"))
@@ -409,21 +546,22 @@ def evaluate_records(domain: str, records: list[dict], cutoff: datetime,
             issues.append(_issue("anomaly", r["logical_key"], "INVALID",
                                  f"currency anomaly: {cur}"))
             reasons_by_idx[r["_idx"]].append(f"currency anomaly: {cur}")
-        for uf in ("volume_unit", "amount_unit"):
-            if r.get(uf) == "UNKNOWN" and r.get(uf[:-5]) is not None:
-                issues.append(_issue("anomaly", r["logical_key"], "WARNING",
-                                     f"{uf} UNKNOWN with value present"))
         explained = bool(r.get("corporate_action_explained")
                          or r.get("dividend_split_explained"))
         if domain == "fund_nav":
             growth, err = _safe_decimal(r.get("daily_growth_pct"))
             if growth is not None and abs(growth) > FUND_GROWTH_CHECK_PCT \
                     and not explained:
+                # Frozen 20% line with unverified corporate action:
+                # pending adjudication, never fully qualified.
+                pending_by_idx[r["_idx"]].append(
+                    "fund daily_growth_pct exceeds 20% without "
+                    "verified corporate action / dividend split")
                 issues.append(_issue(
                     "anomaly", r["logical_key"], "WARNING",
                     f"fund daily_growth_pct {growth} exceeds 20%; "
                     "corporate action / dividend split check required "
-                    "(A02 frozen rule)"))
+                    "(A02 frozen rule); pending adjudication"))
         cp, _ = _safe_decimal(r.get("change_pct"))
         if cp is not None and abs(cp) > Decimal(cfg["change_pct_limit"]) \
                 and not explained:
@@ -452,40 +590,78 @@ def evaluate_records(domain: str, records: list[dict], cutoff: datetime,
                 else "anomaly"
             issues.append(_issue(cat, r["logical_key"], "INVALID", reason))
 
-    # --- stale: subject-level, at cutoff, PIT-selected only ---
-    stale_subjects = []
+    # --- stale (P0-4): latest OBSERVED and latest QUALIFIED dates
+    # are tracked separately. Recent INVALID / QUARANTINED /
+    # unavailable / unverified / conflicted rows never refresh the
+    # timeliness of valid coverage; only a record that is itself
+    # reason-free, pending-free and PIT-visible at cutoff counts.
+    def _ref(r):
+        return r.get("stale_ref_date") or r.get("business_date")
+    latest_observed: dict[str, object] = {}
+    latest_qualified: dict[str, object] = {}
     for subj, rows in by_subject.items():
-        refs = [r.get("stale_ref_date") or r.get("business_date")
-                for r in rows]
-        refs = [d for d in refs if d]
-        if refs and max(refs) < cutoff.date() - timedelta(
+        obs = [d for d in (_ref(r) for r in rows) if d]
+        if obs:
+            latest_observed[subj] = max(obs)
+        qual = [d for d in (_ref(r) for r in rows
+                            if not reasons_by_idx[r["_idx"]]
+                            and not pending_by_idx[r["_idx"]]
+                            and visible(r)) if d]
+        if qual:
+            latest_qualified[subj] = max(qual)
+    stale_subjects = []
+    for subj in by_subject:
+        lq = latest_qualified.get(subj)
+        if lq is not None and lq < cutoff.date() - timedelta(
                 days=int(stale_days)):
             stale_subjects.append(subj)
             issues.append(_issue(
                 "stale", subj, "STALE",
-                f"latest {max(refs)} older than {stale_days}d at "
-                f"cutoff {cutoff.date()}"))
+                f"latest qualified {lq} older than {stale_days}d at "
+                f"cutoff {cutoff.date()} (latest observed "
+                f"{latest_observed.get(subj)} does not refresh "
+                "valid timeliness)"))
     stale_set = set(stale_subjects)
 
+    # Qualified = selected, reason-free, not pending adjudication,
+    # not stale, and PIT-visible at cutoff in EVERY mode: census
+    # future/NULL rows are raw storage only, never valid_at_cutoff.
     qualified = [r for r in selected
                  if not reasons_by_idx[r["_idx"]]
-                 and str(r.get("subject", "")) not in stale_set]
+                 and not pending_by_idx[r["_idx"]]
+                 and visible(r)
+                 and str(r.get("subject", "")) not in stale_set
+                 and (mode != "section" or r["_idx"] in claimed_ids)]
     qualified_logical = {r["logical_key"] for r in qualified}
 
     # --- missing vs expected (future rows cannot fill) ---
-    expected = list(expected_keys) if expected_keys is not None else None
-    selected_logical = {r["logical_key"] for r in selected}
+    selected_logical = {r["logical_key"] for r in selected
+                        if visible(r)}
     missing_keys, explainable, unknown_missing = [], 0, 0
     if expected is not None:
         for k in expected:
             if k not in selected_logical:
                 missing_keys.append(k)
                 reason = (expected_reasons or {}).get(k, "UNKNOWN")
-                if reason in EXPLAINABLE_MISSING:
+                ev = (expected_reason_evidence or {}).get(k) or {}
+                ev_avail = _aware(ev.get("available_at")) \
+                    if isinstance(ev, dict) else None
+                ev_ok = bool(isinstance(ev, dict) and ev.get("ref")
+                             and ev_avail is not None
+                             and ev_avail < cutoff)
+                if reason in EXPLAINABLE_MISSING and ev_ok:
                     explainable += 1
-                    issues.append(_issue("missing", k, "WARNING",
-                                         f"missing explainable: {reason}",
-                                         reason=reason))
+                    issues.append(_issue(
+                        "missing", k, "WARNING",
+                        f"missing explainable: {reason} "
+                        f"(evidence {ev.get('ref')})", reason=reason))
+                elif reason in EXPLAINABLE_MISSING:
+                    unknown_missing += 1
+                    issues.append(_issue(
+                        "missing", k, "INVALID",
+                        f"missing reason {reason} without verifiable "
+                        "PIT evidence (ref + available_at < cutoff)",
+                        reason=reason))
                 else:
                     unknown_missing += 1
                     issues.append(_issue("missing", k, "INVALID",
@@ -516,9 +692,11 @@ def evaluate_records(domain: str, records: list[dict], cutoff: datetime,
                 bad = "conflicting version in research section"
             elif r["_idx"] not in selected_ids:
                 bad = "superseded/duplicate version in research section"
-            elif reasons_by_idx.get(r["_idx"]):
+            elif reasons_by_idx.get(r["_idx"]) or \
+                    pending_by_idx.get(r["_idx"]):
                 bad = ("ineligible record in research section: "
-                       + "; ".join(reasons_by_idx[r["_idx"]]))
+                       + "; ".join(reasons_by_idx.get(r["_idx"], [])
+                                   + pending_by_idx.get(r["_idx"], [])))
             elif str(r.get("subject", "")) in stale_set:
                 bad = "stale subject in research section"
             if bad:
@@ -600,17 +778,49 @@ def evaluate_records(domain: str, records: list[dict], cutoff: datetime,
         "issue_counts": dict(Counter(i["category"] for i in issues)),
         "batch_failed": batch_failed,
         "formal_research_eligible": False,
+        # Six coverage notions, never conflated (P0-2):
+        "stored_logical": len({r["logical_key"] for r in records}),
+        "current_observed_logical": len({
+            r["logical_key"] for r in records
+            if _aware(r.get("observed_at")) is not None
+            and _aware(r["observed_at"]) < cutoff}),
+        "pit_visible_coverage_logical": len({
+            r["logical_key"] for r in records if visible(r)}),
+        "quality_qualified_logical": len(qualified_logical),
+        "verified_historical_logical": len({
+            r["logical_key"] for r in qualified
+            if isinstance(r.get("b05_validation"), dict)
+            and r["b05_validation"].get("verified_historical_pit")}),
+        "verified_current_logical": len({
+            r["logical_key"] for r in qualified
+            if isinstance(r.get("b05_validation"), dict)
+            and r["b05_validation"].get("verified_current")}),
+        "formal_research_eligible_logical": 0,
+        "pending_adjudication_logical": len({
+            r["logical_key"] for r in selected
+            if pending_by_idx[r["_idx"]]}),
+        "latest_observed_date": {k: str(v) for k, v in
+                                 sorted(latest_observed.items())},
+        "latest_qualified_date": {k: str(v) for k, v in
+                                  sorted(latest_qualified.items())},
+        "claimed_versions": len(claimed) if mode == "section" else None,
+        "identity_uncertain_versions": len(corp_uncertain),
     }
     if domain == "cross_source_evidence":
         summary["cross_source_status"] = dict(Counter(
             r.get("result_status") for r in selected))
         summary["valid_verification_logical"] = len(qualified_logical)
+        summary["valid_verification_current_logical"] = \
+            summary["verified_current_logical"]
+        summary["valid_verification_historical_logical"] = \
+            summary["verified_historical_logical"]
     # input hash covers every input that can change the conclusion
     hash_input = {
         "domain": domain, "mode": mode, "rule_version": rule_version,
         "config": cfg, "cutoff": cutoff,
         "expected_keys": sorted(expected) if expected is not None else None,
         "expected_reasons": expected_reasons or {},
+        "expected_reason_evidence": expected_reason_evidence or {},
         "records": [{k: v for k, v in r.items() if not k.startswith("_")}
                     for r in sorted(records, key=_record_sort_key)],
     }
@@ -630,9 +840,11 @@ def check_records(domain: str, records: list[dict], cutoff: datetime,
                   expected_keys: list[str] | None = None,
                   expected_reasons: dict | None = None,
                   config: dict | None = None, mode: str = "pit",
-                  rule_version: str = RULE_VERSION) -> dict:
+                  rule_version: str = RULE_VERSION,
+                  expected_reason_evidence: dict | None = None) -> dict:
     return evaluate_records(domain, records, cutoff, expected_keys,
-                            expected_reasons, config, mode, rule_version)
+                            expected_reasons, config, mode, rule_version,
+                            expected_reason_evidence)
 
 
 def audit_research_section(domain, records, cutoff, config=None,
@@ -646,26 +858,32 @@ def audit_research_section(domain, records, cutoff, config=None,
 # ------------------------------------------------------------------
 # DB normalization: real identity/time/trust/binding fields (P0-3)
 # ------------------------------------------------------------------
-def _normalize(domain: str, row) -> dict:
+def _normalize(domain: str, row, db: Session | None = None,
+               cutoff: datetime | None = None) -> dict:
     model, subj_attr, date_attr, required, _, prices = DOMAINS[domain]
     detail = getattr(row, "detail", None) or {}
     if not isinstance(detail, dict):
         detail = {}
     subject = str(getattr(row, subj_attr))
     business_date = getattr(row, date_attr) if date_attr else None
-    logical = detail.get("logical_event_id") \
-        if domain == "corporate_action" else None
-    if not logical:
-        if domain == "corporate_action":
-            logical = (f"{getattr(row, 'source', '')}:"
-                       f"{getattr(row, 'source_record_id', '')}")
-        elif domain == "cross_source_evidence":
-            logical = row.logical_key
-        else:
-            extra = getattr(row, "adjustment", None) or \
-                getattr(row, "factor_convention", None) or ""
-            logical = f"{subject}:{business_date}" + \
-                (f":{extra}" if extra else "")
+    logical = None
+    if domain == "corporate_action":
+        # Identity includes domain + security + reliable source +
+        # event identity (B05-R3): the same logical_event_id on a
+        # different security or source is a different event.
+        ident = _b05.corporate_action_identity(row)
+        eid = ident["explicit_logical_event_id"]
+        logical = (f"corporate_action:{subject}:{row.source}:"
+                   + (f"explicit:{eid}" if eid else
+                      f"srid:{row.source_record_id}"))
+    elif domain == "cross_source_evidence":
+        logical = (f"cross_source_evidence:{subject}:"
+                   f"{row.data_domain}:{row.logical_key}")
+    else:
+        extra = getattr(row, "adjustment", None) or \
+            getattr(row, "factor_convention", None) or ""
+        logical = f"{subject}:{business_date}" + \
+            (f":{extra}" if extra else "")
     d = {"record_id": row.id, "logical_key": str(logical),
          "entity_key": str(logical), "subject": subject,
          "business_date": business_date,
@@ -689,6 +907,10 @@ def _normalize(domain: str, row) -> dict:
          "change_pct": getattr(row, "change_pct", None),
          "daily_growth_pct": getattr(row, "daily_growth_pct", None),
          "verification_status": getattr(row, "verification_status", None),
+         "announcement_date": getattr(row, "announcement_date", None),
+         "event_subtype": getattr(row, "event_subtype", None),
+         "cash_unit": getattr(row, "cash_unit", None),
+         "ratio_unit": getattr(row, "ratio_unit", None),
          "event_type": getattr(row, "event_type", None),
          "evidence_available_at": detail.get("evidence_available_at"),
          "evidence_version": detail.get("evidence_version"),
@@ -710,7 +932,21 @@ def _normalize(domain: str, row) -> dict:
         d["stale_ref_date"] = ref.date() if ref else None
     else:
         d["stale_ref_date"] = business_date
+    if domain == "corporate_action":
+        ident = _b05.corporate_action_identity(row)
+        d.update(explicit_logical_event_id=
+                 ident["explicit_logical_event_id"],
+                 invalid_logical_event_id=
+                 ident["invalid_logical_event_id"],
+                 weak_identity_key=(str(ident["weak_key"])
+                                    if ident["weak_key"] else None))
     if domain == "cross_source_evidence":
+        # Complete sealed B05 validation at the evaluation cutoff;
+        # without db/cutoff the record carries no validation and
+        # evaluate_records fails it closed.
+        if db is not None and cutoff is not None:
+            d["b05_validation"] = _b05.validate_evidence_at_cutoff(
+                db, row, cutoff)
         d.update(
             source="cross_source_evidence", source_record_id=row.id,
             version=row.rule_version, raw_payload_hash=row.evidence_hash,
@@ -718,6 +954,9 @@ def _normalize(domain: str, row) -> dict:
             quality_status=("QUARANTINED" if row.result_status
                             in UNVERIFIED_RESULTS else None),
             result_status=row.result_status,
+            evidence_data_domain=row.data_domain,
+            comparison_scope=row.comparison_scope,
+            evidence_hash=row.evidence_hash,
             independence_status=row.independence_status,
             comparability_status=row.comparability_status,
             verification_cutoff=row.verification_cutoff,
@@ -734,6 +973,66 @@ def _normalize(domain: str, row) -> dict:
             business_date=row.verification_cutoff.date()
             if row.verification_cutoff else None)
     return d
+
+
+def audit_section_by_ids(db: Session, domain: str, record_ids: list,
+                         cutoff: datetime, config: dict | None = None,
+                         rule_version: str = RULE_VERSION) -> dict:
+    """Real research-section audit bound to actual record IDs +
+    versions: each claimed ID must exist and be the legitimately
+    selected PIT-visible version at cutoff; unknown IDs, future /
+    NULL / superseded / duplicate / conflicted / ineligible claims
+    fail the whole batch. Rule config follows the same registered-
+    rule resolution as run_quality / coverage_report."""
+    if domain not in DOMAINS:
+        raise ValueError(f"unknown data domain: {domain}")
+    if not record_ids:
+        raise ValueError("record_ids must be non-empty")
+    effective = _resolve_rule_config(db, domain, config, rule_version)
+    model = DOMAINS[domain][0]
+    rows = [_normalize(domain, r, db, _aware(cutoff))
+            for r in db.scalars(select(model))]
+    by_id = {str(r["record_id"]): r for r in rows}
+    unknown = [str(i) for i in record_ids if str(i) not in by_id]
+    for r in rows:
+        r["in_research_section"] = str(r["record_id"]) in {
+            str(i) for i in record_ids}
+    result = evaluate_records(domain, rows, cutoff, None, None,
+                              effective, "section", rule_version)
+    if unknown:
+        result["issues"].append(_issue(
+            "leakage", domain, "INVALID",
+            f"claimed record IDs not found: {sorted(set(unknown))}"))
+        result["summary"]["leakage"] += len(set(unknown))
+        result["summary"]["batch_failed"] = True
+        result["status"] = "FAIL"
+    result["claimed_record_ids"] = [str(i) for i in record_ids]
+    result["unknown_record_ids"] = sorted(set(unknown))
+    return result
+
+
+def _resolve_rule_config(db: Session, domain: str,
+                         config: dict | None,
+                         rule_version: str) -> dict:
+    """One rule-resolution path for run / coverage / section audit:
+    a registered rule's config is authoritative (a differing caller
+    config is rejected); coverage never silently substitutes the
+    default config for a registered non-default rule; an
+    unregistered custom version fails instead of acquiring default
+    semantics."""
+    row = db.scalar(select(Quant2QualityRuleVersion).where(
+        Quant2QualityRuleVersion.rule_version == rule_version,
+        Quant2QualityRuleVersion.data_domain == domain))
+    if row is not None:
+        if config is not None and \
+                _hash(validate_config(config)) != row.config_hash:
+            raise ValueError("config differs from registered rule "
+                             "version; register a new version")
+        return dict(row.config)
+    if rule_version != RULE_VERSION:
+        raise ValueError(f"rule version not registered: "
+                         f"{domain}/{rule_version}")
+    return validate_config(config or {})
 
 
 # ------------------------------------------------------------------
@@ -787,7 +1086,8 @@ def run_quality(db: Session, domain: str, cutoff: datetime, actor: str,
                 now: datetime, config: dict | None = None,
                 rule_version: str = RULE_VERSION,
                 expected_keys=None, expected_reasons=None,
-                mode: str = "pit") -> dict:
+                mode: str = "pit",
+                expected_reason_evidence=None) -> dict:
     """Persist run + issues (quant2_data_quality). Idempotent on
     (domain, rule_version, cutoff, input_hash); rollback on failure.
     A registered rule's config is authoritative: a differing caller
@@ -803,13 +1103,20 @@ def run_quality(db: Session, domain: str, cutoff: datetime, actor: str,
             raise ValueError("config differs from registered rule "
                              "version; register a new version")
         effective_config = dict(existing_rule.config)
+    elif rule_version != RULE_VERSION and config is None:
+        # An unregistered custom rule must never silently acquire
+        # default semantics; registration is explicit (actor-audited
+        # below when a config is supplied by the operator).
+        raise ValueError(f"rule version not registered: "
+                         f"{domain}/{rule_version}")
     else:
         effective_config = validate_config(config or {})
     model = DOMAINS[domain][0]
-    records = [_normalize(domain, r) for r in db.scalars(select(model))]
+    records = [_normalize(domain, r, db, _aware(cutoff))
+               for r in db.scalars(select(model))]
     result = evaluate_records(domain, records, cutoff, expected_keys,
                               expected_reasons, effective_config, mode,
-                              rule_version)
+                              rule_version, expected_reason_evidence)
     existing = db.scalar(select(Quant2QualityRun).where(
         Quant2QualityRun.data_domain == domain,
         Quant2QualityRun.rule_version == rule_version,
@@ -927,9 +1234,25 @@ def coverage_report(db: Session, cutoff: datetime | None = None,
     cutoff = _aware(cutoff) if cutoff else datetime.now(timezone.utc)
     out = {}
     for domain, (model, subj, date_attr, *_rest) in DOMAINS.items():
-        rows = [_normalize(domain, r) for r in db.scalars(select(model))]
+        registered = db.scalar(select(Quant2QualityRuleVersion).where(
+            Quant2QualityRuleVersion.rule_version == rule_version,
+            Quant2QualityRuleVersion.data_domain == domain))
+        if registered is None and rule_version != RULE_VERSION:
+            # Never silently substitute default config for an
+            # unregistered custom rule in this domain.
+            out[domain] = {"status": "BLOCKED",
+                           "rule_not_registered": True,
+                           "rule_version": rule_version,
+                           "actual": None, "expected": None,
+                           "valid_at_cutoff": 0,
+                           "formal_research_eligible": False}
+            continue
+        effective = _resolve_rule_config(db, domain, config,
+                                         rule_version)
+        rows = [_normalize(domain, r, db, cutoff)
+                for r in db.scalars(select(model))]
         result = evaluate_records(domain, rows, cutoff, None, None,
-                                  config, "pit", rule_version)
+                                  effective, "pit", rule_version)
         s = result["summary"]
         dates = [r["business_date"] for r in rows if r["business_date"]]
         out[domain] = {
@@ -950,6 +1273,20 @@ def coverage_report(db: Session, cutoff: datetime | None = None,
             "invalid_selected": s["invalid_selected"],
             "current_visible": s["raw_rows"],
             "historical_visible": s["pit_visible_versions"],
+            "stored_logical": s["stored_logical"],
+            "current_observed_logical": s["current_observed_logical"],
+            "pit_visible_coverage_logical":
+                s["pit_visible_coverage_logical"],
+            "quality_qualified_logical": s["quality_qualified_logical"],
+            "verified_historical_logical":
+                s["verified_historical_logical"],
+            "verified_current_logical": s["verified_current_logical"],
+            "formal_research_eligible_logical": 0,
+            "pending_adjudication_logical":
+                s["pending_adjudication_logical"],
+            "latest_observed_date": s["latest_observed_date"],
+            "latest_qualified_date": s["latest_qualified_date"],
+            "config": s["config"],
             "future_versions": s["future_versions"],
             "missing": None, "missing_explainable": None,
             "missing_unknown": None,
@@ -975,6 +1312,10 @@ def coverage_report(db: Session, cutoff: datetime | None = None,
                 s.get("cross_source_status", {})
             out[domain]["valid_verification_logical"] = \
                 s.get("valid_verification_logical", 0)
+            out[domain]["valid_verification_current_logical"] = \
+                s.get("valid_verification_current_logical", 0)
+            out[domain]["valid_verification_historical_logical"] = \
+                s.get("valid_verification_historical_logical", 0)
     for domain, status in UNBUILT_DOMAINS.items():
         out[domain] = {"status": status, "actual": 0, "expected": None,
                        "formal_research_eligible": False}

@@ -43,12 +43,24 @@ def cats(result):
 
 # --- missing ---
 def test_b06_missing_expected_explainable_vs_unknown():
-    r = svc.check_records("stock_daily", [rec()], CUTOFF,
-                          expected_keys=[rec()["entity_key"], "x:1", "y:2"],
-                          expected_reasons={"x:1": "SUSPENDED"})
+    # R2 correction: an explainable reason needs verifiable PIT
+    # evidence (ref + available_at < cutoff); the bare reason is
+    # retained below as the negative sample.
+    r = svc.check_records(
+        "stock_daily", [rec()], CUTOFF,
+        expected_keys=[rec()["entity_key"], "x:1", "y:2"],
+        expected_reasons={"x:1": "SUSPENDED"},
+        expected_reason_evidence={"x:1": {
+            "ref": "exchange://suspension-notice",
+            "available_at": CUTOFF - timedelta(days=1)}})
     assert r["summary"]["missing"] == 2
     assert r["summary"]["missing_explainable"] == 1
     assert r["summary"]["missing_unknown"] == 1
+    bare = svc.check_records("stock_daily", [rec()], CUTOFF,
+                             expected_keys=[rec()["entity_key"], "x:1"],
+                             expected_reasons={"x:1": "SUSPENDED"})
+    assert bare["summary"]["missing_explainable"] == 0
+    assert bare["summary"]["missing_unknown"] == 1
     assert r["summary"]["expected"] == 3 and r["summary"]["actual"] == 1
 
 

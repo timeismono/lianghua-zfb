@@ -407,7 +407,7 @@ $script:FrozenSpec = @(
 )
 
 # Fixed required test nodes: 31 D02-B06 nodes + 20 D02-B06-R1
-# counterexample/contract regression nodes (51 total)
+# counterexample/contract regression nodes (65 total)
 # (JUnit expected must equal seen). Script-static test reads this
 # script via the hash-verified read-only mount at
 # $env:D02B06_ACCEPTANCE_SCRIPT inside the test container.
@@ -462,7 +462,21 @@ $script:RequiredNodes = @(
   "tests/test_quant2_d02b06_r1_quality.py::test_b06r1_script_preflight_missing_file_negative",
   "tests/test_quant2_d02b06_r1_quality.py::test_b06r1_script_nodes_include_r1_and_count",
   "tests/test_quant2_d02b06_r1_quality.py::test_b06r1_docker_layout_missing_mount_fails",
-  "tests/test_quant2_d02b06_r1_quality.py::test_b06r1_script_sql_templates_execute_on_real_pg"
+  "tests/test_quant2_d02b06_r1_quality.py::test_b06r1_script_sql_templates_execute_on_real_pg",
+  "tests/test_quant2_d02b06_r2_quality.py::test_b06r2_b05_verified_positive_current_vs_historical",
+  "tests/test_quant2_d02b06_r2_quality.py::test_b06r2_b05_binding_failure_never_counted",
+  "tests/test_quant2_d02b06_r2_quality.py::test_b06r2_verification_cutoff_equal_observed_not_valid",
+  "tests/test_quant2_d02b06_r2_quality.py::test_b06r2_census_future_and_null_never_valid",
+  "tests/test_quant2_d02b06_r2_quality.py::test_b06r2_section_leakage_qualified_zero_and_real_ids",
+  "tests/test_quant2_d02b06_r2_quality.py::test_b06r2_corp_identity_scoped_by_security_and_event",
+  "tests/test_quant2_d02b06_r2_quality.py::test_b06r2_corp_identity_revision_weak_and_bridge",
+  "tests/test_quant2_d02b06_r2_quality.py::test_b06r2_recent_invalid_does_not_mask_stale",
+  "tests/test_quant2_d02b06_r2_quality.py::test_b06r2_registered_rule_run_coverage_consistent",
+  "tests/test_quant2_d02b06_r2_quality.py::test_b06r2_input_hash_order_independent",
+  "tests/test_quant2_d02b06_r2_quality.py::test_b06r2_duplicate_expected_keys_denominator",
+  "tests/test_quant2_d02b06_r2_quality.py::test_b06r2_unknown_unit_and_missing_evidence",
+  "tests/test_quant2_d02b06_r2_quality.py::test_b06r2_api_rule_and_section_audit_chain",
+  "tests/test_quant2_d02b06_r2_quality.py::test_b06r2_script_nodes_include_r2_and_count"
 )
 $script:NodesFile = Join-Path $script:HelperDir "required_nodes.txt"
 Set-Content -Path $script:NodesFile -Encoding ASCII `
@@ -565,6 +579,7 @@ function Build-Manifest {
                       "backend/alembic/versions/0021_quant2_d02b02_r1.py",
                       "backend/tests/test_quant2_d02b06_quality.py",
                       "backend/tests/test_quant2_d02b06_r1_quality.py",
+                      "backend/tests/test_quant2_d02b06_r2_quality.py",
                       "backend/alembic/versions/0024_quant2_d02b05_cross_source.py",
                       "backend/tests/test_quant2_d02b05_cross_source.py",
                       "backend/alembic/versions/0024_quant2_d02b05_cross_source.py",
@@ -753,6 +768,7 @@ try {
                      "backend/alembic/versions/0021_quant2_d02b02_r1.py",
                      "backend/tests/test_quant2_d02b06_quality.py",
                      "backend/tests/test_quant2_d02b06_r1_quality.py",
+                     "backend/tests/test_quant2_d02b06_r2_quality.py",
                      "backend/alembic/versions/0024_quant2_d02b05_cross_source.py",
                      "backend/tests/test_quant2_d02b05_cross_source.py",
                      "backend/tests/test_quant2_d02b05_r1.py",
@@ -773,13 +789,14 @@ try {
     Assert-True ($null -ne $hit) ("required node exists " + $node)
   }
   foreach ($rel in @("backend/tests/test_quant2_d02b06_quality.py",
-                     "backend/tests/test_quant2_d02b06_r1_quality.py")) {
+                     "backend/tests/test_quant2_d02b06_r1_quality.py",
+                     "backend/tests/test_quant2_d02b06_r2_quality.py")) {
     $hit = Select-String -LiteralPath (Join-Path $ProjectDir $rel) `
       -SimpleMatch "D02B06_PG_TEST_URL"
     Assert-True ($null -ne $hit) `
       ("test file reads D02B06_PG_TEST_URL " + $rel)
   }
-  Assert-True (@($script:RequiredNodes).Count -eq 51) "exactly 51 required D02-B06 nodes"
+  Assert-True (@($script:RequiredNodes).Count -eq 65) "exactly 65 required D02-B06 nodes"
   $dockerVer = Invoke-Native "docker version" "docker" @(
     "version", "--format", "{{.Server.Version}}")
   $script:DockerOk = $true

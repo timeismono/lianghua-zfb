@@ -278,20 +278,25 @@ def test_b06r1_conflicted_evidence_not_valid(db_session_factory):
                 db, CUTOFF)["domains"]["cross_source_evidence"]
             assert cov["valid_at_cutoff"] == 0, status
             assert cov["valid_verification_logical"] == 0, status
+    # R2 correction (audit P0-1): the former "positive" sample had
+    # verification_cutoff == observed_at and no complete B05
+    # binding, so it violated B05 strict timing; B06 granted it
+    # validity from status strings alone. It is retained here as a
+    # NEGATIVE regression: B05-invalid evidence counts zero. The
+    # correct positive (B05 really generated + fully validated)
+    # lives in test_quant2_d02b06_r2_quality.py.
     with db_session_factory() as db:
         _evidence(db, "VERIFIED_HISTORICAL_PIT", logical_key="lk-verified")
         cov = svc.coverage_report(
             db, CUTOFF)["domains"]["cross_source_evidence"]
-        assert cov["valid_at_cutoff"] == 1
-    # bound record not visible at cutoff -> not valid either
+        assert cov["valid_at_cutoff"] == 0
+        assert cov["valid_verification_historical_logical"] == 0
     with db_session_factory() as db:
         _evidence(db, "VERIFIED_HISTORICAL_PIT", logical_key="lk-bound",
                   right_available_at=CUTOFF + timedelta(hours=1))
         cov = svc.coverage_report(
             db, CUTOFF)["domains"]["cross_source_evidence"]
-        # only the earlier fully-bound verified evidence counts; the
-        # future-bound one adds nothing
-        assert cov["valid_at_cutoff"] == 1
+        assert cov["valid_at_cutoff"] == 0
         assert cov["invalid_selected"] >= 1
 
 
@@ -310,7 +315,10 @@ def test_b06r1_fund_daily_growth_orm_adaptation(db_session_factory):
         assert any("daily_growth_pct" in i["detail"]
                    and "20%" in i["detail"] for i in run["issues"])
         cov = svc.coverage_report(db, CUTOFF)["domains"]["fund_nav"]
-        assert cov["actual"] == 1 and cov["valid_at_cutoff"] == 1
+        # R2 correction: >20% with unverified corporate action is
+        # pending adjudication, not fully qualified coverage.
+        assert cov["actual"] == 1 and cov["valid_at_cutoff"] == 0
+        assert cov["pending_adjudication_logical"] == 1
 
 
 # 15 config strictness: Infinity/NaN/negative/type errors
@@ -343,6 +351,9 @@ def test_b06r1_missing_ratio_limit_gates():
         "stock_daily", [rec()], CUTOFF,
         expected_keys=[rec()["logical_key"], "x:1"],
         expected_reasons={"x:1": "SUSPENDED"},
+        expected_reason_evidence={"x:1": {
+            "ref": "exchange://suspension-notice",
+            "available_at": CUTOFF - timedelta(days=1)}},
         config={"missing_ratio_limit": "0.2"})
     assert ok["summary"]["missing_ratio_exceeded"] is False
 

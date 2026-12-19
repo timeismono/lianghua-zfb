@@ -40,8 +40,24 @@ class RunIn(BaseModel):
     domain: str
     cutoff: datetime
     config: dict | None = None
+    rule_version: str = svc.RULE_VERSION
     expected_keys: list[str] | None = None
     expected_reasons: dict | None = None
+    expected_reason_evidence: dict | None = None
+
+
+class RuleIn(BaseModel):
+    domain: str
+    rule_version: str
+    config: dict
+
+
+class SectionAuditIn(BaseModel):
+    domain: str
+    cutoff: datetime
+    record_ids: list[str]
+    config: dict | None = None
+    rule_version: str = svc.RULE_VERSION
 
 
 class AdjudicateIn(BaseModel):
@@ -52,9 +68,53 @@ class AdjudicateIn(BaseModel):
 
 
 @router.get("/quant2/quality-governance/coverage")
-def coverage(cutoff: datetime | None = None, db: Session = Depends(get_db),
+def coverage(cutoff: datetime | None = None,
+             rule_version: str = svc.RULE_VERSION,
+             db: Session = Depends(get_db),
              user: User = Depends(get_current_user)):
-    return svc.coverage_report(db, cutoff)
+    try:
+        return svc.coverage_report(db, cutoff, rule_version=rule_version)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+
+
+@router.post("/quant2/quality-governance/rules")
+def register_rule(body: RuleIn, db: Session = Depends(get_db),
+                  user: User = Depends(require_operator)):
+    try:
+        row = svc.register_rule_version(
+            db, body.domain, body.config, user.username,
+            datetime.now(timezone.utc), body.rule_version)
+        db.commit()
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(status_code=422, detail=str(e))
+    return {"domain": row.data_domain, "rule_version": row.rule_version,
+            "config": row.config, "config_hash": row.config_hash}
+
+
+@router.get("/quant2/quality-governance/rules/{domain}/{rule_version}")
+def get_rule(domain: str, rule_version: str,
+             db: Session = Depends(get_db),
+             user: User = Depends(get_current_user)):
+    try:
+        row = svc.select_rule_version(db, domain, rule_version)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    return {"domain": row.data_domain, "rule_version": row.rule_version,
+            "config": row.config, "config_hash": row.config_hash,
+            "actor": row.actor}
+
+
+@router.post("/quant2/quality-governance/section-audit")
+def section_audit(body: SectionAuditIn, db: Session = Depends(get_db),
+                  user: User = Depends(require_operator)):
+    try:
+        return svc.audit_section_by_ids(
+            db, body.domain, body.record_ids, body.cutoff, body.config,
+            body.rule_version)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
 
 
 @router.get("/quant2/quality-governance/historical")
@@ -83,10 +143,12 @@ def issues(domain: str | None = None, limit: int = 100,
 def run(body: RunIn, db: Session = Depends(get_db),
         user: User = Depends(require_operator)):
     try:
-        return svc.run_quality(db, body.domain, body.cutoff, user.username,
-                               datetime.now(timezone.utc), body.config,
-                               expected_keys=body.expected_keys,
-                               expected_reasons=body.expected_reasons)
+        return svc.run_quality(
+            db, body.domain, body.cutoff, user.username,
+            datetime.now(timezone.utc), body.config, body.rule_version,
+            expected_keys=body.expected_keys,
+            expected_reasons=body.expected_reasons,
+            expected_reason_evidence=body.expected_reason_evidence)
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
 
