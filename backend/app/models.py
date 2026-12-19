@@ -2115,3 +2115,76 @@ class Quant2ConflictGovernanceVersion(Base):
         Index("ix_q2_conflict_gov_pit", "evidence_id", "available_at"),
         Index("ix_q2_conflict_gov_security", "security_id", "available_at"),
     )
+
+
+# --- D02-B06 data-quality governance (additive) ---
+class Quant2QualityRuleVersion(Base):
+    """Versioned quality-rule/threshold config. Issues themselves reuse
+    quant2_data_quality (A02 F.1); this table only versions the rules."""
+    __tablename__ = "quant2_quality_rule_versions"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    rule_version: Mapped[str] = mapped_column(String(60), nullable=False, index=True)
+    data_domain: Mapped[str] = mapped_column(String(40), nullable=False, index=True)
+    config: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    config_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    actor: Mapped[str] = mapped_column(String(80), nullable=False)
+    available_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    __table_args__ = (
+        UniqueConstraint("rule_version", "data_domain", name="uq_q2_quality_rule_domain"),
+        CheckConstraint("length(config_hash) = 64", name="ck_q2_quality_rule_hash"),
+        Index("ix_q2_quality_rule_pit", "data_domain", "available_at"),
+    )
+
+
+class Quant2QualityRun(Base):
+    """One idempotent quality-check execution at a historical cutoff.
+    available_at = executed_at: later runs never rewrite old cutoffs."""
+    __tablename__ = "quant2_quality_runs"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    data_domain: Mapped[str] = mapped_column(String(40), nullable=False, index=True)
+    rule_version: Mapped[str] = mapped_column(String(60), nullable=False)
+    cutoff: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    input_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, index=True)
+    summary: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    actor: Mapped[str] = mapped_column(String(80), nullable=False)
+    executed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    available_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    __table_args__ = (
+        UniqueConstraint("data_domain", "rule_version", "cutoff", "input_hash",
+                         name="uq_q2_quality_run_idempotent"),
+        CheckConstraint("status IN ('PASS','WARNING','FAIL','BLOCKED')",
+                        name="ck_q2_quality_run_status"),
+        CheckConstraint("available_at = executed_at", name="ck_q2_quality_run_avail"),
+        Index("ix_q2_quality_run_pit", "data_domain", "cutoff", "available_at"),
+    )
+
+
+class Quant2QualityAdjudication(Base):
+    """Append-only manual adjudication of a quality issue. Never edits
+    raw data and can never grant formal-research eligibility."""
+    __tablename__ = "quant2_quality_adjudications"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    issue_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    run_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    decision: Mapped[str] = mapped_column(String(32), nullable=False)
+    basis: Mapped[str] = mapped_column(Text, nullable=False)
+    actor: Mapped[str] = mapped_column(String(80), nullable=False)
+    formal_research_eligible: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    available_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    prev_adjudication_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    adjudication_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    detail: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    __table_args__ = (
+        CheckConstraint("decision IN ('ACKNOWLEDGED','CONFIRMED_ISSUE',"
+                        "'EXPLAINED_MISSING','QUARANTINE_CONFIRMED',"
+                        "'UNRESOLVED_CONFIRMED','SUPERSEDED')",
+                        name="ck_q2_quality_adj_decision"),
+        CheckConstraint("formal_research_eligible = false",
+                        name="ck_q2_quality_adj_never_formal"),
+        Index("ix_q2_quality_adj_pit", "issue_id", "available_at"),
+    )

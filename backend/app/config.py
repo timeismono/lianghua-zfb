@@ -58,6 +58,9 @@ class Settings(BaseSettings):
     # (empty = nobody, fail-closed) plus login + CSRF.
     quant2_cross_source_enabled: bool = False
     cross_source_operator_usernames: str = ""
+    # D02-B06 quality governance: default off, operator allowlist fail-closed.
+    quant2_quality_enabled: bool = False
+    quality_operator_usernames: str = ""
 
 
 settings = Settings()

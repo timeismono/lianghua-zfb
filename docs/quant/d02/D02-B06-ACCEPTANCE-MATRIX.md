@@ -1,0 +1,22 @@
+# D02-B06 验收矩阵
+
+| 门禁 | 状态 |
+|---|---|
+| ENGINEERING_GATE | PASS（开发侧） |
+| QUALITY_RULES_GATE | PASS（六类正负边界） |
+| PIT_ENGINE_GATE | PASS（严格<cutoff，泄漏整批失败） |
+| COVERAGE_GATE | PARTIAL（分母 UNKNOWN，日历未证） |
+| SCHEMA_CONTRACT_GATE | PASS（29 条 ORM 对账，Docker 目录待验） |
+| SQL_EXECUTION_CONSISTENCY_GATE | PASS（单一 SqlTemplates 继承） |
+| FROZEN_BINARY_INTEGRITY_GATE | PASS（6/6） |
+| WINDOWS_PREFLIGHT_GATE | NOT_RUN（所有者） |
+| EVIDENCE_AND_CLEANUP_GATE | NOT_RUN（所有者 Docker） |
+| MIGRATION_GATE | PASS（0025 往返+非空阻断+check） |
+| DOCKER_POSTGRESQL_GATE | NOT_RUN |
+| OWNER_ACCEPTANCE_GATE | BLOCKED（待验收） |
+| CROSS_SOURCE_VERIFIED_GATE | BLOCKED（真实 VERIFIED=0） |
+| AUTHORITATIVE_CALENDAR_GATE | UNKNOWN |
+| FORMAL_RESEARCH_GATE | BLOCKED |
+
+验收：PS5.1 先开 Docker Desktop，逐条等提示符，不要 docker compose up。
+命令见交付说明（ExpectedHead 0025_quant2_d02b06_quality，31 节点）。
