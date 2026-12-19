@@ -19,7 +19,7 @@ import DataCenterView from './views/DataCenterView.vue'
 import ScreenerView from './views/ScreenerView.vue'
 import FactorView from './views/FactorView.vue'
 import NewsCenterView from './views/NewsCenterView.vue'
-import { archiveRunState, captureGate, chartScaleValues, forecastChartSeries, gatedForecastNums, gatedForecastRows, gatedMetric, isFormalBlocked, BLOCKED_EMPTY, BLOCKED_LABEL } from './gate'
+import { archiveRunState, chartScaleValues, forecastChartSeries, ForecastGateSession, gatedForecastNums, gatedForecastRows, gatedMetric, isFormalBlocked, BLOCKED_EMPTY, BLOCKED_LABEL } from './gate'
 import './quant.css'
 
 const props = defineProps<{ funds: Fund[]; username?: string }>()
@@ -51,6 +51,19 @@ const navSeries = ref<any[]>([])
 const validationJobs = ref<any[]>([])
 const researchGate = ref<any>(null)  // server gate (authoritative)
 const formalBlocked = computed(() => isFormalBlocked(researchGate.value, quantEnabled.value))
+// R1-P2: one async session owns gate+forecasts for the selected
+// fund/model. begin() synchronously resets to unknown/BLOCKED and
+// clears held forecasts; version token + AbortController make
+// stale responses unable to overwrite current fund/model/gate.
+const forecastSession = new ForecastGateSession()
+function syncForecastGateState() {
+  researchGate.value = forecastSession.state.gate
+  apiForecasts.value = forecastSession.state.forecasts
+  apiForecastJob.value = forecastSession.state.job
+}
+let loadQuantSeq = 0
+let navSeq = 0
+let quoteSeq = 0
 
 const selectedFundLabel = computed(() => fundOptions.value.find(o => o.value === selectedFund.value)?.label ?? selectedFund.value)
 const fundOptions = computed(() => props.funds.length
@@ -59,35 +72,66 @@ const fundOptions = computed(() => props.funds.length
 const selectedRealFund = computed(() => props.funds.find(f => f.id === selectedFund.value) ?? null)
 
 async function loadQuant() {
+  // Request start: gate immediately unknown/BLOCKED, old forecasts
+  // cleared; a stale loadQuant round can never overwrite a newer one.
+  const seq = ++loadQuantSeq
+  forecastSession.invalidate(); syncForecastGateState()
   try {
-    apiModels.value = await api<any[]>('/quant/models')
+    const models = await api<any[]>('/quant/models')
+    if (seq !== loadQuantSeq) return
+    apiModels.value = models
     quantEnabled.value = true
   } catch {
-    quantEnabled.value = false; researchGate.value = null
-    apiModels.value = []; apiJobs.value = []; apiForecasts.value = []; apiForecastJob.value = null
+    if (seq !== loadQuantSeq) return
+    quantEnabled.value = false
+    forecastSession.invalidate(); syncForecastGateState()
+    apiModels.value = []; apiJobs.value = []
     validationJobs.value = []
     await loadNavStats()  // fund NAV stats still real via daily-quotes fallback
     return
   }
-  try { apiJobs.value = await api<any[]>('/quant/jobs'); researchGate.value = captureGate(apiJobs.value[0]?.gate) } catch { apiJobs.value = []; researchGate.value = null }
-  try { const v = await api<any>('/quant/validation'); validationJobs.value = v.jobs ?? []; researchGate.value = captureGate(v.gate) } catch { validationJobs.value = []; researchGate.value = null }
+  // Jobs/validation are archive metadata only: they never capture
+  // or overwrite the formal gate (owned by the forecast session).
+  try {
+    const jobs = await api<any[]>('/quant/jobs')
+    if (seq !== loadQuantSeq) return
+    apiJobs.value = jobs
+  } catch { if (seq === loadQuantSeq) apiJobs.value = [] }
+  try {
+    const v = await api<any>('/quant/validation')
+    if (seq !== loadQuantSeq) return
+    validationJobs.value = v.jobs ?? []
+  } catch { if (seq === loadQuantSeq) validationJobs.value = [] }
   await loadForecasts(); await loadNavStats()
 }
 const MODEL_KEY: Record<string, string> = { 'Chronos-3 Mini': 'chronos3_mini', 'Qlib + LightGBM': 'qlib_lgbm' }
 async function loadForecasts() {
-  if (!quantEnabled.value || !selectedRealFund.value) { apiForecasts.value = []; apiForecastJob.value = null; researchGate.value = null; return }
-  const key = MODEL_KEY[selectedModel.value]
-  const job = apiJobs.value.find((j: any) => j.fund_id === selectedRealFund.value!.id
+  // Synchronous, before any await: fund/model switch or a new
+  // request immediately blocks the gate and hides old forecasts.
+  // Historical NAV (navSeries) is untouched and stays displayed.
+  const fund = selectedRealFund.value
+  const key = MODEL_KEY[selectedModel.value] ?? null
+  const token = forecastSession.begin(fund?.id ?? null, key)
+  syncForecastGateState()
+  if (!quantEnabled.value || !fund || !key) {
+    forecastSession.settle(token); syncForecastGateState(); return
+  }
+  const job = apiJobs.value.find((j: any) => j.fund_id === fund.id
     && j.model_key === key && j.status === 'succeeded' && j.job_type === 'forecast')
   try {
     const q = job ? `?job_id=${job.id}` : ''
-    const r = await api<{ job: any; forecasts: any[]; gate?: any }>(`/funds/${selectedRealFund.value.id}/forecasts${q}`)
-    researchGate.value = captureGate(r.gate)
+    const r = await api<{ job: any; forecasts: any[]; gate?: any }>(
+      `/funds/${fund.id}/forecasts${q}`, { signal: token.signal })
     // Without a matching-model job the endpoint returns another model's
     // latest job; never present it under the selected model name.
-    if (!job && r.job && r.job.model_key !== key) { apiForecasts.value = []; apiForecastJob.value = null; return }
-    apiForecastJob.value = r.job; apiForecasts.value = r.forecasts ?? []
-  } catch { apiForecasts.value = []; apiForecastJob.value = null; researchGate.value = null }
+    const acceptForecasts = !(!job && r.job && r.job.model_key !== key)
+    if (forecastSession.applyResponse(
+      token, r, quantEnabled.value, { acceptForecasts })) {
+      syncForecastGateState()
+    } // stale response: current fund/model/gate state untouched
+  } catch {
+    if (forecastSession.applyError(token)) syncForecastGateState()
+  }
 }
 function computeNavStats(points: any[]) {
   // Client-side mirror of /quant/funds/{id}/nav-stats for the
@@ -123,18 +167,21 @@ function computeNavStats(points: any[]) {
   return stats
 }
 async function loadNavStats() {
+  const seq = ++navSeq
   navStats.value = null; navSeries.value = []
   const fund = selectedRealFund.value
   if (!fund) return
   if (quantEnabled.value) {
     try {
       const r = await api<any>(`/quant/funds/${fund.id}/nav-stats?limit=2000`)
+      if (seq !== navSeq) return // stale fund response: ignore
       navStats.value = r.stats; navSeries.value = r.series ?? []
       return
-    } catch { /* fall through to daily-quotes */ }
+    } catch { if (seq !== navSeq) return /* else fall through */ }
   }
   try {
     const rows = await api<any[]>('/daily-quotes')
+    if (seq !== navSeq) return
     const mine = rows.filter(q => q.market === fund.market && q.code === fund.code
       && q.share_class === fund.share_class && q.kind === 'nav')
       .map(q => ({ date: q.date, unit_nav: Number(q.value),
@@ -146,18 +193,23 @@ async function loadNavStats() {
   } catch { /* empty state */ }
 }
 async function loadLatestQuote() {
+  const seq = ++quoteSeq
   latestQuote.value = null
   const fund = selectedRealFund.value
   if (!fund) return
   try {
     const rows = await api<any[]>('/daily-quotes')
+    if (seq !== quoteSeq) return // stale fund response: ignore
     const mine = rows.filter(q => q.market === fund.market && q.code === fund.code
       && q.share_class === fund.share_class && q.kind === 'nav')
     if (mine.length) latestQuote.value = { date: mine[0].date, value: mine[0].value }
   } catch { /* keep demo-labelled empty state */ }
 }
-watch(selectedFund, () => { void loadForecasts(); void loadLatestQuote(); void loadNavStats() })
-watch(selectedModel, () => { void loadForecasts() })
+// flush:'sync' so a fund/model switch blocks the gate and clears
+// old forecasts synchronously, before any re-render can show them
+// under the newly selected fund/model.
+watch(selectedFund, () => { void loadForecasts(); void loadLatestQuote(); void loadNavStats() }, { flush: 'sync' })
+watch(selectedModel, () => { void loadForecasts() }, { flush: 'sync' })
 watch(() => props.funds, funds => {
   if (funds.length && !funds.some(f => f.id === selectedFund.value)) selectedFund.value = funds[0].id
 })
@@ -454,7 +506,10 @@ function onChartMove(event: MouseEvent) {
 }
 
 onMounted(() => { window.addEventListener('hashchange', onHashChange); void loadQuant(); void loadLatestQuote() })
-onUnmounted(() => window.removeEventListener('hashchange', onHashChange))
+onUnmounted(() => {
+  window.removeEventListener('hashchange', onHashChange)
+  forecastSession.invalidate() // abort in-flight forecast request
+})
 
 const ctx = reactive({
   activePage, selectedFund, selectedFundLabel, selectedModel, horizon, chartRange, historySearch,

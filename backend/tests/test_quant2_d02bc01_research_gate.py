@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
@@ -601,6 +602,71 @@ def _verify_isolated_pg_identity(conn, url: str, *,
                 f"instance: {ident}")
     return ident
 
+def _external_pg_credentials(env):
+    """R1-P2: an EXTERNAL PostgreSQL URL is usable only with the
+    complete per-run isolated-instance identity credentials
+    (expected host/db/user/system_identifier). A URL that merely
+    matches the isolated name pattern is refused before any
+    connection is opened. Returns (url, expected) or (None, {})."""
+    url = env.get("D02BC01_PG_TEST_URL") or env.get(
+        "D02B06_PG_TEST_URL")
+    if not url:
+        return None, {}
+    exp = {k: env.get("D02BC01_PG_EXPECTED_" + k)
+           for k in ("HOST", "DB", "USER", "SYSTEM_ID")}
+    if not all(exp.values()):
+        raise AssertionError(
+            "external PG requires complete D02BC01_PG_EXPECTED_"
+            "HOST/DB/USER/SYSTEM_ID isolated-instance credentials; "
+            "name-pattern-only identity is refused")
+    return url, exp
+
+
+@contextmanager
+def _isolated_pg_schema(url, *, schema, expected_system_id=None,
+                        engine_factory=None):
+    """R1-P2 failure-path-safe unique-schema lifecycle.
+
+    - Identity is verified on the SAME connection that then runs
+      CREATE SCHEMA; no DDL of any kind before verification passes.
+    - The schema counts as created only after CREATE SCHEMA has
+      been committed successfully; cleanup is allowed only then,
+      and only for this run's unique schema name.
+    - Cleanup re-verifies the connected identity on its own
+      connection before DROP; if re-verification fails, no DROP
+      is issued.
+    - The engine (connection pool) is disposed on every path:
+      identity failure, create failure, body failure, cleanup
+      failure, and success.
+    """
+    from sqlalchemy import create_engine, text
+    if not re.fullmatch(r"c01r1_[0-9a-f]{12}", schema or ""):
+        raise AssertionError(f"refusing non-unique schema: {schema!r}")
+    eng = (engine_factory or create_engine)(url)
+    schema_created = False
+    try:
+        with eng.connect() as conn:
+            _verify_isolated_pg_identity(
+                conn, url, expected_system_id=expected_system_id)
+            conn.execute(text(f'CREATE SCHEMA "{schema}"'))
+            conn.commit()
+        schema_created = True  # only after CREATE committed
+        yield eng.execution_options(
+            schema_translate_map={None: schema})
+    finally:
+        try:
+            if schema_created:
+                with eng.connect() as conn:
+                    # Re-verify before any cleanup DDL.
+                    _verify_isolated_pg_identity(
+                        conn, url,
+                        expected_system_id=expected_system_id)
+                    conn.execute(text(
+                        f'DROP SCHEMA IF EXISTS "{schema}" CASCADE'))
+                    conn.commit()
+        finally:
+            eng.dispose()
+
 
 def test_c01_pg_gate_real():
     """Real PG in a unique controlled schema (never bulk-drop on an
@@ -608,84 +674,68 @@ def test_c01_pg_gate_real():
     counts unchanged. Docker: D02BC01_PG_TEST_URL required and must
     name the script's isolated per-run test database."""
     import secrets
-    from sqlalchemy import create_engine, text
     from sqlalchemy.orm import sessionmaker
     from app.database import Base
-    env_url = os.environ.get("D02BC01_PG_TEST_URL") or os.environ.get(
-        "D02B06_PG_TEST_URL")
-    if os.environ.get("D02BC01_DOCKER_ACCEPTANCE") == "1" and not env_url:
+    if os.environ.get("D02BC01_DOCKER_ACCEPTANCE") == "1" and not (
+            os.environ.get("D02BC01_PG_TEST_URL")
+            or os.environ.get("D02B06_PG_TEST_URL")):
         raise AssertionError("D02BC01_PG_TEST_URL required in Docker "
                              "acceptance; embedded fallback forbidden")
+    # External PG: complete identity credentials or refusal,
+    # regardless of the Docker-acceptance flag (R1-P2).
+    env_url, exp = _external_pg_credentials(os.environ)
     server = None
     expected_system_id = None
-    if env_url:
-        exp = {k: os.environ.get("D02BC01_PG_EXPECTED_" + k)
-               for k in ("HOST", "DB", "USER", "SYSTEM_ID")}
-        if os.environ.get("D02BC01_DOCKER_ACCEPTANCE") == "1" \
-                and not all(exp.values()):
-            raise AssertionError(
-                "D02BC01_PG_EXPECTED_HOST/DB/USER/SYSTEM_ID required "
-                "in Docker acceptance; identity must be verified "
-                "against this run's isolated instance")
-        url = _assert_isolated_pg_url(
-            env_url, expected_host=exp["HOST"], expected_db=exp["DB"],
-            expected_user=exp["USER"])
-        expected_system_id = exp["SYSTEM_ID"]
-    else:
-        # Private runtime/temp dirs under home (space + 0700): the
-        # 512MB /tmp tmpfs and group-writable runtime dirs caused the
-        # earlier embedded-PG permission/disk failures.
-        base = Path.home() / "tmp-c01r1"
-        for sub in ("tmp", "pg"):
-            d = base / sub
-            d.mkdir(parents=True, exist_ok=True)
-            d.chmod(0o700)
-        os.environ["TMPDIR"] = str(base / "tmp")
-        if not os.environ.get("XDG_RUNTIME_DIR"):
-            # platformdirs rejects runtime dirs below the
-            # group-writable home; a private /tmp subdir is accepted.
-            runtime = Path("/tmp") / f"c01r1-runtime-{os.getuid()}"
-            runtime.mkdir(parents=True, exist_ok=True)
-            runtime.chmod(0o700)
-            os.environ["XDG_RUNTIME_DIR"] = str(runtime)
-        import tempfile
-        tempfile.tempdir = str(base / "tmp")
-        pgserver = pytest.importorskip(
-            "pgserver", reason="BLOCKED: embedded PostgreSQL unavailable")
-        server = pgserver.get_server(str(base / "pg" / "c01-pg"))
-        url = _assert_isolated_pg_url(
-            server.get_uri().replace("postgresql://",
-                                     "postgresql+psycopg://", 1),
-            embedded=True)
-    schema = "c01r1_" + secrets.token_hex(6)
-    eng = create_engine(url)
     try:
-        with eng.connect() as conn:
-            # Identity first: no schema/DDL before the connected
-            # database/user/server instance is proven isolated.
-            _verify_isolated_pg_identity(
-                conn, url, expected_system_id=expected_system_id)
-        with eng.begin() as conn:
-            conn.execute(text(f'CREATE SCHEMA "{schema}"'))
-        scoped = eng.execution_options(
-            schema_translate_map={None: schema})
-        Base.metadata.create_all(scoped)
-        factory = sessionmaker(bind=scoped, expire_on_commit=False)
-        with factory() as db:
-            _legacy_fund(db, code="110012", n=60)
-            before = _counts(db)
-            with pytest.raises(gate.ResearchGateBlocked):
-                svc.run_screening(db, {})
-            db.rollback()
-            assert _counts(db) == before
-            row = _version(db, code="110012")
-            out = gate.evaluate_section_evidence(
-                db, "fund_nav", [row.id], CUTOFF)
-            assert out["formal_research_eligible"] is False
+        if env_url:
+            url = _assert_isolated_pg_url(
+                env_url, expected_host=exp["HOST"],
+                expected_db=exp["DB"], expected_user=exp["USER"])
+            expected_system_id = exp["SYSTEM_ID"]
+        else:
+            # Private runtime/temp dirs under home (space + 0700):
+            # the 512MB /tmp tmpfs and group-writable runtime dirs
+            # caused the earlier embedded-PG failures.
+            base = Path.home() / "tmp-c01r1"
+            for sub in ("tmp", "pg"):
+                d = base / sub
+                d.mkdir(parents=True, exist_ok=True)
+                d.chmod(0o700)
+            os.environ["TMPDIR"] = str(base / "tmp")
+            if not os.environ.get("XDG_RUNTIME_DIR"):
+                # platformdirs rejects runtime dirs below the
+                # group-writable home; a private /tmp subdir works.
+                runtime = Path("/tmp") / f"c01r1-runtime-{os.getuid()}"
+                runtime.mkdir(parents=True, exist_ok=True)
+                runtime.chmod(0o700)
+                os.environ["XDG_RUNTIME_DIR"] = str(runtime)
+            import tempfile
+            tempfile.tempdir = str(base / "tmp")
+            pgserver = pytest.importorskip(
+                "pgserver",
+                reason="BLOCKED: embedded PostgreSQL unavailable")
+            server = pgserver.get_server(str(base / "pg" / "c01-pg"))
+            url = _assert_isolated_pg_url(
+                server.get_uri().replace("postgresql://",
+                                         "postgresql+psycopg://", 1),
+                embedded=True)
+        schema = "c01r1_" + secrets.token_hex(6)
+        with _isolated_pg_schema(
+                url, schema=schema,
+                expected_system_id=expected_system_id) as scoped:
+            Base.metadata.create_all(scoped)
+            factory = sessionmaker(bind=scoped, expire_on_commit=False)
+            with factory() as db:
+                _legacy_fund(db, code="110012", n=60)
+                before = _counts(db)
+                with pytest.raises(gate.ResearchGateBlocked):
+                    svc.run_screening(db, {})
+                db.rollback()
+                assert _counts(db) == before
+                row = _version(db, code="110012")
+                out = gate.evaluate_section_evidence(
+                    db, "fund_nav", [row.id], CUTOFF)
+                assert out["formal_research_eligible"] is False
     finally:
-        # Controlled cleanup: only the unique schema created above.
-        with eng.begin() as conn:
-            conn.execute(text(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE'))
-        eng.dispose()
         if server is not None:
             server.cleanup()

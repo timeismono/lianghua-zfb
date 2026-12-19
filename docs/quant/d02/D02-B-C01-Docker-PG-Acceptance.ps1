@@ -1,5 +1,5 @@
-# D02-B-C01 / D02-B-C01-R1-P1 Docker PostgreSQL acceptance (owner PC, PS 5.1)
-# Stage: D02-B-C01-R1-P1 (B06 92 + C01 20 + R1 9 + R1-P1 6 = 127 nodes)
+# D02-B-C01 / D02-B-C01-R1-P2 Docker PostgreSQL acceptance (owner PC, PS 5.1)
+# Stage: D02-B-C01-R1-P2 (B06 92 + C01 20 + R1 9 + R1-P1 6 + R1-P2 7 = 134 nodes)
 # DOCKER_POSTGRESQL_GATE=BLOCKED / NOT_RUN until run on the owner PC
 # and the log is returned. Embedded pgserver does NOT substitute:
 # the test image deliberately does not install pgserver, so an
@@ -427,7 +427,8 @@ $script:FrozenSpec = @(
 )
 
 # Fixed required test nodes: 92 D02-B06 + 20 C01 + 9 C01-R1
-# + 6 C01-R1-P1 counterexample/contract regression nodes (127 total)
+# + 6 C01-R1-P1 + 7 C01-R1-P2 counterexample/contract regression
+# nodes (134 total)
 # (JUnit expected must equal seen). Script-static test reads this
 # script via the hash-verified read-only mount at
 # $env:D02B06_ACCEPTANCE_SCRIPT inside the test container.
@@ -558,7 +559,14 @@ $script:RequiredNodes = @(
   "tests/test_quant2_d02bc01_r1p1_gate.py::test_c01r1p1_frontend_forecast_chart_gate_blocked",
   "tests/test_quant2_d02bc01_r1p1_gate.py::test_c01r1p1_pg_isolation_identity_guard",
   "tests/test_quant2_d02bc01_r1p1_gate.py::test_c01r1p1_validation_matured_scoring_never_called",
-  "tests/test_quant2_d02bc01_r1p1_gate.py::test_c01r1p1_script_nodes_and_stage"
+  "tests/test_quant2_d02bc01_r1p1_gate.py::test_c01r1p1_script_nodes_and_stage",
+  "tests/test_quant2_d02bc01_r1p2_gate.py::test_c01r1p2_frontend_async_gate_wiring",
+  "tests/test_quant2_d02bc01_r1p2_gate.py::test_c01r1p2_frontend_gate_state_matrix",
+  "tests/test_quant2_d02bc01_r1p2_gate.py::test_c01r1p2_pg_identity_failure_no_ddl_counts",
+  "tests/test_quant2_d02bc01_r1p2_gate.py::test_c01r1p2_pg_schema_create_failure_no_cleanup",
+  "tests/test_quant2_d02bc01_r1p2_gate.py::test_c01r1p2_pg_legit_cleanup_only_created_schema",
+  "tests/test_quant2_d02bc01_r1p2_gate.py::test_c01r1p2_external_pg_requires_full_credentials",
+  "tests/test_quant2_d02bc01_r1p2_gate.py::test_c01r1p2_script_nodes_and_stage"
 )
 $script:NodesFile = Join-Path $script:HelperDir "required_nodes.txt"
 Set-Content -Path $script:NodesFile -Encoding ASCII `
@@ -691,6 +699,7 @@ function Build-Manifest {
                       "backend/tests/test_quant2_d02bc01_research_gate.py",
                       "backend/tests/test_quant2_d02bc01_r1_gate.py",
                       "backend/tests/test_quant2_d02bc01_r1p1_gate.py",
+                      "backend/tests/test_quant2_d02bc01_r1p2_gate.py",
                       "frontend/src/modules/quant/gate.ts",
                       "frontend/src/modules/quant/QuantLab.vue",
                       "frontend/tests/quant-gate.runtime.test.mjs",
@@ -964,7 +973,7 @@ try {
     -SimpleMatch "D02BC01_PG_TEST_URL"
   Assert-True ($null -ne $hitC01) `
     "C01 test file reads D02BC01_PG_TEST_URL"
-  Assert-True (@($script:RequiredNodes).Count -eq 127) "exactly 127 required D02-B-C01 nodes (92 B06 + 20 C01 + 9 C01-R1 + 6 C01-R1-P1)"
+  Assert-True (@($script:RequiredNodes).Count -eq 134) "exactly 134 required D02-B-C01 nodes (92 B06 + 20 C01 + 9 C01-R1 + 6 C01-R1-P1 + 7 C01-R1-P2)"
   $dockerVer = Invoke-Native "docker version" "docker" @(
     "version", "--format", "{{.Server.Version}}")
   $script:DockerOk = $true

@@ -145,10 +145,13 @@ def test_c01r1p1_frontend_forecast_chart_gate_blocked():
         assert path_name in lab
     assert "forecastSeries.value.median" in lab
     assert "forecastSeries.value.bandUp" in lab
-    # No stale ALLOWED: gate captured from current response only.
-    assert "captureGate(" in lab
+    # No stale ALLOWED: gate captured from current response only
+    # (R1-P2: via the async ForecastGateSession, which resets to
+    # unknown/BLOCKED and clears forecasts on every begin()).
+    assert "captureGate(" in gate_ts
+    assert "forecastSession.begin(" in lab
     assert "?? researchGate.value" not in lab
-    assert "researchGate.value = null" in lab
+    assert "researchGate.value = forecastSession.state.gate" in lab
     # Chart computeds never read raw forecasts directly.
     chart_block = lab[lab.index("const forecastNums"):
                       lab.index("const forecastRows")]
@@ -317,12 +320,13 @@ def test_c01r1p1_validation_matured_scoring_never_called(
     assert body["gate"]["formal_research_eligible"] is False
 
 
-# Acceptance script: R1-P1 stage, 92+20+9+6=127 required nodes.
+# Acceptance script: R1-P2 stage, 92+20+9+6+7=134 required nodes
+# (R1-P1's 127 retained, R1-P2 regressions added, none removed).
 def test_c01r1p1_script_nodes_and_stage():
     s = _script_text()
-    assert s.startswith("# D02-B-C01 / D02-B-C01-R1-P1")
+    assert s.startswith("# D02-B-C01 / D02-B-C01-R1-P2")
     nodes = re.findall(r'"(tests/[^"]+::\w+)"', s)
-    assert len(nodes) == len(set(nodes)) == 127
+    assert len(nodes) == len(set(nodes)) == 134
     assert len([n for n in nodes if "d02b06" in n]) == 92
     assert len([n for n in nodes if "d02bc01_research" in n]) == 20
     assert len([n for n in nodes if "d02bc01_r1_gate" in n]) == 9
@@ -331,5 +335,6 @@ def test_c01r1p1_script_nodes_and_stage():
               for n in re.findall(r"^def (test_\w+)",
                                   Path(__file__).read_text(), re.M)}
     assert set(mine) == actual and len(mine) == 6
-    assert "exactly 127 required D02-B-C01 nodes" in s
+    assert len([n for n in nodes if "d02bc01_r1p2" in n]) == 7
+    assert "exactly 134 required D02-B-C01 nodes" in s
     assert "0025_quant2_d02b06_quality" in s
