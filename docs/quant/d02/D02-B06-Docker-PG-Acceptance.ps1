@@ -1,4 +1,4 @@
-# D02-B06 / D02-B06-R1 / D02-B06-R2 Docker PostgreSQL acceptance (owner PC, PS 5.1)
+# D02-B06 / D02-B06-R1 Docker PostgreSQL acceptance (owner PC, PS 5.1)
 # DOCKER_POSTGRESQL_GATE=BLOCKED / NOT_RUN until run on the owner PC
 # and the log is returned. Embedded pgserver does NOT substitute:
 # the test image deliberately does not install pgserver, so an
@@ -29,7 +29,7 @@
 #   final PASS marker prints only after the main flow AND every
 #   cleanup step (exit code + resource absence) succeed.
 #
-# Test interface contract (backend/tests/test_quant2_d02b06_cross_source.py):
+# Test interface contract (backend/tests/test_quant2_d02b06_quality.py):
 # - D02B06_PG_TEST_URL: SQLAlchemy URL of an EMPTY database on this
 #   run's isolated Docker PostgreSQL (separate from the migration
 #   database). PG tests must use it when set and must FAIL, never
@@ -174,7 +174,7 @@ function Iso-Sql($Db, $Sql) {
 # D02-B06: EVERY SQL statement this script sends to PostgreSQL
 # lives verbatim in this one template table (tokens __NAME__ are
 # substituted by Get-Sql). backend/tests/
-# test_quant2_d02b06_contracts.py extracts these exact strings
+# test_quant2_d02b06_r1_quality.py extracts these exact strings
 # from this file and executes them on a real PostgreSQL, comparing
 # each output with the expected value asserted here, so the SQL the
 # owner runs can never again differ from the SQL verified in
@@ -345,12 +345,12 @@ sys.exit(1 if problems else 0)
 Set-Content -Path (Join-Path $script:HelperDir "check_junit.py") `
   -Encoding ASCII -Value $checkJunitPy
 
-# D02-B06 unified schema acceptance contract (60 entries: 3 TABLE,
-# 3 PK, 26 INDEX, 22 CHECK, 3 FKCOUNT, 3 UNIQUECOUNT). This is the
+# D02-B06 unified schema acceptance contract (29 entries: 3 TABLE,
+# 3 PK, 12 INDEX, 5 CHECK, 3 FKCOUNT, 3 UNIQUECOUNT). This is the
 # single object list the Docker script verifies against the real
 # PostgreSQL system catalog; backend/tests/
-# test_quant2_d02b06_contracts.py parses these exact entries and
-# reconciles them with the ORM models and migration 0024, so the
+# test_quant2_d02b06_r1_quality.py parses these exact entries and
+# reconciles them with the ORM models and migration 0025, so the
 # three cannot drift silently (B04 R1 lesson: a CHECK constraint
 # must never be asserted as an INDEX).
 $script:SchemaContract = @(
@@ -406,11 +406,8 @@ $script:FrozenSpec = @(
   "A02-FINAL-REVIEW-R1.2.md|docs/quant/s02-4/A02-FINAL-REVIEW-R1.2.md|18fc1ee81c89cb24c123977aa9ed4ce29d2616042c54ed72474364d1b43cd6a3"
 )
 
-# Fixed required test nodes: 34 D02-B06 cross-source tests + 11
-# D02-B06 contract tests (schema/SQL/frozen/preflight gates) +
-# 24 D02-B06-R1 regression tests + 17 D02-B06-R2 regression tests
-# + 6 D02-B06-R3 regression tests
-# (all 86 R2 nodes retained, 92 total)
+# Fixed required test nodes: 31 D02-B06 nodes + 20 D02-B06-R1
+# counterexample/contract regression nodes (51 total)
 # (JUnit expected must equal seen). Script-static test reads this
 # script via the hash-verified read-only mount at
 # $env:D02B06_ACCEPTANCE_SCRIPT inside the test container.
@@ -445,7 +442,27 @@ $script:RequiredNodes = @(
   "tests/test_quant2_d02b06_quality.py::test_b06_script_nodes_and_head",
   "tests/test_quant2_d02b06_quality.py::test_b06_script_sql_templates_and_env_gates",
   "tests/test_quant2_d02b06_quality.py::test_b06_migration_roundtrip_nonempty_blocked",
-  "tests/test_quant2_d02b06_quality.py::test_b06_pg_constraints_real"
+  "tests/test_quant2_d02b06_quality.py::test_b06_pg_constraints_real",
+  "tests/test_quant2_d02b06_r1_quality.py::test_b06r1_empty_domain_unknown_denominator_not_pass",
+  "tests/test_quant2_d02b06_r1_quality.py::test_b06r1_zero_close_not_valid",
+  "tests/test_quant2_d02b06_r1_quality.py::test_b06r1_price_10_to_0_and_illegal_numerics_no_crash",
+  "tests/test_quant2_d02b06_r1_quality.py::test_b06r1_case_h_same_payload_versions_counted_once",
+  "tests/test_quant2_d02b06_r1_quality.py::test_b06r1_revision_a_b_a",
+  "tests/test_quant2_d02b06_r1_quality.py::test_b06r1_future_version_existence_vs_section_claim",
+  "tests/test_quant2_d02b06_r1_quality.py::test_b06r1_future_version_does_not_mask_stale",
+  "tests/test_quant2_d02b06_r1_quality.py::test_b06r1_post_cutoff_cannot_fill_missing",
+  "tests/test_quant2_d02b06_r1_quality.py::test_b06r1_input_hash_sensitivity_and_db_idempotency",
+  "tests/test_quant2_d02b06_r1_quality.py::test_b06r1_conflicted_evidence_not_valid",
+  "tests/test_quant2_d02b06_r1_quality.py::test_b06r1_fund_daily_growth_orm_adaptation",
+  "tests/test_quant2_d02b06_r1_quality.py::test_b06r1_config_strict_types",
+  "tests/test_quant2_d02b06_r1_quality.py::test_b06r1_missing_ratio_limit_gates",
+  "tests/test_quant2_d02b06_r1_quality.py::test_b06r1_unified_validity_check_equals_coverage",
+  "tests/test_quant2_d02b06_r1_quality.py::test_b06r1_rule_registry_and_adjudication_binding",
+  "tests/test_quant2_d02b06_r1_quality.py::test_b06r1_script_paths_exist_in_locked_tree",
+  "tests/test_quant2_d02b06_r1_quality.py::test_b06r1_script_preflight_missing_file_negative",
+  "tests/test_quant2_d02b06_r1_quality.py::test_b06r1_script_nodes_include_r1_and_count",
+  "tests/test_quant2_d02b06_r1_quality.py::test_b06r1_docker_layout_missing_mount_fails",
+  "tests/test_quant2_d02b06_r1_quality.py::test_b06r1_script_sql_templates_execute_on_real_pg"
 )
 $script:NodesFile = Join-Path $script:HelperDir "required_nodes.txt"
 Set-Content -Path $script:NodesFile -Encoding ASCII `
@@ -546,19 +563,20 @@ function Build-Manifest {
                       "backend/alembic/versions/0019_quant2_d02b01_index.py",
                       "backend/alembic/versions/0020_quant2_d02b02_etf.py",
                       "backend/alembic/versions/0021_quant2_d02b02_r1.py",
-                      "backend/tests/test_quant2_d02b06_contracts.py",
-                      "backend/alembic/versions/0024_quant2_d02b05_xsrc.py",
-                      "backend/tests/test_quant2_d02b06_cross_source.py",
-                      "backend/alembic/versions/0024_quant2_d02b05_xsrc.py",
+                      "backend/tests/test_quant2_d02b06_quality.py",
+                      "backend/tests/test_quant2_d02b06_r1_quality.py",
+                      "backend/alembic/versions/0024_quant2_d02b05_cross_source.py",
+                      "backend/tests/test_quant2_d02b05_cross_source.py",
+                      "backend/alembic/versions/0024_quant2_d02b05_cross_source.py",
                       "backend/alembic/versions/0025_quant2_d02b06_quality.py",
                       "backend/pyproject.toml",
                       "backend/requirements-dev.txt",
                       "backend/alembic/script.py.mako",
                       "backend/Dockerfile",
                       "backend/tests/test_quant2_d02b04_r3_frozen_integrity.py",
-                      "backend/tests/test_quant2_d02b06_r1.py",
-                      "backend/tests/test_quant2_d02b06_r2.py",
-                      "backend/tests/test_quant2_d02b06_r3.py",
+                      "backend/tests/test_quant2_d02b05_r1.py",
+                      "backend/tests/test_quant2_d02b05_r2.py",
+                      "backend/tests/test_quant2_d02b05_r3.py",
                       "docs/quant/s02-4/A02-PIT-DATA-SPEC.md",
                       "docs/quant/s02-4/A02-DATA-DICTIONARY.md",
                       "docs/quant/s02-4/A02-DATA-FOUNDATION-DESIGN.md",
@@ -733,12 +751,13 @@ try {
                      "backend/alembic/versions/0019_quant2_d02b01_index.py",
                      "backend/alembic/versions/0020_quant2_d02b02_etf.py",
                      "backend/alembic/versions/0021_quant2_d02b02_r1.py",
-                     "backend/tests/test_quant2_d02b06_contracts.py",
-                     "backend/alembic/versions/0024_quant2_d02b05_xsrc.py",
-                     "backend/tests/test_quant2_d02b06_cross_source.py",
-                     "backend/tests/test_quant2_d02b06_r1.py",
-                      "backend/tests/test_quant2_d02b06_r2.py",
-                     "backend/alembic/versions/0024_quant2_d02b05_xsrc.py",
+                     "backend/tests/test_quant2_d02b06_quality.py",
+                     "backend/tests/test_quant2_d02b06_r1_quality.py",
+                     "backend/alembic/versions/0024_quant2_d02b05_cross_source.py",
+                     "backend/tests/test_quant2_d02b05_cross_source.py",
+                     "backend/tests/test_quant2_d02b05_r1.py",
+                      "backend/tests/test_quant2_d02b05_r2.py",
+                     "backend/alembic/versions/0024_quant2_d02b05_cross_source.py",
                       "backend/alembic/versions/0025_quant2_d02b06_quality.py")) {
     Assert-True (Test-Path (Join-Path $ProjectDir $rel)) `
       ("project file exists " + $rel)
@@ -753,13 +772,14 @@ try {
       ("def " + $parts[1] + "(")
     Assert-True ($null -ne $hit) ("required node exists " + $node)
   }
-  foreach ($rel in @("backend/tests/test_quant2_d02b06_cross_source.py")) {
+  foreach ($rel in @("backend/tests/test_quant2_d02b06_quality.py",
+                     "backend/tests/test_quant2_d02b06_r1_quality.py")) {
     $hit = Select-String -LiteralPath (Join-Path $ProjectDir $rel) `
       -SimpleMatch "D02B06_PG_TEST_URL"
     Assert-True ($null -ne $hit) `
       ("test file reads D02B06_PG_TEST_URL " + $rel)
   }
-  Assert-True (@($script:RequiredNodes).Count -eq 31) "exactly 31 required D02-B06 nodes"
+  Assert-True (@($script:RequiredNodes).Count -eq 51) "exactly 51 required D02-B06 nodes"
   $dockerVer = Invoke-Native "docker version" "docker" @(
     "version", "--format", "{{.Server.Version}}")
   $script:DockerOk = $true
@@ -982,7 +1002,7 @@ try {
     @($helperMount, $manifestMount, $testsMount, $scriptMount) $TestImage $testCred)
 
   # ---- migration roundtrip on the isolated migration DB only ----
-  # 0023 -> head -> 0023 -> head. Head must be 0024 (B05).
+  # 0024 -> head -> 0024 -> head. Head must be 0025 (B06).
   $heads = Invoke-Candidate "alembic heads" @(
     "-m", "alembic", "heads") $null
   $headLines = @($heads.StdOut -split "`r?`n" |

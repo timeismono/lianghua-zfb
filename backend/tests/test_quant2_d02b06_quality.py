@@ -127,7 +127,12 @@ def test_b06_duplicate_payload_vs_revision_vs_weak_identity():
 
 # --- leakage ---
 def test_b06_leakage_equal_cutoff_batch_fails():
-    r = svc.check_records("stock_daily", [rec(available_at=CUTOFF)], CUTOFF)
+    # R1: leakage is a property of a claimed research section, not of
+    # mere storage; the same row in PIT mode is simply not visible.
+    r = svc.check_records("stock_daily",
+                          [rec(available_at=CUTOFF,
+                               in_research_section=True)], CUTOFF,
+                          mode="section")
     assert r["status"] == "FAIL" and r["summary"]["batch_failed"]
     assert r["summary"]["leakage"] == 1
 
@@ -137,14 +142,16 @@ def test_b06_leakage_null_d_quarantined_in_research_section():
                {"quality_status": "QUARANTINED"},
                {"quality_status": "INVALID"}):
         r = svc.check_records("stock_daily",
-                              [rec(in_research_section=True, **kw)], CUTOFF)
+                              [rec(in_research_section=True, **kw)], CUTOFF,
+                              mode="section")
         assert r["summary"]["batch_failed"], kw
 
 
 def test_b06_leakage_future_evidence_invisible():
     r = svc.check_records("stock_daily", [rec(
         in_research_section=True,
-        evidence_available_at=CUTOFF + timedelta(hours=1))], CUTOFF)
+        evidence_available_at=CUTOFF + timedelta(hours=1))], CUTOFF,
+        mode="section")
     assert r["summary"]["batch_failed"]
 
 
@@ -157,7 +164,8 @@ def test_b06_valid_before_cutoff_counts():
 # --- backfill ---
 def test_b06_backfill_claimed_fails_unclaimed_warns_ratio():
     claimed = svc.check_records(
-        "stock_daily", [rec(in_research_section=True)], CUTOFF)
+        "stock_daily", [rec(in_research_section=True)], CUTOFF,
+        mode="section")
     assert claimed["status"] == "FAIL"
     plain = svc.check_records("stock_daily", [rec()], CUTOFF)
     assert plain["summary"]["backfill_ratio"] == 1.0
