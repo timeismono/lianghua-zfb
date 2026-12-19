@@ -202,7 +202,9 @@ def test_b06r3_fund_anomaly_boolean_vs_real_dividend(
         db.add(Quant2Fund(code="110011", name="t", source="test"))
         db.add(Quant2FundNavVersion(
             fund_code="110011", nav_date=date(2026, 12, 18),
-            unit_nav=Decimal("2"), daily_growth_pct=Decimal("25"),
+            # R3-P1 numeric correspondence: prev NAV 2.0, cash
+            # 0.5/share => theoretical -25% == observed -25%.
+            unit_nav=Decimal("1.5"), daily_growth_pct=Decimal("-25"),
             source="efunds", source_record_id="n1", version="v1",
             raw_payload_hash="a" * 64, fetched_at=AVAIL,
             available_at=AVAIL, basis_level="B",
@@ -223,7 +225,8 @@ def test_b06r3_fund_anomaly_boolean_vs_real_dividend(
                 cash_per_share=Decimal("0.5"), source="efunds",
                 source_record_id=srid, version="v1",
                 raw_payload_hash="d" * 64, fetched_at=AVAIL,
-                available_at=avail, basis_level="B"))
+                available_at=avail, basis_level="B",
+                quality_status="PASS"))
         db.commit()
         cov = svc.coverage_report(db, CUTOFF)["domains"]["fund_nav"]
         assert cov["valid_at_cutoff"] == 0
@@ -233,7 +236,8 @@ def test_b06r3_fund_anomaly_boolean_vs_real_dividend(
             cash_per_share=Decimal("0.5"), source="efunds",
             source_record_id="d-real", version="v1",
             raw_payload_hash="e" * 64, fetched_at=AVAIL,
-            available_at=AVAIL, basis_level="B"))
+            available_at=AVAIL, basis_level="B",
+            quality_status="PASS"))
         db.commit()
         cov = svc.coverage_report(db, CUTOFF)["domains"]["fund_nav"]
         assert cov["valid_at_cutoff"] == 1
@@ -262,6 +266,7 @@ def test_b06r3_missing_reason_fictitious_vs_real_calendar(
             source_record_id="cal-1", version="v1",
             fetched_at=AVAIL, available_at=AVAIL, basis_level="B",
             calendar_basis="official_announcement",
+            quality_status="PASS", verification_status="VERIFIED",
             raw_payload_hash="e" * 64))
         db.commit()
         real = svc.run_quality(
@@ -269,9 +274,12 @@ def test_b06r3_missing_reason_fictitious_vs_real_calendar(
             expected_reasons={key: "NON_TRADING_DAY"},
             expected_reason_evidence={key: {
                 "kind": "TRADING_CALENDAR", "entity_key": key,
+                "subject": "SSE", "business_date": "2026-12-18",
                 "reason": "NON_TRADING_DAY",
                 "record_id": "cal-sse-1218", "source": "sse",
-                "source_record_id": "cal-1",
+                "source_record_id": "cal-1", "version": "v1",
+                "quality_status": "PASS",
+                "selection_basis": "calendar pit_query",
                 "raw_payload_hash": "e" * 64, "basis_level": "B",
                 "verification_status": "VERIFIED",
                 "available_at": AVAIL.isoformat()}})

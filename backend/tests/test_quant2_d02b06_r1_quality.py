@@ -352,14 +352,22 @@ def test_b06r1_missing_ratio_limit_gates():
     assert r["status"] == "FAIL"
     ok = svc.check_records(
         "stock_daily", [rec()], CUTOFF,
-        expected_keys=[rec()["logical_key"], "x:1"],
-        expected_reasons={"x:1": "SUSPENDED"},
+        expected_keys=[rec()["logical_key"],
+                       "CN_SZ:000001:2026-12-18:NONE"],
+        expected_reasons={"CN_SZ:000001:2026-12-18:NONE":
+                          "SUSPENDED"},
         # R3: structured identity-bound evidence; a bare ref is
         # retained as the fictitious negative in R3 tests.
-        expected_reason_evidence={"x:1": {
-            "kind": "SUSPENSION", "entity_key": "x:1",
-            "reason": "SUSPENDED", "record_id": "cal-1",
-            "source": "sse", "source_record_id": "cal-1",
+        expected_reason_evidence={
+            "CN_SZ:000001:2026-12-18:NONE": {
+            "kind": "SUSPENSION",
+            "entity_key": "CN_SZ:000001:2026-12-18:NONE",
+            "subject": "CN_SZ:000001",
+            "business_date": date(2026, 12, 18),
+            "reason": "SUSPENDED", "record_id": "susp-1",
+            "source": "szse", "source_record_id": "susp-1",
+            "version": "v1", "quality_status": "PASS",
+            "selection_basis": "structured suspension evidence",
             "raw_payload_hash": "e" * 64, "basis_level": "B",
             "verification_status": "VERIFIED",
             "available_at": CUTOFF - timedelta(days=1)}},

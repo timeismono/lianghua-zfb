@@ -33,13 +33,17 @@ from app.models import (
     Quant2CorporateActionVersion, Quant2CrossSourceEvidence,
     Quant2DataQuality, Quant2EtfDailyVersion,
     Quant2FundDividend, Quant2FundDividendCollectionRun,
-    Quant2FundNavVersion, Quant2IndexDailyVersion,
+    Quant2FundNavVersion, Quant2FundProfileVersion,
+    Quant2IndexDailyVersion,
     Quant2QualityAdjudication, Quant2QualityRuleVersion,
     Quant2QualityRun, Quant2StockAdjustFactor,
     Quant2StockDailyVersion, Quant2SyncRun, Quant2TradingCalendar,
 )
 
+from app.quant2.services import calendar_service as _calendar
+from app.quant2.services import corporate_action_service as _corp
 from app.quant2.services import cross_source_service as _b05
+from app.quant2.services import fund_foundation_service as _fund
 
 RULE_VERSION = "b06-v1"
 EXPLAINABLE_MISSING = {"SUSPENDED", "NOT_LISTED", "NOT_DISCLOSED",
@@ -190,9 +194,12 @@ def _safe_decimal(value):
     return d, None
 
 
-def _issue(cat, key, status, detail, **extra):
+def _issue(cat, key, status, detail, scope="domain", **extra):
+    # scope separates whole-table (domain/unclaimed) quality problems
+    # from problems of the actually claimed research section; only
+    # the latter may fail a section audit (R3-P1 gate consistency).
     return {"category": cat, "entity_key": str(key), "status": status,
-            "detail": detail, **extra}
+            "detail": detail, "scope": scope, **extra}
 
 
 # ------------------------------------------------------------------
@@ -227,14 +234,23 @@ def _record_sort_key(r):
 _HEX64 = re.compile(r"^[0-9a-f]{64}$")
 
 
+# An event explains an anomaly only when the theoretical ex-event
+# move is numerically comparable to the observed move. Market drift
+# on the same day is tolerated up to this many percentage points;
+# a token dividend/split can never explain a 25% jump, and an event
+# implying -90% cannot explain -25% either.
+EXPLANATION_TOLERANCE_PP = Decimal("10")
+
+
 def _explanation_valid(r, cutoff) -> bool:
     """An anomaly is explained ONLY by structured, verifiable
     evidence bound to this record's identity, business date and PIT
-    cutoff (R3 P0-4). A boolean flag or free-text reference in
-    ``detail`` never clears an anomaly; the DB adapter attaches
-    this object only after finding the real dividend / corporate-
-    action row. Pure-dict callers must supply the same complete
-    binding -- anything less stays PENDING_ADJUDICATION."""
+    cutoff (R3 P0-4, R3-P1): the DB adapter attaches this object
+    only from the PIT-selected effective version (dividends_pit /
+    events_pit), never from the first matching row, a superseded
+    version, a CANCELLED/unimplemented event, or a boolean/free-text
+    claim. The theoretical event move must numerically correspond
+    to the observed move; anything less stays pending/isolated."""
     ev = r.get("anomaly_explanation")
     if not isinstance(ev, dict):
         return False
@@ -257,41 +273,79 @@ def _explanation_valid(r, cutoff) -> bool:
         return False
     if ev.get("verification_status") != "VERIFIED":
         return False
-    if ev.get("quality_status") in ("INVALID", "QUARANTINED"):
+    if ev.get("quality_status") not in ("PASS", "WARNING"):
+        return False
+    if ev.get("event_status") != "IMPLEMENTED":
         return False
     if not ev.get("record_id") or not ev.get("source") \
-            or not ev.get("source_record_id"):
+            or not ev.get("source_record_id") \
+            or not ev.get("version") or not ev.get("selection_basis"):
         return False
-    return bool(_HEX64.match(str(ev.get("raw_payload_hash") or "")))
+    if not _HEX64.match(str(ev.get("raw_payload_hash") or "")):
+        return False
+    actual_raw = r.get("daily_growth_pct") \
+        if ev["kind"] == "FUND_DIVIDEND" else r.get("change_pct")
+    actual, err = _safe_decimal(actual_raw)
+    claimed_actual, err2 = _safe_decimal(ev.get("actual_change_pct"))
+    theoretical, err3 = _safe_decimal(ev.get("theoretical_change_pct"))
+    if actual is None or err or claimed_actual is None or err2 \
+            or theoretical is None or err3:
+        return False
+    if abs(claimed_actual - actual) > Decimal("0.0001"):
+        return False
+    return abs(actual - theoretical) <= EXPLANATION_TOLERANCE_PP
 
 
-_MISSING_EVIDENCE_KINDS = ("TRADING_CALENDAR", "SUSPENSION",
-                           "DISCLOSURE", "COLLECTION")
+# Each missing reason admits exactly one evidence kind; an unrelated
+# evidence type can never explain another reason (R3-P1).
+_MISSING_REASON_KIND = {
+    "NON_TRADING_DAY": "TRADING_CALENDAR",
+    "SUSPENDED": "SUSPENSION",
+    "COLLECTION_FAILED": "COLLECTION",
+    "NOT_DISCLOSED": "DISCLOSURE",
+    "NOT_LISTED": "LISTING",
+}
 
 
 def _missing_evidence_valid(key, reason, ev, cutoff) -> bool:
-    """Explainable missing needs a structured, identity-bound,
-    PIT-visible evidence object (R3 P0-4); a bare ref string is a
-    fictitious citation and never passes. DB entry points
-    additionally verify the referenced row really exists."""
+    """Explainable missing needs structured evidence of the exact
+    kind for the reason, bound to the exact subject + business date
+    segments of the expected key (never substring matching),
+    PIT-visible and verified. DB entry points additionally replace
+    the claim with the canonical DB-verified evidence (or an
+    invalid_claim marker); unsupported reasons stay UNKNOWN."""
     if not isinstance(ev, dict) or reason not in EXPLAINABLE_MISSING:
         return False
-    if ev.get("kind") not in _MISSING_EVIDENCE_KINDS:
+    if ev.get("kind") != _MISSING_REASON_KIND[reason]:
         return False
     if str(ev.get("entity_key")) != str(key):
         return False
-    if ev.get("reason") not in (None, reason):
+    if ev.get("reason") != reason:
+        return False
+    subject = ev.get("subject")
+    ev_date = ev.get("business_date")
+    if isinstance(ev_date, str):
+        try:
+            ev_date = date.fromisoformat(ev_date)
+        except ValueError:
+            return False
+    if not subject or ev_date is None:
+        return False
+    exact = f"{subject}:{ev_date.isoformat()}"
+    if str(key) != exact and not str(key).startswith(exact + ":"):
         return False
     avail = _aware(ev.get("available_at"))
     if avail is None or avail >= cutoff:
         return False
-    if ev.get("basis_level") not in ("A", "B") \
-            and ev.get("verification_status") != "VERIFIED":
+    if ev.get("basis_level") not in ("A", "B"):
         return False
-    if ev.get("quality_status") in ("INVALID", "QUARANTINED"):
+    if ev.get("verification_status") != "VERIFIED":
+        return False
+    if ev.get("quality_status") not in ("PASS", "WARNING"):
         return False
     if not ev.get("record_id") or not ev.get("source") \
-            or not ev.get("source_record_id"):
+            or not ev.get("source_record_id") \
+            or not ev.get("selection_basis"):
         return False
     return bool(_HEX64.match(str(ev.get("raw_payload_hash") or "")))
 
@@ -364,6 +418,16 @@ def evaluate_records(domain: str, records: list[dict], cutoff: datetime,
               and _aware(r["available_at"]) >= cutoff]
     null_avail = [r for r in records if r.get("available_at") is None]
     claimed = [r for r in records if r.get("in_research_section")]
+    claimed_idx = {r["_idx"] for r in claimed}
+
+    def _scope(r=None):
+        """Issue scope: in section mode only claimed-record issues
+        belong to the section; everything else is an unclaimed
+        whole-table problem and must not block a legal section."""
+        if mode != "section":
+            return "domain"
+        return "section" if r is not None and r["_idx"] in claimed_idx \
+            else "unclaimed"
     if mode == "census":
         # Whole-storage census (R3 P0-2): future/NULL rows count as
         # raw storage only. Version selection runs on the PIT-visible
@@ -567,26 +631,28 @@ def evaluate_records(domain: str, records: list[dict], cutoff: datetime,
             issues.append(_issue(
                 "duplicate", r["logical_key"], "WARNING",
                 "weak identity: source_record_id missing; never merged "
-                "and never counted valid (B05 strong identity)"))
+                "and never counted valid (B05 strong identity)",
+                scope=_scope(r)))
     for r in duplicates:
         issues.append(_issue(
             "duplicate", r["logical_key"], "WARNING",
             "duplicate payload for same business identity; raw row "
-            "retained, excluded from valid coverage/calculation"))
+            "retained, excluded from valid coverage/calculation",
+            scope=_scope(r)))
     for r in conflicts:
         issues.append(_issue(
             "duplicate", r["logical_key"], "INVALID",
             "same-instant conflicting payloads or quality metadata "
             "for same business identity; none qualifies until "
             "governed (representative is never picked by input "
-            "order)"))
+            "order)", scope=_scope(r)))
     if invalid_evidence_excluded:
         issues.append(_issue(
             "anomaly", domain, "WARNING",
             f"{invalid_evidence_excluded} binding-invalid / "
             "PIT-invisible evidence rows excluded before aggregation "
             "(B05 partition); they affect no valid, conflict or "
-            "superseded state"))
+            "superseded state", scope=_scope()))
 
     # --- per-selected-record validity (P0-2 / P0-6) ---
     def record_reasons(r):
@@ -617,7 +683,7 @@ def evaluate_records(domain: str, records: list[dict], cutoff: datetime,
             if r.get("evidence_class") in ("D_UNKNOWN",
                                            "BACKCALC_PRE_LAUNCH"):
                 reasons.append(f"evidence_class={r['evidence_class']}")
-            if mode == "section" and \
+            if mode == "section" and r["_idx"] in claimed_idx and \
                     r.get("evidence_class") == "BACKFILL_UNVERIFIED":
                 # R3 P0-3: unverified backfill never enters the
                 # historical qualified set of a claimed section.
@@ -660,8 +726,8 @@ def evaluate_records(domain: str, records: list[dict], cutoff: datetime,
                 if eff not in VERIFIED_RESULTS:
                     reasons.append(f"B05 effective result {eff} is not "
                                    "valid verification evidence")
-                elif mode == "section" and \
-                        eff != "VERIFIED_HISTORICAL_PIT":
+                elif mode == "section" and r["_idx"] in claimed_idx \
+                        and eff != "VERIFIED_HISTORICAL_PIT":
                     # R3 P0-3: CURRENT evidence can never satisfy a
                     # historical research section.
                     reasons.append("VERIFIED_CURRENT cannot satisfy "
@@ -698,12 +764,14 @@ def evaluate_records(domain: str, records: list[dict], cutoff: datetime,
         if None not in (o, h, lo, c) and min(o, h, lo, c) > 0 and not (
                 lo <= o <= h and lo <= c <= h):
             issues.append(_issue("anomaly", r["logical_key"], "INVALID",
-                                 "OHLC relationship violated"))
+                                 "OHLC relationship violated",
+                                 scope=_scope(r)))
             reasons_by_idx[r["_idx"]].append("OHLC relationship violated")
         cur = r.get("currency")
         if cur is not None and len(str(cur)) != 3:
             issues.append(_issue("anomaly", r["logical_key"], "INVALID",
-                                 f"currency anomaly: {cur}"))
+                                 f"currency anomaly: {cur}",
+                                 scope=_scope(r)))
             reasons_by_idx[r["_idx"]].append(f"currency anomaly: {cur}")
         # R3 P0-4: boolean/free-text explanation claims are ignored;
         # only identity/date/PIT-bound verified evidence explains.
@@ -718,17 +786,22 @@ def evaluate_records(domain: str, records: list[dict], cutoff: datetime,
                     "fund daily_growth_pct exceeds 20% without "
                     "verified corporate action / dividend split")
                 issues.append(_issue(
-                    "anomaly", r["logical_key"], "WARNING",
+                    "anomaly", r["logical_key"], "INVALID",
                     f"fund daily_growth_pct {growth} exceeds 20%; "
                     "corporate action / dividend split check required "
-                    "(A02 frozen rule); pending adjudication"))
+                    "(A02 F.1 anomaly isolation); pending adjudication",
+                    scope=_scope(r)))
         cp, _ = _safe_decimal(r.get("change_pct"))
         if cp is not None and abs(cp) > Decimal(cfg["change_pct_limit"]) \
                 and not explained:
+            pending_by_idx[r["_idx"]].append(
+                "abnormal change_pct unexplained by implemented, "
+                "numerically corresponding corporate action")
             issues.append(_issue(
-                "anomaly", r["logical_key"], "WARNING",
+                "anomaly", r["logical_key"], "INVALID",
                 f"abnormal change_pct {cp} unexplained by corporate "
-                "action (B04 evidence required)"))
+                "action (A02 F.1 anomaly isolation; B04 evidence "
+                "required)", scope=_scope(r)))
     for subj, rows in by_subject.items():
         dated = []
         for r in rows:
@@ -741,13 +814,19 @@ def evaluate_records(domain: str, records: list[dict], cutoff: datetime,
             if (c / p > Decimal(cfg["scale_jump_ratio"])
                     or p / c > Decimal(cfg["scale_jump_ratio"])) \
                     and not _explanation_valid(cur_r, cutoff):
-                issues.append(_issue("anomaly", cur_r["logical_key"],
-                                     "WARNING", "scale jump unexplained"))
+                pending_by_idx[cur_r["_idx"]].append(
+                    "scale jump unexplained by implemented, "
+                    "numerically corresponding corporate action")
+                issues.append(_issue(
+                    "anomaly", cur_r["logical_key"], "INVALID",
+                    "scale jump unexplained (A02 F.1 anomaly "
+                    "isolation)", scope=_scope(cur_r)))
     for r in selected:
         for reason in reasons_by_idx[r["_idx"]]:
             cat = "missing" if reason.startswith("required field") \
                 else "anomaly"
-            issues.append(_issue(cat, r["logical_key"], "INVALID", reason))
+            issues.append(_issue(cat, r["logical_key"], "INVALID",
+                                 reason, scope=_scope(r)))
 
     # --- stale (P0-4): latest OBSERVED and latest QUALIFIED dates
     # are tracked separately. Recent INVALID / QUARANTINED /
@@ -779,7 +858,8 @@ def evaluate_records(domain: str, records: list[dict], cutoff: datetime,
                 f"latest qualified {lq} older than {stale_days}d at "
                 f"cutoff {cutoff.date()} (latest observed "
                 f"{latest_observed.get(subj)} does not refresh "
-                "valid timeliness)"))
+                "valid timeliness)",
+                scope="section" if mode == "section" else "domain"))
     stale_set = set(stale_subjects)
 
     # Qualified = selected, reason-free, not pending adjudication,
@@ -810,7 +890,9 @@ def evaluate_records(domain: str, records: list[dict], cutoff: datetime,
                         "missing", k, "WARNING",
                         f"missing explainable: {reason} (verified "
                         f"{ev.get('kind')} evidence "
-                        f"{ev.get('record_id')})", reason=reason))
+                        f"{ev.get('record_id')})", reason=reason,
+                        scope="section" if mode == "section"
+                        else "domain"))
                 elif reason in EXPLAINABLE_MISSING:
                     unknown_missing += 1
                     issues.append(_issue(
@@ -818,12 +900,16 @@ def evaluate_records(domain: str, records: list[dict], cutoff: datetime,
                         f"missing reason {reason} without verifiable "
                         "identity-bound PIT evidence (kind/record/"
                         "source/hash + available_at < cutoff); a "
-                        "free-text ref never passes", reason=reason))
+                        "free-text ref never passes", reason=reason,
+                        scope="section" if mode == "section"
+                        else "domain"))
                 else:
                     unknown_missing += 1
-                    issues.append(_issue("missing", k, "INVALID",
-                                         "missing unknown reason",
-                                         reason="UNKNOWN"))
+                    issues.append(_issue(
+                        "missing", k, "INVALID",
+                        "missing unknown reason", reason="UNKNOWN",
+                        scope="section" if mode == "section"
+                        else "domain"))
     missing_ratio = (Decimal(unknown_missing) / Decimal(len(expected))
                      if expected else None)
     missing_ratio_exceeded = bool(
@@ -833,7 +919,8 @@ def evaluate_records(domain: str, records: list[dict], cutoff: datetime,
         issues.append(_issue(
             "missing", domain, "INVALID",
             f"unknown missing ratio {unknown_missing}/{len(expected)} "
-            f"exceeds missing_ratio_limit {cfg['missing_ratio_limit']}"))
+            f"exceeds missing_ratio_limit {cfg['missing_ratio_limit']}",
+            scope="section" if mode == "section" else "domain"))
 
     # --- leakage / backfill / section claim audit (R3 P0-3) ---
     leakage = backfill_claimed = 0
@@ -858,7 +945,8 @@ def evaluate_records(domain: str, records: list[dict], cutoff: datetime,
             leakage += 1
             issues.append(_issue(
                 "leakage", dup_id, "INVALID",
-                "duplicate claimed record ID rejected: " + dup_id))
+                "duplicate claimed record ID rejected: " + dup_id,
+                scope="section"))
             for r in scope:
                 if str(r.get("record_id")) == dup_id:
                     rejection_by_idx[r["_idx"]].append(
@@ -867,7 +955,8 @@ def evaluate_records(domain: str, records: list[dict], cutoff: datetime,
             leakage += 1
             issues.append(_issue(
                 "leakage", unk_id, "INVALID",
-                "claimed record ID not found: " + unk_id))
+                "claimed record ID not found: " + unk_id,
+                scope="section"))
         for r in scope:
             bad = None
             avail = _aware(r.get("available_at"))
@@ -901,7 +990,7 @@ def evaluate_records(domain: str, records: list[dict], cutoff: datetime,
                 leakage += 1
                 rejection_by_idx[r["_idx"]].append(bad)
                 issues.append(_issue("leakage", r["logical_key"],
-                                     "INVALID", bad))
+                                     "INVALID", bad, scope="section"))
             if r.get("evidence_class") == "BACKFILL_UNVERIFIED":
                 backfill_claimed += 1
                 rejection_by_idx[r["_idx"]].append(
@@ -909,7 +998,8 @@ def evaluate_records(domain: str, records: list[dict], cutoff: datetime,
                 issues.append(_issue(
                     "backfill", r["logical_key"], "INVALID",
                     "backfill row claimed into historical section; "
-                    "current consistency cannot prove historical"))
+                    "current consistency cannot prove historical",
+                    scope="section"))
     basis_dist = Counter(r.get("basis_level") or "UNKNOWN"
                          for r in selected)
     evidence_dist = Counter(r.get("evidence_class") or "UNKNOWN"
@@ -919,11 +1009,12 @@ def evaluate_records(domain: str, records: list[dict], cutoff: datetime,
             Decimal(cfg["backfill_ratio_limit"]):
         issues.append(_issue(
             "backfill", domain, "WARNING",
-            f"backfill ratio {backfill_n}/{len(selected)} over limit"))
+            f"backfill ratio {backfill_n}/{len(selected)} over limit",
+            scope=_scope()))
     elif backfill_n and mode != "section":
         issues.append(_issue("backfill", domain, "WARNING",
                              "backfill/unverified basis retained "
-                             f"({backfill_n} selected)"))
+                             f"({backfill_n} selected)", scope=_scope()))
 
     batch_failed = mode == "section" and (leakage > 0
                                           or backfill_claimed > 0)
@@ -935,15 +1026,28 @@ def evaluate_records(domain: str, records: list[dict], cutoff: datetime,
         qualified = []
         qualified_logical = set()
     denominator_unknown = expected is None
+    # R3-P1: a section audit is judged ONLY by its claimed section.
+    # Unclaimed whole-table problems (e.g. an undeclared CURRENT
+    # evidence row beside a legal historical section) are reported
+    # with scope=unclaimed and never block or fail the section.
+    relevant_issues = [i for i in issues if i["scope"] != "unclaimed"]
     if batch_failed or missing_ratio_exceeded or \
-            any(i["status"] == "INVALID" for i in issues):
+            any(i["status"] == "INVALID" for i in relevant_issues):
         status = "FAIL"
+    elif mode == "section" and not claimed:
+        status = "BLOCKED"  # empty declared section proves nothing
     elif denominator_unknown and not records:
         status = "BLOCKED"  # empty domain, unproven denominator
-    elif issues or denominator_unknown:
+    elif relevant_issues or (denominator_unknown
+                             and mode != "section"):
         status = "WARNING"
     else:
         status = "PASS"
+    if mode == "section" and status == "FAIL":
+        # Final gate consistency: a FAIL section is never research
+        # input, whatever the individual members look like.
+        qualified = []
+        qualified_logical = set()
 
     summary = {
         "domain": domain, "mode": mode, "rule_version": rule_version,
@@ -983,7 +1087,14 @@ def evaluate_records(domain: str, records: list[dict], cutoff: datetime,
         "backfill_ratio": (backfill_n / len(selected)) if selected else None,
         "basis_distribution": dict(basis_dist),
         "evidence_distribution": dict(evidence_dist),
-        "issue_counts": dict(Counter(i["category"] for i in issues)),
+        "issue_counts": dict(Counter(
+            i["category"] for i in relevant_issues)),
+        "section_issue_counts": dict(Counter(
+            i["category"] for i in issues
+            if i["scope"] == "section")),
+        "unclaimed_issue_counts": dict(Counter(
+            i["category"] for i in issues
+            if i["scope"] == "unclaimed")),
         "batch_failed": batch_failed,
         "formal_research_eligible": False,
         # Six coverage notions, never conflated (P0-2):
@@ -1019,10 +1130,12 @@ def evaluate_records(domain: str, records: list[dict], cutoff: datetime,
         "unknown_claim_ids": unknown_claim_ids,
         # A failed section batch can never enter research compute.
         "research_input_eligible": bool(
-            mode == "section" and not batch_failed and claimed),
+            mode == "section" and claimed and not batch_failed
+            and status != "FAIL" and qualified),
         "research_input_record_ids": (
             [str(r["record_id"]) for r in qualified]
-            if mode == "section" and not batch_failed else []),
+            if mode == "section" and not batch_failed
+            and status != "FAIL" else []),
     }
     if domain == "cross_source_evidence":
         summary["cross_source_status"] = dict(Counter(
@@ -1048,7 +1161,8 @@ def evaluate_records(domain: str, records: list[dict], cutoff: datetime,
                     for r in sorted(records, key=_record_sort_key)],
     }
     issues = sorted(issues, key=lambda i: (
-        i["category"], i["entity_key"], i["status"], i["detail"]))
+        i["category"], i["entity_key"], i["status"], i["detail"],
+        i["scope"]))
     qualified_ids = {r["_idx"] for r in qualified}
     classifications = [
         {"record_id": r.get("record_id"),
@@ -1170,59 +1284,164 @@ def _normalize(domain: str, row, db: Session | None = None,
     else:
         d["stale_ref_date"] = business_date
     if db is not None and cutoff is not None and business_date:
-        # Attach anomaly explanation ONLY from a real matching row:
-        # fund dividend (identity + ex-date) or verified corporate
-        # action (security + ex-date), PIT-visible at cutoff.
+        # Attach anomaly explanation ONLY from the PIT-selected
+        # effective version with numeric correspondence (R3-P1):
+        # fund dividends via dividends_pit (conflict isolates, a
+        # superseded version never explains), corporate actions via
+        # events_pit (IMPLEMENTED + VERIFIED only; CANCELLED /
+        # PLANNED / ANNOUNCED never explain a price move). The
+        # first matching row in storage proves nothing.
+        cutoff = _aware(cutoff)
         if domain == "fund_nav":
-            for div in db.scalars(select(Quant2FundDividend).where(
-                    Quant2FundDividend.fund_code == subject,
-                    Quant2FundDividend.ex_date == business_date)):
-                avail = _aware(div.available_at)
-                if avail is None or avail >= _aware(cutoff):
-                    continue
-                if div.basis_level not in ("A", "B") or \
-                        div.quality_status in ("INVALID", "QUARANTINED"):
-                    continue
-                if not (div.cash_per_share and div.cash_per_share > 0) \
-                        and div.share_conversion_factor in (None, 1):
-                    continue
-                d["anomaly_explanation"] = {
-                    "kind": "FUND_DIVIDEND", "subject": subject,
-                    "business_date": business_date,
-                    "record_id": div.id, "source": div.source,
-                    "source_record_id": div.source_record_id,
-                    "raw_payload_hash": div.raw_payload_hash,
-                    "available_at": avail,
-                    "basis_level": div.basis_level,
-                    "verification_status": "VERIFIED",
-                    "quality_status": div.quality_status}
-                break
+            growth, _ = _safe_decimal(d.get("daily_growth_pct"))
+            unit, _ = _safe_decimal(d.get("unit_nav"))
+            if growth is not None and unit is not None and unit > 0 \
+                    and abs(growth) > FUND_GROWTH_CHECK_PCT \
+                    and growth > Decimal(-100):
+                pit = _fund.dividends_pit(db, subject, cutoff)
+                conflicted = any(c["ex_date"] == str(business_date)
+                                 for c in pit["conflicts"])
+                items = [r for r in pit["items"]
+                         if r.ex_date == business_date]
+                if items and not conflicted:
+                    div = items[0]
+                    prev = unit / (1 + growth / 100)
+                    cash = div.cash_per_share or Decimal(0)
+                    factor = div.share_conversion_factor or Decimal(1)
+                    if prev > 0 and factor > 0 and \
+                            (cash > 0 or factor != 1):
+                        theoretical = ((prev - cash) / factor / prev
+                                       - 1) * 100
+                        if abs(growth - theoretical) <= \
+                                EXPLANATION_TOLERANCE_PP:
+                            d["anomaly_explanation"] = {
+                                "kind": "FUND_DIVIDEND",
+                                "subject": subject,
+                                "business_date": business_date,
+                                "record_id": div.id,
+                                "source": div.source,
+                                "source_record_id":
+                                    div.source_record_id,
+                                "version": div.version,
+                                "raw_payload_hash":
+                                    div.raw_payload_hash,
+                                "available_at":
+                                    _aware(div.available_at),
+                                "basis_level": div.basis_level,
+                                "verification_status": "VERIFIED",
+                                "quality_status": div.quality_status,
+                                "event_status": "IMPLEMENTED",
+                                "actual_change_pct": growth,
+                                "theoretical_change_pct": theoretical,
+                                "cash_per_share": cash,
+                                "share_conversion_factor": factor,
+                                "selection_basis":
+                                    "fund_foundation.dividends_pit "
+                                    "effective version, strict "
+                                    "available_at < cutoff, no "
+                                    "cross-source conflict"}
         elif domain in ("stock_daily", "etf_daily"):
-            for act in db.scalars(
-                    select(Quant2CorporateActionVersion).where(
-                        Quant2CorporateActionVersion.security_id
-                        == subject,
-                        Quant2CorporateActionVersion.ex_date
-                        == business_date)):
-                avail = _aware(act.available_at)
-                if avail is None or avail >= _aware(cutoff):
-                    continue
-                if act.basis_level not in ("A", "B") or \
-                        act.verification_status != "VERIFIED" or \
-                        act.quality_status in ("INVALID", "QUARANTINED") \
-                        or act.event_type in (None, "UNKNOWN"):
-                    continue
-                d["anomaly_explanation"] = {
-                    "kind": "CORPORATE_ACTION", "subject": subject,
-                    "business_date": business_date,
-                    "record_id": act.id, "source": act.source,
-                    "source_record_id": act.source_record_id,
-                    "raw_payload_hash": act.raw_payload_hash,
-                    "available_at": avail,
-                    "basis_level": act.basis_level,
-                    "verification_status": act.verification_status,
-                    "quality_status": act.quality_status}
-                break
+            cp, _ = _safe_decimal(d.get("change_pct"))
+            close, _ = _safe_decimal(d.get("close"))
+            if cp is not None and close is not None and close > 0 \
+                    and cp > Decimal(-100):
+                try:
+                    pit = _corp.events_pit(
+                        db, subject, cutoff, ex_from=business_date,
+                        ex_to=business_date)
+                except ValueError:
+                    pit = {"items": [], "conflicts": []}
+                rows = [i["row"] for i in pit["items"]
+                        if i["row"].ex_date == business_date]
+                if rows and not pit["conflicts"] and all(
+                        r.event_status == "IMPLEMENTED"
+                        and r.verification_status == "VERIFIED"
+                        and r.quality_status in ("PASS", "WARNING")
+                        and r.basis_level in ("A", "B")
+                        and r.event_type not in (None, "UNKNOWN")
+                        for r in rows):
+                    prev = close / (1 + cp / 100)
+                    cash = Decimal(0)
+                    share = Decimal(0)
+                    rights_q = rights_k = None
+                    known = prev > 0
+                    for r in rows:
+                        c = _corp._per_share(r.cash_amount, r.cash_unit) \
+                            if r.cash_amount is not None else None
+                        if c is None and r.event_type in (
+                                "CASH_DIVIDEND", "COMBINED",
+                                "RIGHTS_ISSUE"):
+                            known = False
+                        cash += c or Decimal(0)
+                        for v in (r.bonus_ratio,
+                                  r.capitalization_ratio,
+                                  r.split_ratio):
+                            part = _corp._per_share(v, r.ratio_unit) \
+                                if v is not None else None
+                            if part is None and v is not None:
+                                known = False
+                            share += part or Decimal(0)
+                        if r.rights_ratio is not None or \
+                                r.rights_price is not None:
+                            q = _corp._per_share(r.rights_ratio,
+                                                 r.ratio_unit)
+                            k, kerr = _safe_decimal(r.rights_price)
+                            if q is None or k is None or kerr:
+                                known = False
+                            else:
+                                rights_q = (rights_q or Decimal(0)) + q
+                                rights_k = k
+                        elif r.event_type in ("RIGHTS_ISSUE",
+                                              "COMBINED"):
+                            known = False
+                    if known and (cash > 0 or share != 0
+                                  or rights_q):
+                        ref = _corp.theoretical_ref_price(
+                            prev, cash_per_share=cash,
+                            share_ratio=share, rights_ratio=rights_q,
+                            rights_price=rights_k)
+                        if ref["status"] == "OK":
+                            theoretical = (ref["ref_price"] / prev
+                                           - 1) * 100
+                            if abs(cp - theoretical) <= \
+                                    EXPLANATION_TOLERANCE_PP:
+                                first = sorted(
+                                    rows, key=lambda r: r.id)[0]
+                                d["anomaly_explanation"] = {
+                                    "kind": "CORPORATE_ACTION",
+                                    "subject": subject,
+                                    "business_date": business_date,
+                                    "record_id": first.id,
+                                    "record_ids": sorted(
+                                        r.id for r in rows),
+                                    "source": "+".join(sorted(
+                                        {r.source for r in rows})),
+                                    "source_record_id": "+".join(
+                                        sorted(r.source_record_id
+                                               for r in rows)),
+                                    "version": "+".join(sorted(
+                                        r.version for r in rows)),
+                                    "raw_payload_hash": _hash(sorted(
+                                        r.raw_payload_hash
+                                        for r in rows)),
+                                    "available_at": max(
+                                        _aware(r.available_at)
+                                        for r in rows),
+                                    "basis_level": max(
+                                        r.basis_level for r in rows),
+                                    "verification_status": "VERIFIED",
+                                    "quality_status": "PASS" if all(
+                                        r.quality_status == "PASS"
+                                        for r in rows) else "WARNING",
+                                    "event_status": "IMPLEMENTED",
+                                    "actual_change_pct": cp,
+                                    "theoretical_change_pct":
+                                        theoretical,
+                                    "selection_basis":
+                                        "corporate_action.events_pit "
+                                        "effective versions, strict "
+                                        "available_at < cutoff, no "
+                                        "conflict, IMPLEMENTED only"}
     if domain == "corporate_action":
         ident = _b05.corporate_action_identity(row)
         d.update(explicit_logical_event_id=
@@ -1374,56 +1593,223 @@ def select_rule_version(db: Session, domain: str,
     return row
 
 
-def _verify_missing_evidence(db: Session, evidence, cutoff):
-    """DB-verify declared missing-reason evidence (R3 P0-4): the
-    referenced calendar / disclosure / collection row must really
-    exist and match identity, source, hash and PIT time. Invalid
-    claims are replaced by an invalid_claim marker so they still
-    enter the input hash but can never explain a missing record."""
+def _canonical_missing_evidence(key, reason, kind, subject,
+                                business_date, *, record_id, source,
+                                source_record_id, version, raw_hash,
+                                basis_level, quality_status,
+                                available_at, selection_basis, **extra):
+    return {"kind": kind, "entity_key": key, "reason": reason,
+            "subject": subject, "business_date": business_date,
+            "record_id": record_id, "source": source,
+            "source_record_id": source_record_id, "version": version,
+            "raw_payload_hash": raw_hash, "basis_level": basis_level,
+            "verification_status": "VERIFIED",
+            "quality_status": quality_status,
+            "available_at": _aware(available_at),
+            "selection_basis": selection_basis, **extra}
+
+
+def _verify_missing_evidence(db: Session, domain: str, evidence,
+                             reasons, cutoff):
+    """DB-verify declared missing-reason evidence (R3-P1). The
+    claim is never trusted: each reason is checked through its own
+    PIT mechanism with exact subject + business-date identity
+    (substring matching is forbidden), and a verified claim is
+    replaced by canonical evidence built from the actual selected
+    row (version/hash/PIT time/selection basis). Anything else --
+    wrong kind for the reason, identity/date mismatch, UNKNOWN /
+    QUARANTINED / REJECTED / expired / future evidence, or a reason
+    with no verifiable source in this system (SUSPENDED,
+    NOT_DISCLOSED) -- becomes an invalid_claim marker that still
+    enters the input hash but explains nothing; the missing record
+    stays UNKNOWN, never guessed."""
     if not evidence:
         return evidence
     cutoff = _aware(cutoff)
+    reasons = reasons or {}
     out = {}
     for key, ev in evidence.items():
-        ok = False
-        if isinstance(ev, dict):
-            kind, rid = ev.get("kind"), ev.get("record_id")
-            avail = _aware(ev.get("available_at"))
-            if avail is not None and avail < cutoff and rid:
-                if kind in ("TRADING_CALENDAR", "SUSPENSION"):
-                    row = db.get(Quant2TradingCalendar, str(rid))
-                    ok = bool(row and row.is_open is False
-                              and row.source == ev.get("source")
-                              and row.source_record_id
-                              == ev.get("source_record_id")
-                              and row.raw_payload_hash
-                              == ev.get("raw_payload_hash")
-                              and row.basis_level in ("A", "B")
-                              and _aware(row.available_at) == avail
-                              and row.market in str(key)
-                              and row.trade_date.isoformat() in str(key))
-                elif kind == "DISCLOSURE":
-                    row = db.get(Quant2FundDividend, str(rid))
-                    ok = bool(row and row.fund_code in str(key)
-                              and row.ex_date.isoformat() in str(key)
-                              and row.source == ev.get("source")
-                              and row.source_record_id
-                              == ev.get("source_record_id")
-                              and row.raw_payload_hash
-                              == ev.get("raw_payload_hash")
-                              and row.basis_level in ("A", "B")
-                              and row.quality_status not in
-                              ("INVALID", "QUARANTINED")
-                              and _aware(row.available_at) == avail)
-                elif kind == "COLLECTION":
-                    row = db.get(Quant2FundDividendCollectionRun,
-                                 str(rid))
-                    ok = bool(row and row.fund_code in str(key)
-                              and row.source == ev.get("source")
-                              and row.raw_result_hash
-                              == ev.get("raw_payload_hash")
-                              and _aware(row.completed_at) == avail)
-        out[key] = ev if ok else {"invalid_claim": ev}
+        canonical = None
+        reason = reasons.get(key)
+        if isinstance(ev, dict) and reason in EXPLAINABLE_MISSING \
+                and ev.get("kind") == _MISSING_REASON_KIND[reason] \
+                and ev.get("reason") == reason \
+                and str(ev.get("entity_key")) == str(key):
+            subject = ev.get("subject")
+            bdate = ev.get("business_date")
+            if isinstance(bdate, str):
+                try:
+                    bdate = date.fromisoformat(bdate)
+                except ValueError:
+                    bdate = None
+            exact = f"{subject}:{bdate.isoformat()}" \
+                if subject and bdate else None
+            claimed_avail = _aware(ev.get("available_at"))
+            if exact and (str(key) == exact
+                          or str(key).startswith(exact + ":")) \
+                    and claimed_avail is not None \
+                    and claimed_avail < cutoff and ev.get("record_id"):
+                if reason == "NON_TRADING_DAY" \
+                        and subject in _calendar.MARKETS:
+                    # D01 PIT calendar: only the selected effective
+                    # version counts; a superseded/closed-then-open
+                    # revision or a merely existing row proves
+                    # nothing. Formal authority stays UNKNOWN --
+                    # explainable missing is not formal eligibility.
+                    day = _calendar.pit_query(
+                        db, market=subject, start=bdate, end=bdate,
+                        as_of_cutoff=cutoff)[0]
+                    row = db.get(Quant2TradingCalendar,
+                                 str(ev["record_id"]))
+                    if day.status == "OK" and day.is_open is False \
+                            and row is not None \
+                            and day.version_row_id == row.id \
+                            and row.market == subject \
+                            and row.trade_date == bdate \
+                            and row.source == ev.get("source") \
+                            and row.source_record_id == \
+                            ev.get("source_record_id") \
+                            and row.version == ev.get("version") \
+                            and row.raw_payload_hash == \
+                            ev.get("raw_payload_hash") \
+                            and row.basis_level in ("A", "B") \
+                            and row.quality_status in ("PASS",
+                                                       "WARNING") \
+                            and row.verification_status == "VERIFIED" \
+                            and _aware(row.available_at) == \
+                            claimed_avail:
+                        canonical = _canonical_missing_evidence(
+                            key, reason, "TRADING_CALENDAR", subject,
+                            bdate, record_id=row.id, source=row.source,
+                            source_record_id=row.source_record_id,
+                            version=row.version,
+                            raw_hash=row.raw_payload_hash,
+                            basis_level=row.basis_level,
+                            quality_status=row.quality_status,
+                            available_at=row.available_at,
+                            selection_basis="calendar_service.pit_query"
+                            " selected effective version, strict "
+                            "available_at < cutoff",
+                            authority_level=row.authority_level,
+                            formal_use_allowed=day.formal_use_allowed)
+                elif reason == "COLLECTION_FAILED":
+                    # A real failed collection run for THIS domain,
+                    # subject and date range. Dividend collection
+                    # runs prove nothing about NAV/market domains;
+                    # a run without an explicit date range cannot
+                    # prove this business date.
+                    run = db.get(Quant2SyncRun, str(ev["record_id"]))
+                    job_for_domain = {"fund_nav": "sync_nav",
+                                      "stock_daily": "sync_market",
+                                      "etf_daily": "sync_market",
+                                      "index_daily": "sync_market"}
+                    if run is not None \
+                            and job_for_domain.get(domain) == \
+                            run.job_type \
+                            and run.status == "failed" \
+                            and run.error \
+                            and run.provider == ev.get("source") \
+                            and run.finished_at is not None \
+                            and _aware(run.finished_at) == \
+                            claimed_avail:
+                        params = run.params or {}
+                        # The params field must match THIS domain:
+                        # an ETF collection failure proves nothing
+                        # about a stock/index record (and sync_market
+                        # carries no stock subject list at all).
+                        field_for_domain = {
+                            "fund_nav": "codes",
+                            "etf_daily": "etf_codes",
+                            "index_daily": "index_codes"}
+                        field = field_for_domain.get(domain)
+                        subjects = [str(x) for x in
+                                    params.get(field) or []] \
+                            if field and isinstance(
+                                params.get(field), list) else []
+                        start_raw = params.get("start") or \
+                            params.get("date_from")
+                        end_raw = params.get("end") or \
+                            params.get("date_to")
+                        try:
+                            start_d = date.fromisoformat(
+                                str(start_raw)) if start_raw else None
+                            end_d = date.fromisoformat(
+                                str(end_raw)) if end_raw else None
+                        except ValueError:
+                            start_d = end_d = None
+                        if subject in subjects and start_d and end_d \
+                                and start_d <= bdate <= end_d:
+                            canonical = _canonical_missing_evidence(
+                                key, reason, "COLLECTION", subject,
+                                bdate, record_id=run.id,
+                                source=run.provider,
+                                source_record_id=run.id,
+                                version=run.job_type,
+                                raw_hash=_hash({
+                                    "run_id": run.id,
+                                    "job_type": run.job_type,
+                                    "provider": run.provider,
+                                    "params": params,
+                                    "error": run.error,
+                                    "finished_at":
+                                        _aware(run.finished_at)}),
+                                basis_level="B",
+                                quality_status="PASS",
+                                available_at=run.finished_at,
+                                selection_basis="quant2_sync_runs "
+                                "failed run, exact domain/subject/"
+                                "date-range, finished_at < cutoff")
+                elif reason == "NOT_LISTED":
+                    # Only a DISCLOSED effective-from profile version
+                    # known before cutoff proves the fund was not yet
+                    # listed/effective on the business date; an
+                    # OBSERVED first-seen date proves nothing.
+                    if _fund.profile_as_of(db, subject, bdate,
+                                           cutoff) is None:
+                        rows = [r for r in db.scalars(select(
+                            Quant2FundProfileVersion).where(
+                            Quant2FundProfileVersion.fund_code
+                            == subject)).all()
+                            if r.valid_from_basis == "DISCLOSED"
+                            and r.valid_from > bdate
+                            and r.basis_level in ("A", "B")
+                            and r.quality_status in ("PASS", "WARNING")
+                            and r.available_at is not None
+                            and _aware(r.available_at) < cutoff]
+                        rows.sort(key=lambda r: (r.valid_from,
+                                                 _aware(r.available_at),
+                                                 r.id))
+                        row = rows[0] if rows else None
+                        if row is not None \
+                                and row.id == str(ev["record_id"]) \
+                                and row.source == ev.get("source") \
+                                and row.source_record_id == \
+                                ev.get("source_record_id") \
+                                and row.version == ev.get("version") \
+                                and row.raw_payload_hash == \
+                                ev.get("raw_payload_hash") \
+                                and _aware(row.available_at) == \
+                                claimed_avail:
+                            canonical = _canonical_missing_evidence(
+                                key, reason, "LISTING", subject,
+                                bdate, record_id=row.id,
+                                source=row.source,
+                                source_record_id=row.source_record_id,
+                                version=row.version,
+                                raw_hash=row.raw_payload_hash,
+                                basis_level=row.basis_level,
+                                quality_status=row.quality_status,
+                                available_at=row.available_at,
+                                selection_basis="fund_foundation."
+                                "profile_as_of None + DISCLOSED "
+                                "valid_from after business date, "
+                                "strict available_at < cutoff",
+                                valid_from=row.valid_from)
+                # SUSPENDED / NOT_DISCLOSED: no verifiable
+                # security-level suspension or disclosure-schedule
+                # source exists in this system; stay UNKNOWN.
+        out[key] = canonical if canonical is not None \
+            else {"invalid_claim": ev}
     return out
 
 
@@ -1460,7 +1846,8 @@ def run_quality(db: Session, domain: str, cutoff: datetime, actor: str,
     records = [_normalize(domain, r, db, _aware(cutoff))
                for r in db.scalars(select(model))]
     expected_reason_evidence = _verify_missing_evidence(
-        db, expected_reason_evidence, cutoff)
+        db, domain, expected_reason_evidence, expected_reasons,
+        cutoff)
     result = evaluate_records(domain, records, cutoff, expected_keys,
                               expected_reasons, effective_config, mode,
                               rule_version, expected_reason_evidence)
