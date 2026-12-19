@@ -33,7 +33,7 @@ from app.models import (
     Quant2CorporateActionVersion, Quant2CrossSourceEvidence,
     Quant2DataQuality, Quant2EtfDailyVersion,
     Quant2FundDividend, Quant2FundDividendCollectionRun,
-    Quant2FundNavVersion, Quant2FundProfileVersion,
+    Quant2FundNavVersion,
     Quant2IndexDailyVersion,
     Quant2QualityAdjudication, Quant2QualityRuleVersion,
     Quant2QualityRun, Quant2StockAdjustFactor,
@@ -293,7 +293,78 @@ def _explanation_valid(r, cutoff) -> bool:
         return False
     if abs(claimed_actual - actual) > Decimal("0.0001"):
         return False
-    return abs(actual - theoretical) <= EXPLANATION_TOLERANCE_PP
+    # R3-P2: the prior price must be an INDEPENDENT PIT-effective
+    # record (identity/version/hash/time bound), never back-derived
+    # from the very change_pct under verification
+    # (prev = current / (1 + change) is self-proof). The theoretical
+    # move is recomputed here from that prior price and the event
+    # terms; a merely claimed theoretical value proves nothing.
+    # Without a reliable prior baseline the anomaly stays pending.
+    prior_date = ev.get("prior_business_date")
+    if isinstance(prior_date, str):
+        try:
+            prior_date = date.fromisoformat(prior_date)
+        except ValueError:
+            return False
+    prior_avail = _aware(ev.get("prior_available_at"))
+    prior_price, perr = _safe_decimal(ev.get("prior_price"))
+    current_price, cerr = _safe_decimal(
+        r.get("unit_nav") if ev["kind"] == "FUND_DIVIDEND"
+        else r.get("close"))
+    claimed_current, cerr2 = _safe_decimal(ev.get("current_price"))
+    if prior_date is None or prior_date >= r.get("business_date") \
+            or prior_avail is None or prior_avail >= cutoff \
+            or prior_price is None or perr or prior_price <= 0 \
+            or current_price is None or cerr or current_price <= 0 \
+            or claimed_current is None or cerr2 \
+            or abs(claimed_current - current_price) > Decimal("0.000001") \
+            or ev.get("prior_basis_level") not in ("A", "B") \
+            or ev.get("prior_quality_status") not in ("PASS", "WARNING") \
+            or not ev.get("prior_record_id") \
+            or not ev.get("prior_source") \
+            or not ev.get("prior_source_record_id") \
+            or not ev.get("prior_version") \
+            or not ev.get("price_basis") \
+            or not _HEX64.match(str(
+                ev.get("prior_raw_payload_hash") or "")):
+        return False
+    # Observed price return on the stated basis must correspond to
+    # the reported percentage; otherwise the percentage and the
+    # prices disagree and neither can certify the other.
+    observed = (current_price / prior_price - 1) * 100
+    if abs(actual - observed) > EXPLANATION_TOLERANCE_PP:
+        return False
+    cash, cash_err = _safe_decimal(ev.get("cash_per_share"))
+    if cash is None or cash_err or cash < 0:
+        return False
+    if ev["kind"] == "FUND_DIVIDEND":
+        factor, ferr = _safe_decimal(ev.get("share_conversion_factor"))
+        if factor is None or ferr or factor <= 0:
+            return False
+        recomputed = ((prior_price - cash) / factor / prior_price
+                      - 1) * 100
+    else:
+        share, serr = _safe_decimal(ev.get("share_ratio"))
+        if share is None or serr or share < 0:
+            return False
+        rights_q, qerr = _safe_decimal(ev.get("rights_ratio"))
+        rights_k, kerr = _safe_decimal(ev.get("rights_price"))
+        if (rights_q is None) != (rights_k is None) or qerr or kerr:
+            return False
+        if rights_q is not None and (rights_q < 0 or rights_k < 0):
+            return False
+        denom = 1 + share + (rights_q or Decimal(0))
+        if denom <= 0:
+            return False
+        ref_price = (prior_price - cash
+                     + (rights_k or Decimal(0))
+                     * (rights_q or Decimal(0))) / denom
+        if ref_price < 0:
+            return False
+        recomputed = (ref_price / prior_price - 1) * 100
+    if abs(theoretical - recomputed) > Decimal("0.0001"):
+        return False
+    return abs(actual - recomputed) <= EXPLANATION_TOLERANCE_PP
 
 
 # Each missing reason admits exactly one evidence kind; an unrelated
@@ -315,6 +386,13 @@ def _missing_evidence_valid(key, reason, ev, cutoff) -> bool:
     the claim with the canonical DB-verified evidence (or an
     invalid_claim marker); unsupported reasons stay UNKNOWN."""
     if not isinstance(ev, dict) or reason not in EXPLAINABLE_MISSING:
+        return False
+    if reason == "NOT_LISTED":
+        # R3-P2: no independent inception/listing-date evidence with
+        # PIT version/hash exists in this system (profile valid_from
+        # is an SCD effective date, quant2_funds.established_on has
+        # no PIT identity); automatic verification is closed and the
+        # reason stays UNKNOWN, never inferred.
         return False
     if ev.get("kind") != _MISSING_REASON_KIND[reason]:
         return False
@@ -754,8 +832,26 @@ def evaluate_records(domain: str, records: list[dict], cutoff: datetime,
 
     # --- anomaly issues on selected records (safe numerics) ---
     claimed_ids = {r["_idx"] for r in claimed}
-    anomaly_scope = [r for r in selected
-                     if mode != "section" or r["_idx"] in claimed_ids]
+    if mode == "section":
+        # R3-P2: claimed records are validated with the necessary
+        # PIT historical context -- selected, PIT-visible, unclaimed
+        # records of the claimed subjects. Narrowing the declaration
+        # to a single day can therefore never bypass the price/NAV
+        # scale-jump check against the prior day. Context records
+        # are validation context only: their own issues stay
+        # scope=unclaimed, they never enter qualified/research
+        # input, and a context-only anomaly cannot fail the section.
+        claimed_subjects = {str(r.get("subject", "")) for r in claimed}
+        context_records = [r for r in selected
+                           if r["_idx"] not in claimed_ids
+                           and visible(r)
+                           and str(r.get("subject", ""))
+                           in claimed_subjects]
+        anomaly_scope = [r for r in selected
+                         if r["_idx"] in claimed_ids] + context_records
+    else:
+        context_records = []
+        anomaly_scope = list(selected)
     by_subject: dict[str, list[dict]] = defaultdict(list)
     for r in anomaly_scope:
         by_subject[str(r.get("subject", ""))].append(r)
@@ -802,13 +898,26 @@ def evaluate_records(domain: str, records: list[dict], cutoff: datetime,
                 f"abnormal change_pct {cp} unexplained by corporate "
                 "action (A02 F.1 anomaly isolation; B04 evidence "
                 "required)", scope=_scope(r)))
-    for subj, rows in by_subject.items():
+    # Scale-jump series: same subject AND source (price basis must
+    # match), PIT-visible only, close for market domains and
+    # unit_nav for fund NAV. In section mode the prior element may
+    # be an unclaimed context record; only a jump INTO a claimed
+    # record is a section issue.
+    series: dict[tuple, list[dict]] = defaultdict(list)
+    for r in anomaly_scope:
+        if visible(r):
+            series[(str(r.get("subject", "")),
+                    str(r.get("source") or ""))].append(r)
+    for rows in series.values():
         dated = []
         for r in rows:
-            close, _ = _safe_decimal(r.get("close"))
-            if close is not None and close > 0 and r.get("business_date"):
-                dated.append((r["business_date"], close, r))
-        dated.sort(key=lambda t: t[0])
+            price, _ = _safe_decimal(
+                r.get("close") if r.get("close") is not None
+                else r.get("unit_nav"))
+            if price is not None and price > 0 \
+                    and r.get("business_date"):
+                dated.append((r["business_date"], price, r))
+        dated.sort(key=lambda t: (t[0], _record_sort_key(t[2])))
         for (_, p, _), (_, c, cur_r) in zip(dated, dated[1:]):
             # both prices proven positive finite: ratio is safe
             if (c / p > Decimal(cfg["scale_jump_ratio"])
@@ -1123,6 +1232,10 @@ def evaluate_records(domain: str, records: list[dict], cutoff: datetime,
         "latest_qualified_date": {k: str(v) for k, v in
                                   sorted(latest_qualified.items())},
         "claimed_versions": len(claimed) if mode == "section" else None,
+        # PIT context used to validate claimed records; context is
+        # never research input (R3-P2).
+        "context_versions": len(context_records)
+        if mode == "section" else None,
         "identity_uncertain_versions": len(corp_uncertain),
         "invalid_evidence_excluded": invalid_evidence_excluded,
         "evidence_superseded_versions": evidence_superseded,
@@ -1204,6 +1317,68 @@ def audit_research_section(domain, records, cutoff, config=None,
     claimed = [dict(r, in_research_section=True) for r in records]
     return evaluate_records(domain, claimed, cutoff, None, None,
                             config, "section", rule_version)
+
+
+def _prior_price_baseline(db: Session, domain: str, subject: str,
+                          business_date, cutoff: datetime,
+                          source) -> dict | None:
+    """Independent PIT-effective prior price (R3-P2): the latest
+    business date strictly before the anomaly date, same subject
+    AND same source (same price basis), unadjusted, basis A/B,
+    quality PASS/WARNING, strict available_at < cutoff; within
+    that date the latest visible version wins and a same-instant
+    price conflict yields no baseline. Returns None when no
+    reliable baseline exists -- the anomaly then stays pending
+    adjudication. The prior price is NEVER derived from the
+    change percentage under verification."""
+    spec = {
+        "fund_nav": (Quant2FundNavVersion, "fund_code", "nav_date",
+                     "unit_nav"),
+        "stock_daily": (Quant2StockDailyVersion, "security_id",
+                        "trade_date", "close"),
+        "etf_daily": (Quant2EtfDailyVersion, "etf_security_id",
+                      "trade_date", "close"),
+        "index_daily": (Quant2IndexDailyVersion, "index_id",
+                        "trade_date", "close"),
+    }.get(domain)
+    if spec is None or not business_date or not source:
+        return None
+    model, subj_attr, date_attr, price_attr = spec
+    rows = []
+    for r in db.scalars(select(model).where(
+            getattr(model, subj_attr) == subject)):
+        rdate = getattr(r, date_attr)
+        avail = _aware(getattr(r, "available_at", None))
+        price, err = _safe_decimal(getattr(r, price_attr))
+        if rdate is None or rdate >= business_date \
+                or avail is None or avail >= cutoff \
+                or getattr(r, "source", None) != source \
+                or getattr(r, "basis_level", None) not in ("A", "B") \
+                or getattr(r, "quality_status", None) \
+                not in ("PASS", "WARNING") \
+                or not getattr(r, "source_record_id", None) \
+                or price is None or err or price <= 0 \
+                or getattr(r, "adjustment", None) not in (None, "NONE"):
+            continue
+        rows.append((rdate, avail, price, r))
+    if not rows:
+        return None
+    latest_date = max(t[0] for t in rows)
+    rows = [t for t in rows if t[0] == latest_date]
+    latest_avail = max(t[1] for t in rows)
+    rows = [t for t in rows if t[1] == latest_avail]
+    if len({t[2] for t in rows}) > 1 \
+            or len({t[3].raw_payload_hash for t in rows}) > 1:
+        return None  # same-instant conflict: no reliable baseline
+    rdate, avail, price, row = sorted(rows, key=lambda t: t[3].id)[0]
+    return {"prior_business_date": rdate, "prior_price": price,
+            "prior_record_id": row.id, "prior_source": row.source,
+            "prior_source_record_id": row.source_record_id,
+            "prior_version": row.version,
+            "prior_raw_payload_hash": row.raw_payload_hash,
+            "prior_available_at": avail,
+            "prior_basis_level": row.basis_level,
+            "prior_quality_status": row.quality_status}
 
 
 # ------------------------------------------------------------------
@@ -1296,23 +1471,29 @@ def _normalize(domain: str, row, db: Session | None = None,
             growth, _ = _safe_decimal(d.get("daily_growth_pct"))
             unit, _ = _safe_decimal(d.get("unit_nav"))
             if growth is not None and unit is not None and unit > 0 \
-                    and abs(growth) > FUND_GROWTH_CHECK_PCT \
-                    and growth > Decimal(-100):
+                    and abs(growth) > FUND_GROWTH_CHECK_PCT:
                 pit = _fund.dividends_pit(db, subject, cutoff)
                 conflicted = any(c["ex_date"] == str(business_date)
                                  for c in pit["conflicts"])
                 items = [r for r in pit["items"]
                          if r.ex_date == business_date]
-                if items and not conflicted:
+                # R3-P2: independent PIT prior unit NAV, same source;
+                # never back-derived from daily_growth_pct.
+                prior = _prior_price_baseline(
+                    db, domain, subject, business_date, cutoff,
+                    d.get("source"))
+                if items and not conflicted and prior is not None:
                     div = items[0]
-                    prev = unit / (1 + growth / 100)
+                    prev = prior["prior_price"]
                     cash = div.cash_per_share or Decimal(0)
                     factor = div.share_conversion_factor or Decimal(1)
-                    if prev > 0 and factor > 0 and \
-                            (cash > 0 or factor != 1):
+                    if factor > 0 and (cash > 0 or factor != 1):
                         theoretical = ((prev - cash) / factor / prev
                                        - 1) * 100
+                        observed = (unit / prev - 1) * 100
                         if abs(growth - theoretical) <= \
+                                EXPLANATION_TOLERANCE_PP \
+                                and abs(growth - observed) <= \
                                 EXPLANATION_TOLERANCE_PP:
                             d["anomaly_explanation"] = {
                                 "kind": "FUND_DIVIDEND",
@@ -1335,16 +1516,23 @@ def _normalize(domain: str, row, db: Session | None = None,
                                 "theoretical_change_pct": theoretical,
                                 "cash_per_share": cash,
                                 "share_conversion_factor": factor,
+                                "current_price": unit,
+                                "price_basis":
+                                    "unit_nav (unadjusted) vs prior "
+                                    "PIT-effective unit_nav, same "
+                                    "source; daily_growth_pct in "
+                                    "percent",
+                                **prior,
                                 "selection_basis":
                                     "fund_foundation.dividends_pit "
-                                    "effective version, strict "
+                                    "effective version + independent "
+                                    "PIT prior unit_nav, strict "
                                     "available_at < cutoff, no "
                                     "cross-source conflict"}
         elif domain in ("stock_daily", "etf_daily"):
             cp, _ = _safe_decimal(d.get("change_pct"))
             close, _ = _safe_decimal(d.get("close"))
-            if cp is not None and close is not None and close > 0 \
-                    and cp > Decimal(-100):
+            if cp is not None and close is not None and close > 0:
                 try:
                     pit = _corp.events_pit(
                         db, subject, cutoff, ex_from=business_date,
@@ -1360,11 +1548,17 @@ def _normalize(domain: str, row, db: Session | None = None,
                         and r.basis_level in ("A", "B")
                         and r.event_type not in (None, "UNKNOWN")
                         for r in rows):
-                    prev = close / (1 + cp / 100)
+                    # R3-P2: independent PIT prior close, same
+                    # source and unadjusted basis; never
+                    # back-derived from change_pct (self-proof).
+                    prior = _prior_price_baseline(
+                        db, domain, subject, business_date, cutoff,
+                        d.get("source"))
+                    prev = prior["prior_price"] if prior else None
                     cash = Decimal(0)
                     share = Decimal(0)
                     rights_q = rights_k = None
-                    known = prev > 0
+                    known = prev is not None and prev > 0
                     for r in rows:
                         c = _corp._per_share(r.cash_amount, r.cash_unit) \
                             if r.cash_amount is not None else None
@@ -1403,7 +1597,10 @@ def _normalize(domain: str, row, db: Session | None = None,
                         if ref["status"] == "OK":
                             theoretical = (ref["ref_price"] / prev
                                            - 1) * 100
+                            observed = (close / prev - 1) * 100
                             if abs(cp - theoretical) <= \
+                                    EXPLANATION_TOLERANCE_PP \
+                                    and abs(cp - observed) <= \
                                     EXPLANATION_TOLERANCE_PP:
                                 first = sorted(
                                     rows, key=lambda r: r.id)[0]
@@ -1437,11 +1634,24 @@ def _normalize(domain: str, row, db: Session | None = None,
                                     "actual_change_pct": cp,
                                     "theoretical_change_pct":
                                         theoretical,
+                                    "cash_per_share": cash,
+                                    "share_ratio": share,
+                                    "rights_ratio": rights_q,
+                                    "rights_price": rights_k,
+                                    "current_price": close,
+                                    "price_basis":
+                                        "close (adjustment=NONE) vs "
+                                        "prior PIT-effective close, "
+                                        "same source; change_pct in "
+                                        "percent",
+                                    **prior,
                                     "selection_basis":
                                         "corporate_action.events_pit "
-                                        "effective versions, strict "
-                                        "available_at < cutoff, no "
-                                        "conflict, IMPLEMENTED only"}
+                                        "effective versions + "
+                                        "independent PIT prior close, "
+                                        "strict available_at < "
+                                        "cutoff, no conflict, "
+                                        "IMPLEMENTED only"}
     if domain == "corporate_action":
         ident = _b05.corporate_action_identity(row)
         d.update(explicit_logical_event_id=
@@ -1759,55 +1969,12 @@ def _verify_missing_evidence(db: Session, domain: str, evidence,
                                 selection_basis="quant2_sync_runs "
                                 "failed run, exact domain/subject/"
                                 "date-range, finished_at < cutoff")
-                elif reason == "NOT_LISTED":
-                    # Only a DISCLOSED effective-from profile version
-                    # known before cutoff proves the fund was not yet
-                    # listed/effective on the business date; an
-                    # OBSERVED first-seen date proves nothing.
-                    if _fund.profile_as_of(db, subject, bdate,
-                                           cutoff) is None:
-                        rows = [r for r in db.scalars(select(
-                            Quant2FundProfileVersion).where(
-                            Quant2FundProfileVersion.fund_code
-                            == subject)).all()
-                            if r.valid_from_basis == "DISCLOSED"
-                            and r.valid_from > bdate
-                            and r.basis_level in ("A", "B")
-                            and r.quality_status in ("PASS", "WARNING")
-                            and r.available_at is not None
-                            and _aware(r.available_at) < cutoff]
-                        rows.sort(key=lambda r: (r.valid_from,
-                                                 _aware(r.available_at),
-                                                 r.id))
-                        row = rows[0] if rows else None
-                        if row is not None \
-                                and row.id == str(ev["record_id"]) \
-                                and row.source == ev.get("source") \
-                                and row.source_record_id == \
-                                ev.get("source_record_id") \
-                                and row.version == ev.get("version") \
-                                and row.raw_payload_hash == \
-                                ev.get("raw_payload_hash") \
-                                and _aware(row.available_at) == \
-                                claimed_avail:
-                            canonical = _canonical_missing_evidence(
-                                key, reason, "LISTING", subject,
-                                bdate, record_id=row.id,
-                                source=row.source,
-                                source_record_id=row.source_record_id,
-                                version=row.version,
-                                raw_hash=row.raw_payload_hash,
-                                basis_level=row.basis_level,
-                                quality_status=row.quality_status,
-                                available_at=row.available_at,
-                                selection_basis="fund_foundation."
-                                "profile_as_of None + DISCLOSED "
-                                "valid_from after business date, "
-                                "strict available_at < cutoff",
-                                valid_from=row.valid_from)
-                # SUSPENDED / NOT_DISCLOSED: no verifiable
-                # security-level suspension or disclosure-schedule
-                # source exists in this system; stay UNKNOWN.
+                # SUSPENDED / NOT_DISCLOSED / NOT_LISTED: no
+                # verifiable security-level suspension, disclosure-
+                # schedule, or independent inception/listing-date
+                # source exists in this system (R3-P2: profile
+                # valid_from is an SCD effective date and must never
+                # be inferred as a listing date); stay UNKNOWN.
         out[key] = canonical if canonical is not None \
             else {"invalid_claim": ev}
     return out

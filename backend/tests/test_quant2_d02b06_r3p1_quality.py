@@ -235,9 +235,10 @@ def test_b06r3p1_collection_failed_exact_run(db_session_factory):
             assert r["summary"]["missing_explainable"] == 0, rid
 
 
-# 6: NOT_LISTED only from a DISCLOSED effective-from profile;
-# SUSPENDED / NOT_DISCLOSED have no verifiable source and stay
-# UNKNOWN even with a structured claim.
+# 6: NOT_LISTED automatic verification is closed (R3-P2: profile
+# valid_from is an SCD effective date, never a listing date; no
+# independent inception/listing PIT evidence exists). SUSPENDED /
+# NOT_DISCLOSED likewise stay UNKNOWN with a structured claim.
 def test_b06r3p1_not_listed_and_unsupported_reasons(
         db_session_factory):
     key = "110011:2026-12-18"
@@ -253,7 +254,7 @@ def test_b06r3p1_not_listed_and_unsupported_reasons(
             "raw_payload_hash": "e" * 64,
             "available_at": AVAIL.isoformat()}}
 
-    for basis, explainable, code in (("DISCLOSED", 1, "110011"),
+    for basis, explainable, code in (("DISCLOSED", 0, "110011"),
                                      ("OBSERVED", 0, "110012")):
         with db_session_factory() as db:
             db.add(Quant2Fund(code=code, name="t", source="test"))
@@ -285,6 +286,13 @@ def test_b06r3p1_not_listed_and_unsupported_reasons(
 
 def _fund_nav(db, growth="-25", unit="1.5"):
     db.add(Quant2Fund(code="110011", name="t", source="test"))
+    # R3-P2 independent PIT prior NAV 2.0, same source
+    db.add(Quant2FundNavVersion(
+        fund_code="110011", nav_date=date(2026, 12, 17),
+        unit_nav=Decimal("2.0"), daily_growth_pct=Decimal("0"),
+        source="efunds", source_record_id="n0", version="v1",
+        raw_payload_hash="c" * 64, fetched_at=AVAIL,
+        available_at=AVAIL, basis_level="B", quality_status="PASS"))
     db.add(Quant2FundNavVersion(
         fund_code="110011", nav_date=date(2026, 12, 18),
         unit_nav=Decimal(unit), daily_growth_pct=Decimal(growth),
@@ -318,13 +326,13 @@ def test_b06r3p1_dividend_effective_version_and_numeric(
     with db_session_factory() as db:
         _fund_nav(db)
         _dividend(db, "0.5", version="v1")
-        assert _fund_cov(db)["valid_at_cutoff"] == 1
+        assert _fund_cov(db)["valid_at_cutoff"] == 2  # prior+explained
         # later visible revision replaces it with a token amount:
         # the old version must not keep explaining the anomaly
         _dividend(db, "0.01", version="v2",
                   avail=AVAIL + timedelta(hours=1), hash_="b" * 64)
         cov = _fund_cov(db)
-        assert cov["valid_at_cutoff"] == 0
+        assert cov["valid_at_cutoff"] == 1  # prior only
         assert cov["pending_adjudication_logical"] == 1
         run = svc.run_quality(db, "fund_nav", CUTOFF, "op", NOW)
         assert any(i["category"] == "anomaly"
@@ -361,17 +369,30 @@ def test_b06r3p1_corp_implemented_and_numeric(db_session_factory):
               high=Decimal("65"), low=Decimal("55"),
               change_pct=Decimal("-40"))
     with db_session_factory() as db:
+        # R3-P2 independent PIT prior close 100, same source
+        seed_stock(db, trade_date=date(2026, 12, 17),
+                   close=Decimal("100"), open=Decimal("100"),
+                   high=Decimal("101"), low=Decimal("99"),
+                   source_record_id="r0", raw_payload_hash="9" * 64,
+                   quality_status="PASS")
         seed_stock(db, **kw)
         _corp(db, status="CANCELLED")
         cov = _stock_cov(db)
-        assert cov["valid_at_cutoff"] == 0
+        assert cov["valid_at_cutoff"] == 1  # prior only
         assert cov["pending_adjudication_logical"] == 1
         _corp(db, status="IMPLEMENTED", version="v2",
               avail=AVAIL + timedelta(hours=1), hash_="b" * 64)
         cov = _stock_cov(db)
-        assert cov["valid_at_cutoff"] == 1
+        assert cov["valid_at_cutoff"] == 2  # prior + explained
         assert cov["pending_adjudication_logical"] == 0
     with db_session_factory() as db:
+        seed_stock(db, security_id="CN_SZ:000001", market="CN_SZ",
+                   code="000001", trade_date=date(2026, 12, 17),
+                   close=Decimal("100"), open=Decimal("100"),
+                   high=Decimal("101"), low=Decimal("99"),
+                   source_record_id="r-token0",
+                   raw_payload_hash="8" * 64,
+                   quality_status="PASS")
         seed_stock(db, security_id="CN_SZ:000001", market="CN_SZ",
                    code="000001", source_record_id="r-token",
                    raw_payload_hash="c" * 64, **kw)
@@ -379,9 +400,9 @@ def test_b06r3p1_corp_implemented_and_numeric(db_session_factory):
               security_id="CN_SZ:000001", market="CN_SZ",
               code="000001", srid="act-token", hash_="d" * 64)
         cov = _stock_cov(db)
-        # the earlier explained 600519 stays valid; the token-
-        # explained 000001 is isolated pending adjudication
-        assert cov["valid_at_cutoff"] == 1
+        # cumulative DB: explained 600519 pair + 000001 prior
+        # valid; token-explained 000001 pending
+        assert cov["valid_at_cutoff"] == 3
         assert cov["pending_adjudication_logical"] == 1
 
 
@@ -398,6 +419,17 @@ def test_b06r3p1_pure_explanation_semantics():
             "quality_status": "PASS", "event_status": "IMPLEMENTED",
             "actual_change_pct": Decimal("-40"),
             "theoretical_change_pct": Decimal("-40"),
+            "cash_per_share": Decimal("40"), "share_ratio": Decimal(0),
+            "rights_ratio": None, "rights_price": None,
+            "current_price": Decimal("60"),
+            "prior_price": Decimal("100"),
+            "prior_business_date": date(2026, 12, 17),
+            "prior_record_id": "r0", "prior_source": "sina",
+            "prior_source_record_id": "r0", "prior_version": "v1",
+            "prior_raw_payload_hash": "9" * 64,
+            "prior_available_at": AVAIL, "prior_basis_level": "B",
+            "prior_quality_status": "PASS",
+            "price_basis": "close NONE vs prior PIT close; percent",
             "selection_basis": "events_pit effective version"}
     row = rec(change_pct=Decimal("-40"), close=Decimal("60"),
               open=Decimal("60"), high=Decimal("65"),

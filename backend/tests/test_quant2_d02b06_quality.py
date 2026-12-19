@@ -109,7 +109,7 @@ def test_b06_anomaly_jump_and_scale_unexplained_vs_corp_explained():
                        close=Decimal("100"), open=Decimal("100"),
                        high=Decimal("110"), low=Decimal("90"),
                        source_record_id="r2", raw_payload_hash="b" * 64,
-                       change_pct=Decimal("-40"))]
+                       change_pct=Decimal("-93.3333"))]
     r = svc.check_records("stock_daily", rows, CUTOFF)
     assert any("change_pct" in i["detail"] for i in r["issues"])
     assert any("scale jump" in i["detail"] for i in r["issues"])
@@ -126,8 +126,19 @@ def test_b06_anomaly_jump_and_scale_unexplained_vs_corp_explained():
         "available_at": datetime(2026, 12, 18, 16, 0, tzinfo=UTC),
         "basis_level": "B", "verification_status": "VERIFIED",
         "quality_status": "PASS", "event_status": "IMPLEMENTED",
-        "version": "v1", "actual_change_pct": Decimal("-40"),
-        "theoretical_change_pct": Decimal("-40"),
+        "version": "v1", "actual_change_pct": Decimal("-93.3333"),
+        "theoretical_change_pct": Decimal("-93.3333"),
+        # R3-P2 independent prior baseline (never back-derived)
+        "cash_per_share": Decimal("1400"), "share_ratio": Decimal(0),
+        "rights_ratio": None, "rights_price": None,
+        "current_price": Decimal("100"), "prior_price": Decimal("1500"),
+        "prior_business_date": date(2026, 12, 18),
+        "prior_record_id": "r1", "prior_source": "sina",
+        "prior_source_record_id": "r1", "prior_version": "v1",
+        "prior_raw_payload_hash": "a" * 64,
+        "prior_available_at": datetime(2026, 12, 18, 16, 0, tzinfo=UTC),
+        "prior_basis_level": "B", "prior_quality_status": "PASS",
+        "price_basis": "close NONE vs prior PIT close; percent",
         "selection_basis": "events_pit effective version"}
     r3 = svc.check_records("stock_daily", rows, CUTOFF)
     assert not any("unexplained" in i["detail"] for i in r3["issues"])

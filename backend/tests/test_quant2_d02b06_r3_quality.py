@@ -200,10 +200,18 @@ def test_b06r3_fund_anomaly_boolean_vs_real_dividend(
         db_session_factory):
     with db_session_factory() as db:
         db.add(Quant2Fund(code="110011", name="t", source="test"))
+        # R3-P2 independent PIT prior NAV 2.0 (real record, never
+        # back-derived from daily_growth_pct)
+        db.add(Quant2FundNavVersion(
+            fund_code="110011", nav_date=date(2026, 12, 17),
+            unit_nav=Decimal("2.0"), daily_growth_pct=Decimal("0"),
+            source="efunds", source_record_id="n0", version="v1",
+            raw_payload_hash="c" * 64, fetched_at=AVAIL,
+            available_at=AVAIL, basis_level="B",
+            quality_status="PASS"))
         db.add(Quant2FundNavVersion(
             fund_code="110011", nav_date=date(2026, 12, 18),
-            # R3-P1 numeric correspondence: prev NAV 2.0, cash
-            # 0.5/share => theoretical -25% == observed -25%.
+            # cash 0.5/share vs prior 2.0 => theoretical -25%.
             unit_nav=Decimal("1.5"), daily_growth_pct=Decimal("-25"),
             source="efunds", source_record_id="n1", version="v1",
             raw_payload_hash="a" * 64, fetched_at=AVAIL,
@@ -213,7 +221,7 @@ def test_b06r3_fund_anomaly_boolean_vs_real_dividend(
                     "explanation": "dividend, trust me"}))
         db.commit()
         cov = svc.coverage_report(db, CUTOFF)["domains"]["fund_nav"]
-        assert cov["valid_at_cutoff"] == 0
+        assert cov["valid_at_cutoff"] == 1  # prior NAV only
         assert cov["pending_adjudication_logical"] == 1
         # wrong-date and future dividends do not explain
         for ex, avail, srid in (
@@ -229,7 +237,7 @@ def test_b06r3_fund_anomaly_boolean_vs_real_dividend(
                 quality_status="PASS"))
         db.commit()
         cov = svc.coverage_report(db, CUTOFF)["domains"]["fund_nav"]
-        assert cov["valid_at_cutoff"] == 0
+        assert cov["valid_at_cutoff"] == 1
         assert cov["pending_adjudication_logical"] == 1
         db.add(Quant2FundDividend(
             fund_code="110011", ex_date=date(2026, 12, 18),
@@ -240,7 +248,7 @@ def test_b06r3_fund_anomaly_boolean_vs_real_dividend(
             quality_status="PASS"))
         db.commit()
         cov = svc.coverage_report(db, CUTOFF)["domains"]["fund_nav"]
-        assert cov["valid_at_cutoff"] == 1
+        assert cov["valid_at_cutoff"] == 2  # prior + explained
         assert cov["pending_adjudication_logical"] == 0
 
 
