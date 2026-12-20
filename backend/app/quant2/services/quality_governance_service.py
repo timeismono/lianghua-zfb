@@ -2128,7 +2128,9 @@ def adjudicate(db: Session, issue_id: str, decision: str, basis: str,
 
 def coverage_report(db: Session, cutoff: datetime | None = None,
                     config: dict | None = None,
-                    rule_version: str = RULE_VERSION) -> dict:
+                    rule_version: str = RULE_VERSION,
+                    calendar_market: str | None = None,
+                    calendar_start=None, calendar_end=None) -> dict:
     """Coverage from the SAME unified evaluation as quality checks:
     same rule version, config, cutoff and input snapshot per domain.
     Expected stays UNKNOWN while the calendar is unproven."""
@@ -2224,9 +2226,27 @@ def coverage_report(db: Session, cutoff: datetime | None = None,
     for domain, status in UNBUILT_DOMAINS.items():
         out[domain] = {"status": status, "actual": 0, "expected": None,
                        "formal_research_eligible": False}
+    # C02-R1: real calendar-governance wiring. A proven denominator is
+    # a LOCAL, scoped fact with named evidence provenance; it never
+    # widens to global quality or formal-research eligibility, and an
+    # incomplete/conflicted/unverified calendar keeps it UNKNOWN.
+    # Sample trading-day counts are never extrapolated market-wide.
+    if calendar_market and calendar_start and calendar_end:
+        from app.quant2.services import \
+            calendar_governance_service as cal_gov
+        denominator = cal_gov.coverage_denominator(
+            db, market=calendar_market, start=calendar_start,
+            end=calendar_end, as_of_cutoff=cutoff)
+    else:
+        denominator = {"denominator_status": "UNKNOWN",
+                       "expected_open_days": None,
+                       "reason": "calendar_scope_not_specified",
+                       "global_quality_pass": False,
+                       "formal_research_gate": "BLOCKED"}
     return {"cutoff": cutoff.isoformat(), "domains": out,
             "rule_version": rule_version,
             "authoritative_calendar": "UNKNOWN",
+            "authoritative_calendar_denominator": denominator,
             "formal_research_gate": "BLOCKED"}
 
 

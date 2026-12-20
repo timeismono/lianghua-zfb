@@ -544,11 +544,14 @@ def _assert_isolated_pg_url(url: str, *, embedded: bool = False,
         return url
     if parsed.query:
         raise AssertionError("isolated PG URL must not carry query options")
-    if not re.fullmatch(r"d02b(c01|06)-pg-\d{14}-\d{6}",
+    # C02-R1 controlled stage whitelist: c02 joins c01/b06 with the
+    # SAME full identity checks (host/db/user/port/system_identifier);
+    # no other stage or name shape is admitted.
+    if not re.fullmatch(r"d02b(c01|c02|06)-pg-\d{14}-\d{6}",
                         parsed.host or ""):
         raise AssertionError(
             f"refusing non-isolated PG host: {parsed.host!r}")
-    if not re.fullmatch(r"d02b(c01|06)_accept_\d+_tests",
+    if not re.fullmatch(r"d02b(c01|c02|06)_accept_\d+_tests",
                         parsed.database or ""):
         raise AssertionError(
             "refusing cleanup on non-isolated database: "

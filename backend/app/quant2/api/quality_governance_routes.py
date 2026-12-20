@@ -3,7 +3,7 @@ writes operator allowlist (empty=nobody) + CSRF. No trading, no
 formal-research release path."""
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
@@ -70,10 +70,16 @@ class AdjudicateIn(BaseModel):
 @router.get("/quant2/quality-governance/coverage")
 def coverage(cutoff: datetime | None = None,
              rule_version: str = svc.RULE_VERSION,
+             calendar_market: str | None = None,
+             calendar_start: date | None = None,
+             calendar_end: date | None = None,
              db: Session = Depends(get_db),
              user: User = Depends(get_current_user)):
     try:
-        return svc.coverage_report(db, cutoff, rule_version=rule_version)
+        return svc.coverage_report(
+            db, cutoff, rule_version=rule_version,
+            calendar_market=calendar_market,
+            calendar_start=calendar_start, calendar_end=calendar_end)
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
 

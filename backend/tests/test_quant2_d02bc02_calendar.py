@@ -110,12 +110,39 @@ def test_c02_available_equal_cutoff_excluded_and_backfill_not_a(db_session_facto
         assert after.formal_use_allowed is False  # B never upgraded to A
 
 
+def _lineage(db, provider, upstream, evidenced=True):
+    return gov.register_calendar_lineage(
+        db, provider_id=provider, upstream_source_id=upstream,
+        evidenced=evidenced, evidence_ref=f"evidence://{provider}",
+        observed_at=T0)
+
+
+def _qualified_sse(db, days, raw="off"):
+    ann = cal.submit_announcement(
+        db, market="SSE", announcement_id=f"SSE-{raw}",
+        source_url="https://www.sse.com.cn/notice", document_content=raw,
+        submitted_by="owner", observed_at=T0)
+    cal.review_announcement(db, announcement_pk=ann.id,
+                            decision="VERIFIED", reviewer="owner",
+                            reviewer_authorized=True, reviewed_at=T0)
+    r = cal.ingest_snapshot(
+        db, market="SSE", source="sse_official_notice",
+        source_tier="OFFICIAL", calendar_basis="sse_notice", days=days,
+        fetched_at=T0, raw_payload=raw, version="v1",
+        quality_status="PASS",
+        source_url="https://www.sse.com.cn/notice",
+        notice_no=ann.announcement_id, verified_announcement_pk=ann.id)
+    db.commit()
+    return r
+
+
 def test_c02_dual_source_conflict_and_pseudo_independence(db_session_factory):
     with db_session_factory() as db:
-        ingest(db, source="sse_official_notice", tier="OFFICIAL",
-               basis="sse_notice",
-               days=[day(date(2026, 1, 2), False), day(date(2026, 1, 5), True)],
-               raw="off")
+        _lineage(db, "sse_official_notice", "sse_official")
+        _lineage(db, "akshare_sina_calendar", "sina")
+        db.commit()
+        _qualified_sse(db, [day(date(2026, 1, 2), False),
+                            day(date(2026, 1, 5), True)])
         ingest(db, days=[day(date(2026, 1, 2), True),
                           day(date(2026, 1, 5), True)], raw="sina")
         rec = gov.dual_source_reconciliation(
@@ -127,15 +154,18 @@ def test_c02_dual_source_conflict_and_pseudo_independence(db_session_factory):
         assert rec["natural_days"] == 365 and rec["agree"] == 1
         assert rec["conflict"] == 1 and rec["adjudication_required"] is True
         assert rec["conflicts"][0]["date"] == "2026-01-02"
-        assert rec["unknown"] == 363
+        assert rec["official_confirmed"] == 2 and rec["unknown"] == 0
+        assert rec["missing"] == 363
+        # Caller upstream strings cannot manufacture or destroy
+        # independence: lineage evidence decides (R1).
         pseudo = gov.dual_source_reconciliation(
             db, market="SSE", year=2026,
             official_source="sse_official_notice",
             second_source="akshare_sina_calendar",
-            official_upstream="sse_official",
-            second_upstream="sse_official", as_of_cutoff=CUT)
-        assert pseudo["independent_second_source"] is False
-        assert pseudo["second_confirmed"] == 0
+            official_upstream="same", second_upstream="same",
+            as_of_cutoff=CUT)
+        assert pseudo["independent_second_source"] is True
+        assert pseudo["caller_upstream_ignored"] is True
 
 
 def test_c02_r1_r6_safe_defaults_unruled():
@@ -152,7 +182,7 @@ def policy(**kw):
                 effective_from=date(2026, 1, 1), effective_to=None,
                 published_at=T0, available_at=T0,
                 contract_clause_ref="contract p.12",
-                disclosure_cycle=None)
+                disclosure_cycle=None, source="fund_contract")
     base.update(kw)
     return gov.FundCalendarPolicy(**base)
 

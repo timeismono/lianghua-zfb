@@ -1,5 +1,5 @@
 # D02-B-C02 Docker PostgreSQL acceptance (owner PC, PS 5.1)
-# Stage: D02-B-C02 (134 prior regression + 13 C02 = 147 nodes)
+# Stage: D02-B-C02 + C02-R1 (134 prior regression + 13 C02 + 10 R1 = 157 nodes)
 # DOCKER_POSTGRESQL_GATE=BLOCKED / NOT_RUN until run on the owner PC
 # and the log is returned. Embedded pgserver does NOT substitute:
 # the test image deliberately does not install pgserver, so an
@@ -59,8 +59,8 @@ $ControlDir = Join-Path $ControlRoot $RunId
 $Log = Join-Path $ControlDir "acceptance.log"
 $TestDb = "d02bc02_accept_" + $Rand
 $PgTestDb = $TestDb + "_tests"
-$PgContainer = "d02bc01-pg-" + $RunId
-$Network = "d02bc01-net-" + $RunId
+$PgContainer = "d02bc02-pg-" + $RunId
+$Network = "d02bc02-net-" + $RunId
 $CandidateImage = "lianghua-d02bc02-candidate:" + $RunId
 $TestImage = "lianghua-d02bc02-candidate-test:" + $RunId
 $DowngradeTarget = "0024_quant2_d02b05_xsrc"
@@ -579,7 +579,17 @@ $script:RequiredNodes = @(
   "tests/test_quant2_d02bc02_calendar.py::test_c02_fund_pause_and_open_vs_underlying",
   "tests/test_quant2_d02bc02_calendar.py::test_c02_denominator_unknown_blocks",
   "tests/test_quant2_d02bc02_calendar.py::test_c02_script_nodes_contract",
-  "tests/test_quant2_d02bc02_calendar.py::test_c02_frozen_spec_unchanged"
+  "tests/test_quant2_d02bc02_calendar.py::test_c02_frozen_spec_unchanged",
+  "tests/test_quant2_d02bc02_r1_calendar.py::test_c02r1_docker_naming_matches_c01_guard",
+  "tests/test_quant2_d02bc02_r1_calendar.py::test_c02r1_hash_string_only_never_verified",
+  "tests/test_quant2_d02bc02_r1_calendar.py::test_c02r1_caller_upstream_strings_no_independence",
+  "tests/test_quant2_d02bc02_r1_calendar.py::test_c02r1_unreviewed_official_and_alias_not_confirmed",
+  "tests/test_quant2_d02bc02_r1_calendar.py::test_c02r1_same_instant_conflicting_versions_not_picked",
+  "tests/test_quant2_d02bc02_r1_calendar.py::test_c02r1_fund_policy_disqualifiers_enforced",
+  "tests/test_quant2_d02bc02_r1_calendar.py::test_c02r1_b06_coverage_denominator_wiring",
+  "tests/test_quant2_d02bc02_r1_calendar.py::test_c02r1_b06_coverage_route_integration",
+  "tests/test_quant2_d02bc02_r1_calendar.py::test_c02r1_real_evidence_index_hashes",
+  "tests/test_quant2_d02bc02_r1_calendar.py::test_c02r1_script_nodes_contract"
 )
 $script:NodesFile = Join-Path $script:HelperDir "required_nodes.txt"
 Set-Content -Path $script:NodesFile -Encoding ASCII `
@@ -602,6 +612,8 @@ function Test-CandidatePath($Rel) {
   if ($Rel -match '^backend/alembic/.+\.py$') { return $true }
   if ($Rel -eq "backend/alembic/script.py.mako") { return $true }
   if ($Rel -match '^backend/tests/.+\.py$') { return $true }
+  if ($Rel -match '^docs/quant/d02/evidence/.+\.txt$') { return $true }
+  if ($Rel -eq "docs/quant/d02/D02-B-C02-R1-EVIDENCE-INDEX.md") { return $true }
   foreach ($entry in $script:FrozenSpec) {
     if ($Rel -eq @($entry -split "\|")[1]) { return $true }
   }
@@ -614,6 +626,11 @@ function Test-CandidatePath($Rel) {
                  "docs/quant/d02/D02-B06-Docker-PG-Acceptance.ps1",
                  "docs/quant/d02/D02-B-C01-Docker-PG-Acceptance.ps1",
                       "backend/tests/test_quant2_d02bc02_calendar.py",
+                      "backend/tests/test_quant2_d02bc02_r1_calendar.py",
+                      "docs/quant/d02/D02-B-C02-R1-EVIDENCE-INDEX.md",
+                      "docs/quant/d02/evidence/bse-2026-notice-200027428.txt",
+                      "docs/quant/d02/evidence/nasdaq-2026-holiday-schedule.txt",
+                      "docs/quant/d02/evidence/nyse-hours-calendars-observed.txt",
                       "backend/app/quant2/services/calendar_governance_service.py",
                       "docs/quant/d02/D02-B-C02-Docker-PG-Acceptance.ps1")) {
     return $true
@@ -997,7 +1014,7 @@ try {
     -SimpleMatch "D02BC01_PG_TEST_URL"
   Assert-True ($null -ne $hitC01) `
     "C01 test file reads D02BC01_PG_TEST_URL"
-  Assert-True (@($script:RequiredNodes).Count -eq 147) "exactly 147 required D02-B-C02 nodes (134 prior + 13 C02)"
+  Assert-True (@($script:RequiredNodes).Count -eq 157) "exactly 157 required D02-B-C02 nodes (134 prior + 13 C02 + 10 R1)"
   $dockerVer = Invoke-Native "docker version" "docker" @(
     "version", "--format", "{{.Server.Version}}")
   $script:DockerOk = $true

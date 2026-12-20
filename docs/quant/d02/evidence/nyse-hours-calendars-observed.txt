@@ -1,0 +1,6 @@
+NYSE Holidays & Trading Hours page, observed text extract 2026-12-20.
+The holiday table body was NOT present in the retrieved page text;
+only footnotes were visible, including: early close 1:00 p.m. on
+Friday, November 27, 2026 and Thursday, December 24, 2026.
+Full 2026 NYSE holiday list NOT obtained from this observation;
+no dates are inferred from footnotes or third-party summaries.
