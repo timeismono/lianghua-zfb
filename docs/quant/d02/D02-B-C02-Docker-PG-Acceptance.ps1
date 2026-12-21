@@ -1,5 +1,5 @@
 # D02-B-C02 Docker PostgreSQL acceptance (owner PC, PS 5.1)
-# Stage: D02-B-C02 + C02-R1 + C02-R1-P1 (134 prior + 13 C02 + 10 R1 + 9 R1-P1 = 166 nodes)
+# Stage: D02-B-C02 + R1 + R1-P1 + R2a + R2a-R1 (134 prior + 13 C02 + 10 R1 + 9 R1-P1 + 9 R2a + 12 R2a-R1 = 187 nodes)
 # DOCKER_POSTGRESQL_GATE=BLOCKED / NOT_RUN until run on the owner PC
 # and the log is returned. Embedded pgserver does NOT substitute:
 # the test image deliberately does not install pgserver, so an
@@ -608,7 +608,19 @@ $script:RequiredNodes = @(
   "tests/test_quant2_d02bc02_r2a_calendar.py::test_c02r2a_coverage_span_and_unknown_cap",
   "tests/test_quant2_d02bc02_r2a_calendar.py::test_c02r2a_coverage_span_http_422",
   "tests/test_quant2_d02bc02_r2a_calendar.py::test_c02r2a_policy_same_instant_conflict_order_independent",
-  "tests/test_quant2_d02bc02_r2a_calendar.py::test_c02r2a_script_nodes_contract"
+  "tests/test_quant2_d02bc02_r2a_calendar.py::test_c02r2a_script_nodes_contract",
+  "tests/test_quant2_d02bc02_r2ar1_calendar.py::test_c02r2ar1_identity_future_backfill_invisible",
+  "tests/test_quant2_d02bc02_r2ar1_calendar.py::test_c02r2ar1_identity_available_equal_cutoff_excluded",
+  "tests/test_quant2_d02bc02_r2ar1_calendar.py::test_c02r2ar1_identity_null_d_quality_and_empty",
+  "tests/test_quant2_d02bc02_r2ar1_calendar.py::test_c02r2ar1_identity_expired_and_not_yet_valid",
+  "tests/test_quant2_d02bc02_r2ar1_calendar.py::test_c02r2ar1_identity_historical_revision_by_cutoff",
+  "tests/test_quant2_d02bc02_r2ar1_calendar.py::test_c02r2ar1_identity_conflict_unresolved",
+  "tests/test_quant2_d02bc02_r2ar1_calendar.py::test_c02r2ar1_fund_open_same_cutoff_and_mandatory_code",
+  "tests/test_quant2_d02bc02_r2ar1_calendar.py::test_c02r2ar1_fund_code_ascii_fullmatch_unified",
+  "tests/test_quant2_d02bc02_r2ar1_calendar.py::test_c02r2ar1_store_restart_recovers_records_chain_review",
+  "tests/test_quant2_d02bc02_r2ar1_calendar.py::test_c02r2ar1_store_idempotent_identity_and_review_binding",
+  "tests/test_quant2_d02bc02_r2ar1_calendar.py::test_c02r2ar1_store_crash_tamper_missing_recovery",
+  "tests/test_quant2_d02bc02_r2ar1_calendar.py::test_c02r2ar1_script_nodes_contract"
 )
 $script:NodesFile = Join-Path $script:HelperDir "required_nodes.txt"
 Set-Content -Path $script:NodesFile -Encoding ASCII `
@@ -761,6 +773,8 @@ function Build-Manifest {
                       "backend/tests/test_quant2_d02bc02_calendar.py",
                       "backend/tests/test_quant2_d02bc02_r1_calendar.py",
                       "backend/tests/test_quant2_d02bc02_r1p1_calendar.py",
+                      "backend/tests/test_quant2_d02bc02_r2a_calendar.py",
+                      "backend/tests/test_quant2_d02bc02_r2ar1_calendar.py",
                       "docs/quant/d02/D02-B-C02-R1-EVIDENCE-INDEX.md",
                       "docs/quant/d02/evidence/bse-2026-notice-200027428.txt",
                       "docs/quant/d02/evidence/nasdaq-2026-holiday-schedule.txt",
@@ -1086,7 +1100,7 @@ try {
     -SimpleMatch "D02BC01_PG_TEST_URL"
   Assert-True ($null -ne $hitC01) `
     "C01 test file reads D02BC01_PG_TEST_URL"
-  Assert-True (@($script:RequiredNodes).Count -eq 175) "exactly 175 required D02-B-C02 nodes (166 prior + 9 R2a)"
+  Assert-True (@($script:RequiredNodes).Count -eq 187) "exactly 187 required D02-B-C02 nodes (175 prior + 12 R2a-R1)"
   $dockerVer = Invoke-Native "docker version" "docker" @(
     "version", "--format", "{{.Server.Version}}")
   $script:DockerOk = $true

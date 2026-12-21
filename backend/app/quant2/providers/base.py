@@ -62,7 +62,7 @@ def infer_share_class(name: str) -> str | None:
     return m.group(1).upper() if m else None
 
 def valid_fund_code(code: str) -> bool:
-    return bool(re.fullmatch(r"\d{6}", code or ""))
+    return isinstance(code, str) and bool(re.fullmatch(r"[0-9]{6}", code))
 
 class DataProvider:
     name = "base"

@@ -169,7 +169,8 @@ def test_c02r1_fund_policy_disqualifiers_enforced(db_session_factory):
         _qualified(db, "HKEX", [day(date(2026, 1, 5), True)], raw="hk-q")
         for pol, problem in cases:
             out = gov.fund_open_decision(
-                db, policy=pol, day=date(2026, 1, 5), as_of_cutoff=CUT)
+                db, policy=pol, day=date(2026, 1, 5), as_of_cutoff=CUT,
+                fund_code="110011")
             assert out["status"] == "UNKNOWN" and out["is_open"] is None
             assert problem in out["policy_problems"]
             assert gov.select_fund_policy(
@@ -177,7 +178,8 @@ def test_c02r1_fund_policy_disqualifiers_enforced(db_session_factory):
                 as_of_cutoff=CUT) is None
         ok = gov.fund_open_decision(db, policy=policy(),
                                     day=date(2026, 1, 5),
-                                    as_of_cutoff=CUT)
+                                    as_of_cutoff=CUT,
+                                    fund_code="110011")
         assert ok["is_open"] is True
 
 

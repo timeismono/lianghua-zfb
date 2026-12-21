@@ -133,14 +133,17 @@ def test_c02r2a_fund_code_strict_and_identity(db_session_factory):
         assert out["status"] == "UNKNOWN"
         assert out["reason"] == "fund_identity_not_evidenced"
         assert gov.fund_identity_status(
-            db, fund_code="110011", on=date(2026, 1, 5))["status"] == \
+            db, fund_code="110011", on=date(2026, 1, 5),
+            as_of_cutoff=CUT)["status"] == \
             "UNKNOWN_NOT_EVIDENCED"
         seed_fund(db)
         assert gov.fund_identity_status(
-            db, fund_code="110011", on=date(2026, 1, 5))["status"] == \
+            db, fund_code="110011", on=date(2026, 1, 5),
+            as_of_cutoff=CUT)["status"] == \
             "EVIDENCED"
         assert gov.fund_identity_status(
-            db, fund_code="110011", on=date(2020, 1, 1))["status"] == \
+            db, fund_code="110011", on=date(2020, 1, 1),
+            as_of_cutoff=CUT)["status"] == \
             "EXISTS_NO_PROFILE_VERSION_ON_DATE"
 
 
@@ -199,4 +202,4 @@ def test_c02r2a_script_nodes_contract():
     from tests.test_quant2_d02bc02_r1_calendar import _script_text
     s = _script_text()
     assert "test_quant2_d02bc02_r2a_calendar.py" in s
-    assert "exactly 175 required" in s
+    assert "exactly 187 required" in s

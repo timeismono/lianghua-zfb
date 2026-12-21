@@ -170,9 +170,9 @@ def classify_legacy_stored_code(code: str | None) -> SecurityIdentity | None:
     if not code:
         return None
     s = str(code).strip().upper()
-    if re.fullmatch(r"\d{5}", s):
+    if re.fullmatch(r"[0-9]{5}", s):
         return SecurityIdentity("HK", s)
-    if re.fullmatch(r"\d{6}", s):
+    if re.fullmatch(r"[0-9]{6}", s):
         if s[0] == "0":
             return SecurityIdentity("UNKNOWN", s)
         return SecurityIdentity(_mainland_market(s), s)

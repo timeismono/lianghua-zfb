@@ -485,7 +485,15 @@ class FundCalendarPolicy:
 POLICY_EVIDENCED_SOURCES = {"fund_contract", "manager_announcement",
                             "custodian_notice"}
 POLICY_CATEGORIES = {"OTC", "ETF", "QDII", "MULTI_MARKET", "SPECIAL"}
-_FUND_CODE = re.compile(r"^[0-9]{6}$")
+# R2a-R1 P1-02: ONE fund-code rule everywhere in this service:
+# exactly six ASCII digits, fullmatch. Whitespace, trailing
+# newline, full-width digits and non-strings are all invalid;
+# codes are never stripped/normalised into validity.
+_FUND_CODE = re.compile(r"[0-9]{6}")
+
+
+def is_valid_fund_code(code) -> bool:
+    return isinstance(code, str) and _FUND_CODE.fullmatch(code) is not None
 
 
 def policy_problems(policy: FundCalendarPolicy, *, on: date,
@@ -497,10 +505,11 @@ def policy_problems(policy: FundCalendarPolicy, *, on: date,
     markets. Callers cannot pre-filter their way around this."""
     cutoff = cal._aware(as_of_cutoff)
     problems = []
-    if not isinstance(policy.fund_code, str) \
-            or not _FUND_CODE.match(policy.fund_code):
+    if not is_valid_fund_code(policy.fund_code):
         problems.append("policy_fund_code_invalid")
-    if fund_code is not None and policy.fund_code != fund_code:
+    if fund_code is not None and not is_valid_fund_code(fund_code):
+        problems.append("target_fund_code_invalid")
+    elif fund_code is not None and policy.fund_code != fund_code:
         problems.append("policy_fund_code_mismatch")
     if isinstance(policy.version, bool) \
             or not isinstance(policy.version, int) or policy.version <= 0:
@@ -551,6 +560,8 @@ def select_fund_policy(policies, *, fund_code: str, on: date,
     """PIT version selection with full policy validation (R1):
     strict available_at < cutoff, effective window, formal evidence,
     non-empty evidenced required markets; category alone UNKNOWN."""
+    if not is_valid_fund_code(fund_code):
+        return None
     cands = [p for p in policies if p.fund_code == fund_code
              and not policy_problems(p, on=on, as_of_cutoff=as_of_cutoff,
                                     fund_code=fund_code)]
@@ -570,12 +581,21 @@ def select_fund_policy(policies, *, fund_code: str, on: date,
 
 def fund_open_decision(db: Session, *, policy: FundCalendarPolicy | None,
                        day: date, as_of_cutoff: datetime,
-                       fund_code: str | None = None) -> dict:
+                       fund_code: str) -> dict:
     """Fund open day != underlying market day != NAV date != disclosure.
-    Without an evidenced policy the answer stays UNKNOWN/BLOCKED."""
+    R2a-R1 P1-02: the target fund_code is mandatory and explicit;
+    it is never inferred from the policy, so a policy bound to a
+    different fund can never decide this fund. Without an
+    evidenced policy the answer stays UNKNOWN/BLOCKED."""
+    if not is_valid_fund_code(fund_code):
+        return {"status": "UNKNOWN", "is_open": None,
+                "reason": "target_fund_code_invalid",
+                "fund_code": fund_code,
+                "disclosure_cycle": None}
     if policy is None:
         return {"status": "UNKNOWN", "is_open": None,
                 "reason": "no_evidenced_fund_policy",
+                "fund_code": fund_code,
                 "disclosure_cycle": None}
     problems = policy_problems(policy, on=day,
                                as_of_cutoff=as_of_cutoff,
@@ -589,8 +609,12 @@ def fund_open_decision(db: Session, *, policy: FundCalendarPolicy | None,
                 "disclosure_cycle": None}
     # R2a: identity existence + historical validity at decision
     # point; a policy alone never evidences the fund itself.
-    identity = fund_identity_status(db, fund_code=policy.fund_code,
-                                    on=day)
+    # R2a-R1 P0-01: identity is judged at the SAME knowledge
+    # cutoff as the policy/calendar decision; a profile version
+    # only collected later can never evidence a historical day.
+    identity = fund_identity_status(db, fund_code=fund_code,
+                                    on=day,
+                                    as_of_cutoff=as_of_cutoff)
     if identity["status"] != "EVIDENCED":
         return {"status": "UNKNOWN", "is_open": None,
                 "reason": "fund_identity_not_evidenced",
@@ -746,18 +770,208 @@ class OriginalEvidenceRecord:
 
 class OriginalEvidenceStore:
     """Immutable content-addressed store under a controlled root
-    (outside the Git worktree in production use). Same bytes +
-    same identity dedupe; same identity + different bytes is a
-    new version linked by revision_of, never an overwrite."""
+    (outside the Git worktree in production use), with a
+    PERSISTENT append-only metadata index (R2a-R1 P1-01).
+
+    Layout: originals at sha256[:2]/sha256 (read-only), metadata
+    events in index.jsonl (one canonical-JSON event per line,
+    each carrying record_hash = SHA256 of its canonical payload).
+    put() writes+fsyncs the original first, then appends+fsyncs
+    the index event; review() appends a review event. A fresh
+    instance replays the index, so records, revision chains and
+    review bindings survive restart. Crash recovery: a torn
+    FINAL index line (interrupted append) is ignored and counted
+    in recovery_report; a corrupt/tampered non-final line or a
+    record_hash mismatch refuses to load. An original file with
+    no index event (crash between the two writes) is an orphan:
+    never admissible, and re-put of the same bytes+identity
+    adopts it only after hash verification. Same bytes + same
+    identity dedupe idempotently; same bytes + different
+    identity is rejected; a repeat claiming an EARLIER
+    first_observed_at than stored is rejected (no backdating).
+    Single-writer assumption: multi-process/production use needs
+    the DB/object-store migration design (docs only this round).
+    """
+
+    INDEX_NAME = "index.jsonl"
 
     def __init__(self, root):
+        import json
+        import threading
         from pathlib import Path
+        self._json = json
+        self._lock = threading.Lock()
         self.root = Path(root)
         self.root.mkdir(parents=True, exist_ok=True)
         self._records: dict[str, OriginalEvidenceRecord] = {}
+        self._last_event_hash = ""  # hash-chain head (tamper-evident)
+        self.recovery_report = {"events_replayed": 0,
+                                "torn_tail_lines_ignored": 0,
+                                "orphan_originals": []}
+        self._replay_index()
+        self._scan_orphans()
+
+    # -- index persistence -------------------------------------
+    @property
+    def _index_path(self):
+        return self.root / self.INDEX_NAME
+
+    @staticmethod
+    def _canonical(payload: dict) -> str:
+        import json
+        return json.dumps(payload, sort_keys=True,
+                          ensure_ascii=False, separators=(",", ":"))
+
+    def _append_event(self, payload: dict) -> None:
+        import os
+        payload = dict(payload)
+        # Hash chain: each event links to the previous event's
+        # hash, so deleting/reordering a non-final line breaks
+        # verification on replay (tail truncation remains a
+        # backup/anchoring concern, documented in the design).
+        payload["prev"] = self._last_event_hash
+        payload["record_hash"] = hashlib.sha256(
+            self._canonical(payload).encode("utf-8")).hexdigest()
+        line = self._canonical(payload) + "\n"
+        with open(self._index_path, "a", encoding="utf-8") as fh:
+            fh.write(line)
+            fh.flush()
+            os.fsync(fh.fileno())
+        self._last_event_hash = payload["record_hash"]
+
+    @staticmethod
+    def _record_payload(rec: OriginalEvidenceRecord) -> dict:
+        return {"event": "PUT", "sha256": rec.sha256,
+                "evidence_type": rec.evidence_type,
+                "market": rec.market, "institution": rec.institution,
+                "source_url": rec.source_url,
+                "notice_no": rec.notice_no,
+                "coverage_start": rec.coverage_start.isoformat(),
+                "coverage_end": rec.coverage_end.isoformat(),
+                "published_at": rec.published_at.isoformat()
+                if rec.published_at else None,
+                "first_observed_at":
+                    cal._as_utc(rec.first_observed_at).isoformat(),
+                "revision_of": rec.revision_of,
+                "parser_version": rec.parser_version,
+                "license_scope": rec.license_scope}
+
+    @staticmethod
+    def _record_from_payload(pl: dict) -> OriginalEvidenceRecord:
+        def _dt(v):
+            return datetime.fromisoformat(v) if v else None
+        return OriginalEvidenceRecord(
+            sha256=pl["sha256"], evidence_type=pl["evidence_type"],
+            market=pl["market"], institution=pl["institution"],
+            source_url=pl["source_url"], notice_no=pl["notice_no"],
+            coverage_start=date.fromisoformat(pl["coverage_start"]),
+            coverage_end=date.fromisoformat(pl["coverage_end"]),
+            published_at=_dt(pl["published_at"]),
+            first_observed_at=_dt(pl["first_observed_at"]),
+            revision_of=pl["revision_of"],
+            parser_version=pl["parser_version"],
+            license_scope=pl["license_scope"])
+
+    def _replay_index(self) -> None:
+        if not self._index_path.exists():
+            return
+        raw = self._index_path.read_bytes()
+        if not raw:
+            return
+        terminated = raw.endswith(b"\n")
+        lines = raw.split(b"\n")
+        if lines and lines[-1] == b"":
+            lines.pop()  # trailing newline of last complete event
+        for i, blob in enumerate(lines):
+            is_last = i == len(lines) - 1
+            try:
+                pl = self._json.loads(blob.decode("utf-8"))
+                claimed = pl.pop("record_hash")
+                actual = hashlib.sha256(
+                    self._canonical(pl).encode("utf-8")).hexdigest()
+                if claimed != actual:
+                    raise ValueError("record_hash_mismatch")
+                if pl.get("prev") != self._last_event_hash:
+                    raise ValueError("index_hash_chain_broken")
+            except Exception:
+                if is_last and not terminated:
+                    # Interrupted append (no trailing newline):
+                    # the event never completed, so it never
+                    # happened. Truncate the torn tail so later
+                    # appends stay well-formed; originals it may
+                    # reference stay orphans (inadmissible). A
+                    # newline-terminated corrupt line is tamper,
+                    # never silently ignored.
+                    import os
+                    good = len(raw) - len(blob)
+                    with open(self._index_path, "r+b") as fh:
+                        fh.truncate(good)
+                        fh.flush()
+                        os.fsync(fh.fileno())
+                    self.recovery_report["torn_tail_lines_ignored"] += 1
+                    break
+                raise ValueError(
+                    "evidence_index_corrupt_or_tampered_line_%d" % i)
+            self._apply_event(pl)
+            self._last_event_hash = claimed
+            self.recovery_report["events_replayed"] += 1
+
+    def _apply_event(self, pl: dict) -> None:
+        if pl.get("event") == "PUT":
+            rec = self._record_from_payload(pl)
+            prior = self._records.get(rec.sha256)
+            if prior is not None and prior != rec:
+                raise ValueError("evidence_index_conflicting_put")
+            self._records[rec.sha256] = rec
+        elif pl.get("event") == "REVIEW":
+            rec = self._records.get(pl["sha256"])
+            if rec is None:
+                raise ValueError("evidence_index_review_without_put")
+            reviewed = self._with_review(
+                rec, pl["decision"], pl["reviewed_by"],
+                datetime.fromisoformat(pl["reviewed_at"]))
+            self._records[rec.sha256] = reviewed
+        else:
+            raise ValueError("evidence_index_unknown_event")
+
+    @staticmethod
+    def _with_review(rec, decision, reviewed_by, reviewed_at):
+        from dataclasses import replace
+        if rec.review_status != "PENDING":
+            if (rec.review_status, rec.reviewed_by,
+                    cal._as_utc(rec.reviewed_at)) == (
+                    decision, reviewed_by, cal._as_utc(reviewed_at)):
+                return rec  # idempotent replay
+            raise ValueError("evidence_review_conflict")
+        return replace(rec, review_status=decision,
+                       reviewed_by=reviewed_by,
+                       reviewed_at=reviewed_at)
+
+    def _scan_orphans(self) -> None:
+        orphans = []
+        for sub in sorted(self.root.iterdir()):
+            if not sub.is_dir() or len(sub.name) != 2:
+                continue
+            for f in sorted(sub.iterdir()):
+                if f.name not in self._records:
+                    orphans.append(f.name)
+        self.recovery_report["orphan_originals"] = orphans
 
     def _path(self, sha: str):
         return self.root / sha[:2] / sha
+
+    def get(self, sha: str):
+        return self._records.get(sha)
+
+    @staticmethod
+    def _identity(evidence_type, market, institution, source_url,
+                  notice_no, coverage_start, coverage_end,
+                  published_at, revision_of, license_scope,
+                  parser_version):
+        return (evidence_type, market, institution, source_url,
+                notice_no, coverage_start, coverage_end,
+                cal._as_utc(published_at) if published_at else None,
+                revision_of, license_scope, parser_version)
 
     def put(self, data: bytes, *, evidence_type: str, market: str,
             institution: str, source_url: str, notice_no,
@@ -765,42 +979,119 @@ class OriginalEvidenceStore:
             published_at, first_observed_at: datetime,
             revision_of=None, license_scope: str = "",
             parser_version: str = PARSER_VERSION):
+        import os
         if evidence_type not in EVIDENCE_TYPES:
             raise ValueError("evidence_type_unregistered")
+        if market not in ALL_VENUES:
+            raise ValueError("unknown_market")
         if not data:
             raise ValueError("original_bytes_missing")
+        if not str(institution or "").strip():
+            raise ValueError("institution_missing")
+        if coverage_end < coverage_start:
+            raise ValueError("coverage_range_invalid")
+        if parser_version != PARSER_VERSION:
+            raise ValueError("parser_version_unregistered")
         if first_observed_at.tzinfo is None:
             raise ValueError("first_observed_at_naive")
+        if published_at is not None and published_at.tzinfo is None:
+            raise ValueError("published_at_naive")
         if evidence_type == "DYNAMIC_PAGE_SNAPSHOT" \
                 and published_at is not None:
             raise ValueError(
                 "dynamic_snapshot_published_at_must_be_unknown")
+        if revision_of is not None:
+            if not _SHA256.match(revision_of or ""):
+                raise ValueError("revision_of_invalid")
+            if revision_of not in self._records:
+                raise ValueError("revision_predecessor_missing")
         sha = hashlib.sha256(data).hexdigest()  # server-computed
-        existing = self._records.get(sha)
-        if existing is not None:
-            if (existing.market, existing.source_url,
-                    existing.evidence_type) != (market, source_url,
-                                                evidence_type):
-                raise ValueError("same_bytes_identity_conflict")
-            return existing, False       # dedupe, immutable
-        path = self._path(sha)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        if path.exists():
+        with self._lock:
+            existing = self._records.get(sha)
+            if existing is not None:
+                if self._identity(
+                        existing.evidence_type, existing.market,
+                        existing.institution, existing.source_url,
+                        existing.notice_no, existing.coverage_start,
+                        existing.coverage_end, existing.published_at,
+                        existing.revision_of, existing.license_scope,
+                        existing.parser_version) != self._identity(
+                        evidence_type, market, institution, source_url,
+                        notice_no, coverage_start, coverage_end,
+                        published_at, revision_of, license_scope,
+                        parser_version):
+                    raise ValueError("same_bytes_identity_conflict")
+                if cal._as_utc(first_observed_at) < cal._as_utc(
+                        existing.first_observed_at):
+                    raise ValueError(
+                        "first_observed_at_backdating_rejected")
+                return existing, False       # dedupe, immutable
+            path = self._path(sha)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if path.exists():
+                # Orphan from an interrupted put: adopt only if
+                # the bytes still hash to the claimed identity.
+                if hashlib.sha256(path.read_bytes()).hexdigest() != sha:
+                    raise ValueError("stored_original_tampered")
+            else:
+                tmp = path.with_suffix(".tmp")
+                tmp.write_bytes(data)
+                with open(tmp, "rb") as fh:
+                    os.fsync(fh.fileno())
+                tmp.replace(path)
+                path.chmod(0o444)
+            rec = OriginalEvidenceRecord(
+                sha256=sha, evidence_type=evidence_type, market=market,
+                institution=institution, source_url=source_url,
+                notice_no=notice_no, coverage_start=coverage_start,
+                coverage_end=coverage_end, published_at=published_at,
+                first_observed_at=first_observed_at,
+                revision_of=revision_of, license_scope=license_scope,
+                parser_version=parser_version)
+            self._append_event(self._record_payload(rec))
+            self._records[sha] = rec
+            if sha in self.recovery_report["orphan_originals"]:
+                self.recovery_report["orphan_originals"].remove(sha)
+            return rec, True
+
+    def review(self, sha: str, *, decision: str, reviewed_by: str,
+               reviewed_at: datetime):
+        """Bind a review decision (identity + time) durably.
+
+        Reviewer identity and time are part of the persisted
+        record; a second, different decision is a conflict, an
+        identical repeat is idempotent. Reviewing a missing or
+        tampered original is refused. This records a decision;
+        formal admission still goes through D01
+        authority_admission / registry upgrade approval."""
+        if decision not in ("VERIFIED", "REJECTED"):
+            raise ValueError("review_decision_invalid")
+        if not str(reviewed_by or "").strip():
+            raise ValueError("reviewed_by_missing")
+        if reviewed_at.tzinfo is None:
+            raise ValueError("reviewed_at_naive")
+        with self._lock:
+            rec = self._records.get(sha)
+            if rec is None:
+                raise ValueError("review_missing_record")
+            if cal._as_utc(reviewed_at) < cal._as_utc(
+                    rec.first_observed_at):
+                raise ValueError("reviewed_before_first_observed")
+            path = self._path(sha)
+            if not path.exists():
+                raise ValueError("review_missing_original")
             if hashlib.sha256(path.read_bytes()).hexdigest() != sha:
-                raise ValueError("stored_original_tampered")
-        else:
-            path.write_bytes(data)
-            path.chmod(0o444)
-        rec = OriginalEvidenceRecord(
-            sha256=sha, evidence_type=evidence_type, market=market,
-            institution=institution, source_url=source_url,
-            notice_no=notice_no, coverage_start=coverage_start,
-            coverage_end=coverage_end, published_at=published_at,
-            first_observed_at=first_observed_at,
-            revision_of=revision_of, license_scope=license_scope,
-            parser_version=parser_version)
-        self._records[sha] = rec
-        return rec, True
+                raise ValueError("review_tampered_original")
+            updated = self._with_review(rec, decision, reviewed_by,
+                                        reviewed_at)
+            if updated is rec:
+                return rec, False
+            self._append_event(
+                {"event": "REVIEW", "sha256": sha,
+                 "decision": decision, "reviewed_by": reviewed_by,
+                 "reviewed_at": cal._as_utc(reviewed_at).isoformat()})
+            self._records[sha] = updated
+            return updated, True
 
     def verify(self, sha: str) -> dict:
         rec = self._records.get(sha)
@@ -820,6 +1111,9 @@ class OriginalEvidenceStore:
         return {"sha256": sha, "status": "INTACT",
                 "evidence_type": rec.evidence_type,
                 "review_status": rec.review_status,
+                "reviewed_by": rec.reviewed_by,
+                "reviewed_at": cal._as_utc(rec.reviewed_at).isoformat()
+                if rec.reviewed_at else None,
                 "available_at": rec.available_at.isoformat()
                 if rec.available_at else None,
                 "admissible": admissible,
@@ -885,23 +1179,97 @@ def assess_calendar_independence(*, left_provider: str,
 
 
 def fund_identity_status(db: Session, *, fund_code: str,
-                         on: date) -> dict:
-    """Existence + historical validity from profile versions;
-    absence stays UNKNOWN, never inferred from the policy."""
+                         on: date, as_of_cutoff: datetime) -> dict:
+    """Historical fund identity at a knowledge cutoff (R2a-R1 P0-01).
+
+    Reuses the D02-A profile PIT selection (fund_foundation_service
+    .profile_as_of): only quality-valid A/B profile versions with
+    available_at STRICTLY before as_of_cutoff are visible; NULL /
+    unknown / D-level versions have no historical qualification,
+    and a later backfill can never cross into an earlier cutoff.
+    The selected version must also cover `on` in its business
+    validity interval [valid_from, valid_to). Mere current
+    existence of a Quant2Fund row proves nothing historically.
+    Same-instant conflicting versions stay unresolved (never
+    silently picked). Every non-EVIDENCED outcome is fail-closed
+    with an explicit reason."""
     from app.models import Quant2Fund, Quant2FundProfileVersion
-    if not isinstance(fund_code, str) \
-            or not _FUND_CODE.match(fund_code):
-        return {"status": "INVALID_CODE", "fund_code": fund_code}
-    fund = db.get(Quant2Fund, fund_code)
-    if fund is None:
-        return {"status": "UNKNOWN_NOT_EVIDENCED",
-                "fund_code": fund_code}
+    from app.quant2.services import fund_foundation_service as ffs
+    if not is_valid_fund_code(fund_code):
+        return {"status": "INVALID_CODE", "fund_code": fund_code,
+                "evidenced": False}
+    cutoff = cal._aware(as_of_cutoff)  # naive cutoff: ValueError
+    base = {"fund_code": fund_code, "on": on.isoformat(),
+            "as_of_cutoff": cutoff.isoformat(), "evidenced": False}
+    selected = ffs.profile_as_of(db, fund_code, on, cutoff)
+    if selected is not None and selected.valid_from <= on and (
+            selected.valid_to is None or on < selected.valid_to):
+        return {**base, "status": "EVIDENCED", "evidenced": True,
+                "profile_version_id": selected.id,
+                "valid_from": selected.valid_from.isoformat(),
+                "valid_to": selected.valid_to.isoformat()
+                if selected.valid_to else None,
+                "available_at": cal._as_utc(
+                    selected.available_at).isoformat(),
+                "basis_level": selected.basis_level,
+                "quality_status": selected.quality_status,
+                "profile_status": selected.status}
+    # Diagnose without granting: classify why nothing qualified.
     versions = db.scalars(select(Quant2FundProfileVersion).where(
         Quant2FundProfileVersion.fund_code == fund_code)).all()
-    valid = [v for v in versions if v.valid_from <= on
-             and (v.valid_to is None or on < v.valid_to)]
-    return {"status": "EVIDENCED" if valid else
-            "EXISTS_NO_PROFILE_VERSION_ON_DATE",
-            "fund_code": fund_code,
-            "profile_versions": len(versions),
-            "valid_on_date": bool(valid)}
+    fund_exists = db.get(Quant2Fund, fund_code) is not None
+    base["fund_row_exists_current"] = fund_exists
+    base["profile_versions_total"] = len(versions)
+    if not versions:
+        return {**base,
+                "status": "EXISTS_NO_PROFILE_VERSION_ON_DATE"
+                if fund_exists else "UNKNOWN_NOT_EVIDENCED",
+                "reason": "no_profile_versions"}
+    visible = [v for v in versions
+               if v.quality_status in ffs.VALID_QUALITY
+               and v.basis_level in ("A", "B")
+               and v.available_at is not None
+               and cal._as_utc(v.available_at) < cutoff]
+    base["profile_versions_visible_at_cutoff"] = len(visible)
+    if not visible:
+        if any(v.available_at is not None
+               and cal._as_utc(v.available_at) == cutoff
+               for v in versions):
+            reason = "available_at_equal_cutoff_excluded"
+        elif any(v.available_at is not None
+                 and cal._as_utc(v.available_at) > cutoff
+                 and v.valid_from <= on for v in versions):
+            # Historical day covered only by later backfill:
+            # future collection must not cross the cutoff.
+            reason = "only_future_backfill_not_visible_at_cutoff"
+        elif all(v.available_at is None or v.basis_level == "D"
+                 for v in versions):
+            reason = "available_at_unknown_or_d_level"
+        else:
+            reason = "no_quality_valid_version_visible_at_cutoff"
+        return {**base, "status": "UNKNOWN_NOT_EVIDENCED",
+                "reason": reason}
+    covering = [v for v in visible if v.valid_from <= on]
+    if not covering:
+        return {**base,
+                "status": "EXISTS_NO_PROFILE_VERSION_ON_DATE",
+                "reason": "no_visible_version_valid_from_on_or_before_date"}
+    # Conflict check mirrors profile_as_of tie rule.
+    covering.sort(key=lambda r: (r.valid_from,
+                                 cal._as_utc(r.available_at), r.id),
+                  reverse=True)
+    top = covering[0]
+    tied = [r for r in covering if r.valid_from == top.valid_from
+            and cal._as_utc(r.available_at)
+            == cal._as_utc(top.available_at)
+            and r.raw_payload_hash != top.raw_payload_hash]
+    if tied:
+        return {**base, "status": "CONFLICT_UNRESOLVED",
+                "reason": "same_instant_conflicting_profile_versions"}
+    # Visible version exists but its business interval ended on or
+    # before `on` (expired / known-ended gap): not evidenced.
+    return {**base, "status": "EXISTS_NO_PROFILE_VERSION_ON_DATE",
+            "reason": "visible_version_expired_before_date",
+            "valid_from": top.valid_from.isoformat(),
+            "valid_to": top.valid_to.isoformat()
+            if top.valid_to else None}

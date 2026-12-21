@@ -225,10 +225,16 @@ def seed_fund(db, code="110011"):
         db.add(Quant2Fund(code=code, name="seed", source="test",
                           fetched_at=T0))
         db.flush()
+        # R2a-R1: identity evidence must be PIT-qualified
+        # (A/B, quality-valid, available_at < cutoff); a D-level
+        # NULL-available profile no longer evidences anything.
         db.add(Quant2FundProfileVersion(
             fund_code=code, valid_from=date(2025, 1, 1), name="seed",
             source="test", source_record_id=code,
-            raw_payload_hash="0" * 64, fetched_at=T0))
+            raw_payload_hash="0" * 64, fetched_at=T0,
+            available_at=T0,
+            available_at_basis="BACKFILL_FIRST_OBSERVED",
+            basis_level="B", quality_status="PASS"))
         db.commit()
 
 
@@ -248,10 +254,12 @@ def test_c02_fund_policy_pit_version_and_category_not_cycle(db_session_factory):
         ingest(db, days=[day(date(2026, 1, 5), True)], raw="sse-open")
         # HKEX unknown -> fund decision UNKNOWN, category gives no cycle.
         out = gov.fund_open_decision(db, policy=policy(),
-                                     day=date(2026, 1, 5), as_of_cutoff=CUT)
+                                     day=date(2026, 1, 5), as_of_cutoff=CUT,
+                                     fund_code="110011")
         assert out["status"] == "UNKNOWN" and out["disclosure_cycle"] is None
         out2 = gov.fund_open_decision(db, policy=None, day=date(2026, 1, 5),
-                                      as_of_cutoff=CUT)
+                                      as_of_cutoff=CUT,
+                                      fund_code="110011")
         assert out2["status"] == "UNKNOWN"
 
 
@@ -262,10 +270,12 @@ def test_c02_fund_pause_and_open_vs_underlying(db_session_factory):
         _qualified(db, "HKEX", [day(date(2026, 1, 5), True)], raw="hk-q")
         paused = policy(pause_events=((date(2026, 1, 5), date(2026, 1, 6), T0),))
         out = gov.fund_open_decision(db, policy=paused,
-                                     day=date(2026, 1, 5), as_of_cutoff=CUT)
+                                     day=date(2026, 1, 5), as_of_cutoff=CUT,
+                                     fund_code="110011")
         assert out["status"] == "PAUSED" and out["is_open"] is False
         out2 = gov.fund_open_decision(db, policy=policy(),
-                                      day=date(2026, 1, 5), as_of_cutoff=CUT)
+                                      day=date(2026, 1, 5), as_of_cutoff=CUT,
+                                      fund_code="110011")
         assert out2["is_open"] is True
 
 
