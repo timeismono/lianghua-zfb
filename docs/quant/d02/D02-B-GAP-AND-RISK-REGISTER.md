@@ -18,3 +18,18 @@
 | G10 | 覆盖分母UNKNOWN幸存者退市清盘 | P1 | 全集无源 | 覆盖不可证偏差 |
 | G11 | 质量双轨/权限分级/PIT分散 | P1 | 旧check仍调用 | 一致性债 |
 | G12 | 矩阵未回填原始证据未归档 | P2 | B05/B06矩阵旧 | 审计成本 |
+
+## C02-R1-P1 封存更新（2026-12-21）
+
+G1 已由 C01 封存关闭（RESEARCH_CHAIN_ENFORCEMENT=PASS）。
+G2 部分推进：工程判定链封存，数据链未闭环，拆分如下
+（详见 D02-B-C02-REMAINING-GAP-AUDIT.md）：
+
+| ID | 缺口/风险 | 等级 | 证据 | 影响 |
+|---|---|---|---|---|
+| G2a | 官方原件未保存/未审核准入(BSE/NASDAQ/NYSE) | P0 | 转录非原件,注册表无BSE/US升级 | 权威行不可增 |
+| G2b | TRADING_CALENDAR谱系领域未迁移 | P0 | register恒BLOCKED零写入 | 双源独立性不可证 |
+| G2c | 双源对账第二源不读入/裁决无落库 | P0 | agree/conflict恒0 | CROSS保持BLOCKED |
+| G2d | R5未落库/R6未抽样/政策零消费者 | P1 | 设计/清单文档 | 开放日恒UNKNOWN |
+| G2e | fund_code空白口径/跨度无上限/同刻同版静默选边 | P1 | 代码实测 | R5落库后放大 |
+| G2f | R1-R4未裁决 | P0决策 | RULES安全默认 | 产品口径不可证 |

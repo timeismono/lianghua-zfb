@@ -18,3 +18,10 @@
 | 质量PIT | 七域机制,无全量真实运行计数 | 分离计数可出 | FAIL整批阻断 | 复用B05为0 | 日历UNKNOWN不可证 | FORMAL BLOCKED |
 
 授权：AKShare仅个人研究不分发不绕限流；上游新浪/东财/中证/国证/腾讯/巨潮授权UNVERIFIED；Tushare无token BLOCKED；BaoStock连接重置BLOCKED。补采B级first-observed不倒填不升A。
+
+## C02-R1-P1 封存更新（2026-12-21）
+
+| 域 | 真实主体/记录 | 当前可见 | 历史PIT合格 | 跨源验证 | 分母 | 阻断 |
+|---|---|---|---|---|---|---|
+| 日历(C02后) | BSE2026公告转录1份/NASDAQ2026转录1份/NYSE脚注转录 | 转录可查,权威行不变 | 不变(A级75行2026三所) | 独立性UNKNOWN,second_confirmed恒0 | 局部PROVEN仅权威行完整区间,现实恒UNKNOWN | 原件/审核准入/谱系领域/R1-R6 |
+| 逐基金政策 | 0只真实政策 | 内存判定可运行 | 0 | — | UNKNOWN | R5未落库/R6未抽样 |

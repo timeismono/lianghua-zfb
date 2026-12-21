@@ -18,3 +18,25 @@
 | A03_ML | BLOCKED | 前置未满足未批准 |
 | LIVE_TRADING | BLOCKED | 无实盘能力 |
 | MAIN_MERGE/BUSINESS_DB | NOT_APPROVED | 未合并未升级 |
+
+## C02-R1-P1 封存更新（2026-12-21）
+
+验收 Candidate `b26ebacec9769d65d0fb62135bf2cbd5c21df833`，
+Owner Run `20261221095527-783846`，Docker 166/166、Backend
+732/732、Manifest 201/201、冻结 6/6、证据上下文 4/4
+（所有者 PC 终端输出与哈希核验，原始日志未入仓）。
+详见 D02-B-C02-R1-P1-FINAL-REPORT.md。
+
+| 门禁 | 状态 | 依据 |
+|---|---|---|
+| ENGINEERING | PASS | C02-R1-P1 封存 |
+| DOCKER_ACCEPTANCE | PASS | Owner Run 20261221095527-783846 |
+| EVIDENCE_INTEGRITY | PASS | Manifest/JUnit 哈希核验 |
+| C02_R1_P1 | CLOSED | 工程整改封存 |
+| DATA_EVIDENCE | PARTIAL | 转录非原件、未审核准入 |
+| HISTORICAL_PIT | PARTIAL | 历史年度证据缺失 |
+| FUND_POLICY | PARTIAL | 无持久化、无真实样本 |
+| AUTHORITATIVE_CALENDAR | UNKNOWN | BSE/NYSE 未准入、R1-R6 未裁决 |
+| CROSS_SOURCE_VERIFIED | BLOCKED | 独立性不可证、VERIFIED=0 |
+| FORMAL_RESEARCH | BLOCKED | 未解除 |
+| LIVE | BLOCKED | 无实盘能力 |

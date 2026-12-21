@@ -19,3 +19,11 @@
 | 申万31行业+成员区间(原B05) | **未实施** | 无membership表 | 无 | 申万不通,成分快照300 | BLOCKED/PARTIAL |
 | 因子/标签面板+1708对账+样本50/20 | 未实施 | 无panel表 | 案例A/B/E/F/G未自动化 | — | A03 BLOCKED |
 | 持仓披露日期源 | 未解决 | — | — | 183/183空D级 | BLOCKED |
+
+## C02-R1-P1 封存更新（2026-12-21）
+
+| 原始需求 | 实现 | 代码/DB | 测试 | 真实证据 | 门禁 |
+|---|---|---|---|---|---|
+| 权威日历证据绑定/PIT判定/双源对账/逐基金政策/B06分母 | C02→R1→R1-P1 封存 b26ebac | calendar_governance_service+coverage局部接入,无新迁移 head0025 | 732/Docker166 | BSE/NASDAQ转录,NYSE正文缺,未审核准入 | 工程PASS/日历UNKNOWN |
+| R1-R6裁决 | 安全默认,未裁决 | RULES常量+rule_decision | 默认状态节点 | 无裁决记录 | BLOCKED/CONDITIONAL |
+| R5政策持久化/R6抽样 | 仅设计/清单 | 无表 | — | 无真实样本 | PARTIAL/NOT_APPROVED |
