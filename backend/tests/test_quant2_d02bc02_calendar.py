@@ -136,6 +136,32 @@ def _qualified_sse(db, days, raw="off"):
     return r
 
 
+_OFFICIAL_URL = {"SSE": "https://www.sse.com.cn/notice",
+                 "HKEX": "https://www.hkex.com.hk/notice",
+                 "SZSE": "https://www.szse.cn/notice"}
+_OFFICIAL_SOURCE = {"SSE": "sse_official_notice",
+                    "HKEX": "hkex_official_notice",
+                    "SZSE": "szse_official_notice"}
+
+
+def _qualified(db, market, days, raw="off"):
+    ann = cal.submit_announcement(
+        db, market=market, announcement_id=f"{market}-{raw}",
+        source_url=_OFFICIAL_URL[market], document_content=raw,
+        submitted_by="owner", observed_at=T0)
+    cal.review_announcement(db, announcement_pk=ann.id,
+                            decision="VERIFIED", reviewer="owner",
+                            reviewer_authorized=True, reviewed_at=T0)
+    r = cal.ingest_snapshot(
+        db, market=market, source=_OFFICIAL_SOURCE[market],
+        source_tier="OFFICIAL", calendar_basis=f"{market.lower()}_notice",
+        days=days, fetched_at=T0, raw_payload=raw, version="v1",
+        quality_status="PASS", source_url=_OFFICIAL_URL[market],
+        notice_no=ann.announcement_id, verified_announcement_pk=ann.id)
+    db.commit()
+    return r
+
+
 def test_c02_dual_source_conflict_and_pseudo_independence(db_session_factory):
     with db_session_factory() as db:
         _lineage(db, "sse_official_notice", "sse_official")
@@ -151,20 +177,25 @@ def test_c02_dual_source_conflict_and_pseudo_independence(db_session_factory):
             second_source="akshare_sina_calendar",
             official_upstream="sse_official", second_upstream="sina",
             as_of_cutoff=CUT)
-        assert rec["natural_days"] == 365 and rec["agree"] == 1
-        assert rec["conflict"] == 1 and rec["adjudication_required"] is True
-        assert rec["conflicts"][0]["date"] == "2026-01-02"
+        # R1-P1 semantic correction: no TRADING_CALENDAR lineage
+        # domain exists, so evidenced=True registration is BLOCKED
+        # and independence can never be honoured from UNKNOWN rows.
+        # Second source therefore confirms nothing; conflicts with
+        # an unproven source are not adjudicated as dual-source.
+        assert rec["natural_days"] == 365 and rec["agree"] == 0
+        assert rec["conflict"] == 0
+        assert rec["adjudication_required"] is False
         assert rec["official_confirmed"] == 2 and rec["unknown"] == 0
         assert rec["missing"] == 363
-        # Caller upstream strings cannot manufacture or destroy
-        # independence: lineage evidence decides (R1).
+        assert rec["independent_second_source"] is False
+        assert rec["independence_status"] == "UNKNOWN"
         pseudo = gov.dual_source_reconciliation(
             db, market="SSE", year=2026,
             official_source="sse_official_notice",
             second_source="akshare_sina_calendar",
             official_upstream="same", second_upstream="same",
             as_of_cutoff=CUT)
-        assert pseudo["independent_second_source"] is True
+        assert pseudo["independent_second_source"] is False
         assert pseudo["caller_upstream_ignored"] is True
 
 
@@ -212,10 +243,8 @@ def test_c02_fund_policy_pit_version_and_category_not_cycle(db_session_factory):
 
 def test_c02_fund_pause_and_open_vs_underlying(db_session_factory):
     with db_session_factory() as db:
-        ingest(db, days=[day(date(2026, 1, 5), True)], raw="sse")
-        ingest(db, market="HKEX", source="hkex_official_notice",
-               tier="OFFICIAL", basis="hk",
-               days=[day(date(2026, 1, 5), True)], raw="hk")
+        _qualified(db, "SSE", [day(date(2026, 1, 5), True)], raw="sse-q")
+        _qualified(db, "HKEX", [day(date(2026, 1, 5), True)], raw="hk-q")
         paused = policy(pause_events=((date(2026, 1, 5), date(2026, 1, 6), T0),))
         out = gov.fund_open_decision(db, policy=paused,
                                      day=date(2026, 1, 5), as_of_cutoff=CUT)

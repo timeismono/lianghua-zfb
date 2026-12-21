@@ -109,15 +109,21 @@ def validate_source_evidence(ev: SourceEvidence, *,
 
 def evidence_verdict(ev: SourceEvidence, *,
                      original_bytes: bytes | None = None,
-                     transcription_bytes: bytes | None = None) -> dict:
-    """Separate metadata validation from original authenticity (R1).
+                     transcription_bytes: bytes | None = None,
+                     db: Session | None = None,
+                     source_id: str | None = None,
+                     announcement_pk: str | None = None) -> dict:
+    """Separate metadata validation from original authenticity.
 
-    VERIFIED requires metadata-clean evidence AND the actual original
-    bytes hashing to original_sha256. A hash string alone, or a
-    structured transcription of an official page, never verifies the
-    original and never grants formal admission by itself; formal use
-    still goes through D01 authority_admission with a registered
-    verified source and a reviewed announcement record."""
+    R1-P1: caller-supplied domain, bytes and hash can NEVER by
+    themselves yield verified=True. VERIFIED additionally requires
+    binding to a D01-registered VERIFIED_OFFICIAL source and a
+    reviewed (VERIFIED) announcement row in the database whose
+    market, exact official URL and server-computed
+    source_document_sha256 all match this evidence. Without that
+    binding the verdict stays unverified however well-formed the
+    caller's own claim is; formal admission still goes through
+    D01 authority_admission."""
     problems = validate_source_evidence(ev)
     if original_bytes is not None:
         authenticity = ("ORIGINAL_BYTES_MATCH" if
@@ -131,20 +137,55 @@ def evidence_verdict(ev: SourceEvidence, *,
                         "TRANSCRIPTION_HASH_MISMATCH")
     else:
         authenticity = "UNVERIFIED_HASH_STRING_ONLY"
-    verified = (not problems
+    binding_problems: list[str] = []
+    ann = None
+    if db is None or not source_id or not announcement_pk:
+        binding_problems.append("registered_source_announcement_binding_missing")
+    else:
+        if cal.SOURCE_REGISTRY.get((ev.market, source_id)) != \
+                "VERIFIED_OFFICIAL":
+            binding_problems.append("source_not_registered_verified_official")
+        ann = db.get(Quant2CalendarAnnouncement, announcement_pk)
+        if ann is None:
+            binding_problems.append("announcement_not_found")
+        else:
+            if ann.market != ev.market or ann.exchange != ev.market:
+                binding_problems.append("announcement_market_mismatch")
+            if ann.verification_status != "VERIFIED" \
+                    or ann.verified_at is None:
+                binding_problems.append("announcement_not_reviewed_verified")
+            if ann.source_url != ev.source_url:
+                binding_problems.append("announcement_url_mismatch")
+            if ev.announcement_id and ev.announcement_id not in (
+                    ann.announcement_id, ann.announcement_number):
+                binding_problems.append("announcement_id_mismatch")
+            if ev.notice_no and ev.notice_no not in (
+                    ann.announcement_id, ann.announcement_number):
+                binding_problems.append("announcement_notice_no_mismatch")
+            if not ann.source_document_sha256:
+                binding_problems.append(
+                    "announcement_original_document_hash_missing")
+            elif ann.source_document_sha256 != ev.original_sha256:
+                binding_problems.append(
+                    "announcement_original_document_hash_mismatch")
+    verified = (not problems and not binding_problems
                 and authenticity == "ORIGINAL_BYTES_MATCH"
                 and ev.evidence_type == "ORIGINAL_DOCUMENT")
     admitted, reasons = cal.authority_admission(
-        market=ev.market, source_id=None,
+        market=ev.market, source_id=source_id if verified else None,
         authority_level=cal.AUTHORITY_OFFICIAL_VERIFIED
         if verified else cal.AUTHORITY_UNKNOWN,
         verification_status="VERIFIED" if verified else "PENDING",
-        announcement=None, available_at=ev.fetched_at)
+        announcement=ann if verified else None,
+        available_at=ev.fetched_at)
     return {"market": ev.market,
             "metadata_problems": problems,
             "metadata_ok": not problems,
             "authenticity": authenticity,
             "evidence_type": ev.evidence_type,
+            "binding_problems": binding_problems,
+            "bound_source_id": source_id if verified else None,
+            "bound_announcement_pk": ann.id if verified and ann else None,
             "verified": verified,
             "formal_admission": admitted,
             "formal_admission_reasons": reasons,
@@ -285,22 +326,21 @@ def _calendar_lineage_marked(db, assessment) -> bool:
 def register_calendar_lineage(db, *, provider_id, upstream_source_id,
                               evidenced=False, evidence_ref=None,
                               observed_at=None):
-    """Register calendar source lineage through B05 (see domain note
-    in dual_source_reconciliation)."""
-    from app.quant2.services import cross_source_service as xs
-    return xs.register_source_lineage(db, dict(
-        provider_id=provider_id, upstream_source_id=upstream_source_id,
-        source_family=upstream_source_id, data_domain="UNKNOWN",
-        interface=f"{provider_id}_calendar", source_role="OFFICIAL",
-        authorization_status="UNVERIFIED", supported_markets=[],
-        supported_security_types=[], supported_fields=["is_open"],
-        time_precision="DATE", semantic_basis="EXCHANGE_CALENDAR",
-        units={},
-        independence_status="INDEPENDENT_EVIDENCED" if evidenced
-        else "UNKNOWN",
-        independence_evidence_ref=evidence_ref if evidenced else None,
-        detail={"calendar_domain": "TRADING_CALENDAR"}),
-        observed_at=observed_at)
+    """Calendar lineage registration is BLOCKED (R1-P1).
+
+    B05's lineage domain enum has no TRADING_CALENDAR value and
+    this stage adds no migration. Registering under UNKNOWN with
+    a detail marker polluted the UNKNOWN domain, and an
+    evidenced=True caller flag manufactured INDEPENDENT_EVIDENCED
+    independence. Until a formal TRADING_CALENDAR domain migration
+    is approved, nothing is written and independence stays
+    unproven."""
+    return {"status": "BLOCKED",
+            "reason": "trading_calendar_domain_not_migrated",
+            "provider_id": provider_id,
+            "upstream_source_id": upstream_source_id,
+            "independence_status": "UNKNOWN",
+            "written": False}
 
 
 def dual_source_reconciliation(db: Session, *, market: str, year: int,
@@ -327,8 +367,9 @@ def dual_source_reconciliation(db: Session, *, market: str, year: int,
     # honoured only when BOTH bound lineage versions carry it.
     assessment = xs.independence_assessment(
         db, official_source, second_source, "UNKNOWN", cutoff)
-    independent = assessment.get("status") == "INDEPENDENT_EVIDENCED" \
-        and _calendar_lineage_marked(db, assessment)
+    # R1-P1: no TRADING_CALENDAR lineage domain exists, so
+    # independence can never be honoured from UNKNOWN-domain rows.
+    independent = False
     official_all = _source_rows(db, market, year, official_source, cutoff)
     second_all = _source_rows(db, market, year, second_source, cutoff) \
         if independent else {}
@@ -376,11 +417,11 @@ def dual_source_reconciliation(db: Session, *, market: str, year: int,
         "evidence_coverage": round(len(confirmed_dates) / total, 6),
         "historical_pit_qualified": sum(1 for d in pit if d.formal_use_allowed),
         "independent_second_source": independent,
-        "independence_status": assessment.get("status"),
+        "independence_status": "UNKNOWN",
         "independence_reason": (assessment.get("detail") or {}).get("reason"),
         "caller_upstream_ignored": True,
-        "second_source_rejected_reason": None if independent else
-        "independence_not_proven_by_lineage_evidence",
+        "second_source_rejected_reason":
+        "trading_calendar_domain_not_migrated_independence_blocked",
         "adjudication_required": conflict > 0,
     }
 
@@ -433,26 +474,59 @@ class FundCalendarPolicy:
 
 POLICY_EVIDENCED_SOURCES = {"fund_contract", "manager_announcement",
                             "custodian_notice"}
+POLICY_CATEGORIES = {"OTC", "ETF", "QDII", "MULTI_MARKET", "SPECIAL"}
+_FUND_CODE = re.compile(r"^[0-9]{6}$")
 
 
 def policy_problems(policy: FundCalendarPolicy, *, on: date,
-                    as_of_cutoff: datetime) -> list[str]:
-    """Every disqualifier, checked at decision time (R1): not yet
-    effective, expired, invisible at cutoff, missing formal evidence,
-    empty required-market set, or a merely third-party calendar
-    source. Callers cannot pre-filter their way around this."""
+                    as_of_cutoff: datetime,
+                    fund_code: str | None = None) -> list[str]:
+    """Every disqualifier, checked at decision time (R1/R1-P1):
+    identity binding, field validity, effectiveness, PIT
+    visibility, formal evidence, non-empty evidenced required
+    markets. Callers cannot pre-filter their way around this."""
     cutoff = cal._aware(as_of_cutoff)
     problems = []
+    if not isinstance(policy.fund_code, str) \
+            or not _FUND_CODE.match(policy.fund_code.strip()):
+        problems.append("policy_fund_code_invalid")
+    if fund_code is not None and policy.fund_code != fund_code:
+        problems.append("policy_fund_code_mismatch")
+    if isinstance(policy.version, bool) \
+            or not isinstance(policy.version, int) or policy.version <= 0:
+        problems.append("policy_version_invalid")
+    if policy.category not in POLICY_CATEGORIES:
+        problems.append("policy_category_invalid")
+    if not policy.contract_clause_ref \
+            or not str(policy.contract_clause_ref).strip():
+        problems.append("policy_formal_evidence_missing")
+    if policy.disclosure_cycle is not None \
+            and not str(policy.disclosure_cycle).strip():
+        problems.append("policy_disclosure_cycle_invalid")
+    if policy.effective_to is not None \
+            and policy.effective_to < policy.effective_from:
+        problems.append("policy_effective_range_invalid")
     if on < policy.effective_from:
         problems.append("policy_not_yet_effective")
     if policy.effective_to is not None and on > policy.effective_to:
         problems.append("policy_expired")
+    if policy.published_at is None:
+        problems.append("policy_published_at_unknown")
+    elif policy.published_at.tzinfo is None:
+        problems.append("policy_published_at_naive")
     if policy.available_at is None:
         problems.append("policy_available_at_unknown")
+    elif policy.available_at.tzinfo is None:
+        problems.append("policy_available_at_naive")
     elif cal._as_utc(policy.available_at) >= cutoff:
         problems.append("policy_not_visible_at_cutoff")
-    if not policy.contract_clause_ref:
-        problems.append("policy_formal_evidence_missing")
+    if policy.published_at is not None \
+            and policy.published_at.tzinfo is not None \
+            and policy.available_at is not None \
+            and policy.available_at.tzinfo is not None \
+            and cal._as_utc(policy.published_at) \
+            > cal._as_utc(policy.available_at):
+        problems.append("policy_published_after_available")
     if not policy.exchanges_required:
         problems.append("policy_required_markets_empty")
     if any(m not in ALL_VENUES for m in policy.exchanges_required):
@@ -468,21 +542,25 @@ def select_fund_policy(policies, *, fund_code: str, on: date,
     strict available_at < cutoff, effective window, formal evidence,
     non-empty evidenced required markets; category alone UNKNOWN."""
     cands = [p for p in policies if p.fund_code == fund_code
-             and not policy_problems(p, on=on, as_of_cutoff=as_of_cutoff)]
+             and not policy_problems(p, on=on, as_of_cutoff=as_of_cutoff,
+                                    fund_code=fund_code)]
     if not cands:
         return None
     return max(cands, key=lambda p: (cal._as_utc(p.available_at), p.version))
 
 
 def fund_open_decision(db: Session, *, policy: FundCalendarPolicy | None,
-                       day: date, as_of_cutoff: datetime) -> dict:
+                       day: date, as_of_cutoff: datetime,
+                       fund_code: str | None = None) -> dict:
     """Fund open day != underlying market day != NAV date != disclosure.
     Without an evidenced policy the answer stays UNKNOWN/BLOCKED."""
     if policy is None:
         return {"status": "UNKNOWN", "is_open": None,
                 "reason": "no_evidenced_fund_policy",
                 "disclosure_cycle": None}
-    problems = policy_problems(policy, on=day, as_of_cutoff=as_of_cutoff)
+    problems = policy_problems(policy, on=day,
+                               as_of_cutoff=as_of_cutoff,
+                               fund_code=fund_code)
     if problems:
         # A directly-passed policy is revalidated here; pre-filtering
         # by the caller never substitutes for PIT/evidence checks.
@@ -501,12 +579,18 @@ def fund_open_decision(db: Session, *, policy: FundCalendarPolicy | None,
         if m not in cal.MARKETS:
             states[m] = None
             continue
+        # R1-P1: only authority-admitted PIT rows may decide.
+        # An unadmitted (third-party / unreviewed / BSE) row can
+        # never judge the fund OPEN (or closed).
         d = cal.pit_query(db, market=m, start=day, end=day,
-                          as_of_cutoff=as_of_cutoff)[0]
-        states[m] = d.is_open if d.status == "OK" else None
+                          as_of_cutoff=as_of_cutoff,
+                          authoritative_only=True)[0]
+        states[m] = d.is_open if d.status == "OK" \
+            and d.formal_use_allowed else None
     if any(v is None for v in states.values()):
         return {"status": "UNKNOWN", "is_open": None,
-                "reason": "underlying_calendar_unknown", "markets": states,
+                "reason": "underlying_calendar_unknown_or_not_authority_admitted",
+                    "markets": states,
                 "disclosure_cycle": policy.disclosure_cycle}
     return {"status": "OK", "is_open": all(states.values()),
             "markets": states,
@@ -518,6 +602,12 @@ def coverage_denominator(db: Session, *, market: str, start: date,
                          end: date, as_of_cutoff: datetime) -> dict:
     """B06 denominator: only authoritative PIT days prove the expected
     set. Any UNKNOWN day -> denominator UNKNOWN, no fake PASS."""
+    if start is None or end is None or start > end:
+        return {"market": market, "denominator_status": "UNKNOWN",
+                "expected_open_days": None,
+                "reason": "invalid_date_range",
+                "global_quality_pass": False,
+                "formal_research_gate": "BLOCKED"}
     if market not in cal.MARKETS:
         return {"market": market, "denominator_status": "UNKNOWN",
                 "expected_open_days": None,

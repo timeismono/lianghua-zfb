@@ -13,7 +13,7 @@ from app.quant2.services import quality_governance_service as qsvc
 from tests.test_quant2_d01_calendar import day, ingest
 from tests.test_quant2_d02bc01_research_gate import _assert_isolated_pg_url
 from tests.test_quant2_d02bc02_calendar import (
-    CUT, T0, _lineage, _qualified_sse, evidence, policy)
+    CUT, T0, _lineage, _qualified, _qualified_sse, evidence, policy)
 
 UTC = timezone.utc
 ROOT = Path(__file__).resolve().parents[2]
@@ -65,11 +65,13 @@ def test_c02r1_hash_string_only_never_verified():
     assert v["verified"] is False and v["formal_admission"] is False
     v2 = gov.evidence_verdict(ev, original_bytes=b"orig")
     assert v2["authenticity"] == "ORIGINAL_BYTES_MATCH"
-    assert v2["verified"] is True
-    # BSE source is not registered verified: formal still denied.
+    # R1-P1 semantic correction: self-supplied domain/bytes/hash
+    # never verify without D01 registered-source + reviewed
+    # announcement binding.
+    assert v2["verified"] is False
     assert v2["formal_admission"] is False
-    assert "source_not_registered_verified_official" in \
-        v2["formal_admission_reasons"]
+    assert "registered_source_announcement_binding_missing" in \
+        v2["binding_problems"]
     v3 = gov.evidence_verdict(ev, original_bytes=b"tampered")
     assert v3["verified"] is False
     # Transcription of an official page is not the original.
@@ -162,10 +164,8 @@ def test_c02r1_fund_policy_disqualifiers_enforced(db_session_factory):
         (policy(source=""), "policy_source_not_evidenced"),
     ]
     with db_session_factory() as db:
-        ingest(db, days=[day(date(2026, 1, 5), True)], raw="sse")
-        ingest(db, market="HKEX", source="hkex_official_notice",
-               tier="OFFICIAL", basis="hk",
-               days=[day(date(2026, 1, 5), True)], raw="hk")
+        _qualified(db, "SSE", [day(date(2026, 1, 5), True)], raw="sse-q")
+        _qualified(db, "HKEX", [day(date(2026, 1, 5), True)], raw="hk-q")
         for pol, problem in cases:
             out = gov.fund_open_decision(
                 db, policy=pol, day=date(2026, 1, 5), as_of_cutoff=CUT)
@@ -236,15 +236,30 @@ def test_c02r1_b06_coverage_route_integration(client, monkeypatch,
     assert r.json()["formal_research_gate"] == "BLOCKED"
 
 
+def _evidence_dir():
+    """R1-P1: Docker mode reads ONLY the controlled read-only
+    evidence mount via explicit env; missing env/mount fails
+    closed and never falls back to the host project tree."""
+    env = os.environ.get("D02BC02_EVIDENCE_DIR")
+    if os.environ.get("D02BC02_DOCKER_ACCEPTANCE") == "1":
+        assert env and Path(env).is_dir(), \
+            "docker C02 evidence mount missing (fail closed)"
+        return Path(env)
+    if env:
+        assert Path(env).is_dir(), "D02BC02_EVIDENCE_DIR not a directory"
+        return Path(env)
+    return ROOT / "docs/quant/d02"
+
+
 def test_c02r1_real_evidence_index_hashes():
-    idx = (ROOT / "docs/quant/d02" /
-           "D02-B-C02-R1-EVIDENCE-INDEX.md")
+    base = _evidence_dir()
+    idx = base / "D02-B-C02-R1-EVIDENCE-INDEX.md"
     assert idx.is_file(), "evidence index missing from context"
     text = idx.read_text(encoding="utf-8")
     for name in ("bse-2026-notice-200027428.txt",
                  "nasdaq-2026-holiday-schedule.txt",
                  "nyse-hours-calendars-observed.txt"):
-        data = (ROOT / "docs/quant/d02/evidence" / name).read_bytes()
+        data = (base / "evidence" / name).read_bytes()
         assert hashlib.sha256(data).hexdigest() in text, name
     assert "北证公告〔2025〕58号" in text
     assert "BLOCKED" in text  # NYSE table incomplete / formal gates

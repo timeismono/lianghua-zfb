@@ -1,4 +1,7 @@
-# D02-B-C02-R1 权威日历真实证据与系统接入整改报告
+# D02-B-C02-R1 权威日历真实证据与 coverage endpoint 局部接入整改报告
+
+> R1-P1 表述降级：本轮仅为 coverage endpoint 局部接入，
+> 无正式研究/评分消费者的真实调用链，不得称系统接入。
 
 基线 e7e87c4c334910d180b07ede83a822f5a5d412a1，分支
 feature/d02-b-c02-authoritative-calendar，Alembic head
@@ -36,7 +39,7 @@ C01 已验收行为保留）。
    fund_open_decision 对直接传入政策复验，select_fund_policy 同一
    校验选版。交易所开市/基金开放/净值日/披露严格区分。未实施
    新迁移、未执行 R6 采集；R5 设计与 R6 16 只候选清单单独交付待批。
-5. **系统接入**：B06 quality coverage_report 新增 calendar scope
+5. **coverage endpoint 局部接入**：B06 quality coverage_report 新增 calendar scope
    参数并实际调用 coverage_denominator，API 路由透传
    calendar_market/start/end。证据合格返回带证据来源与范围的局部
    分母（partial_denominator_only）；缺失/冲突/未认证保持 UNKNOWN；

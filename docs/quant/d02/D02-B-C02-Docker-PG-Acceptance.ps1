@@ -1,5 +1,5 @@
 # D02-B-C02 Docker PostgreSQL acceptance (owner PC, PS 5.1)
-# Stage: D02-B-C02 + C02-R1 (134 prior regression + 13 C02 + 10 R1 = 157 nodes)
+# Stage: D02-B-C02 + C02-R1 + C02-R1-P1 (134 prior + 13 C02 + 10 R1 + 9 R1-P1 = 166 nodes)
 # DOCKER_POSTGRESQL_GATE=BLOCKED / NOT_RUN until run on the owner PC
 # and the log is returned. Embedded pgserver does NOT substitute:
 # the test image deliberately does not install pgserver, so an
@@ -77,6 +77,7 @@ $script:TestCtx = ""
 $script:TestsCtx = ""
 $script:FrozenCtx = ""
 $script:EvidenceCtx = ""
+$script:C02EvidenceCtx = ""
 $script:PgSystemId = ""
 $script:MainOk = $false
 $script:PreflightOk = $false
@@ -589,7 +590,16 @@ $script:RequiredNodes = @(
   "tests/test_quant2_d02bc02_r1_calendar.py::test_c02r1_b06_coverage_denominator_wiring",
   "tests/test_quant2_d02bc02_r1_calendar.py::test_c02r1_b06_coverage_route_integration",
   "tests/test_quant2_d02bc02_r1_calendar.py::test_c02r1_real_evidence_index_hashes",
-  "tests/test_quant2_d02bc02_r1_calendar.py::test_c02r1_script_nodes_contract"
+  "tests/test_quant2_d02bc02_r1_calendar.py::test_c02r1_script_nodes_contract",
+  "tests/test_quant2_d02bc02_r1p1_calendar.py::test_c02r1p1_docker_evidence_context_contract",
+  "tests/test_quant2_d02bc02_r1p1_calendar.py::test_c02r1p1_evidence_dir_docker_fail_closed",
+  "tests/test_quant2_d02bc02_r1p1_calendar.py::test_c02r1p1_reversed_range_service_and_coverage",
+  "tests/test_quant2_d02bc02_r1p1_calendar.py::test_c02r1p1_reversed_and_partial_range_http_422",
+  "tests/test_quant2_d02bc02_r1p1_calendar.py::test_c02r1p1_evidence_verdict_requires_registered_binding",
+  "tests/test_quant2_d02bc02_r1p1_calendar.py::test_c02r1p1_fund_open_requires_authority_admitted_rows",
+  "tests/test_quant2_d02bc02_r1p1_calendar.py::test_c02r1p1_policy_field_strength",
+  "tests/test_quant2_d02bc02_r1p1_calendar.py::test_c02r1p1_lineage_blocked_no_unknown_pollution",
+  "tests/test_quant2_d02bc02_r1p1_calendar.py::test_c02r1p1_script_nodes_contract"
 )
 $script:NodesFile = Join-Path $script:HelperDir "required_nodes.txt"
 Set-Content -Path $script:NodesFile -Encoding ASCII `
@@ -740,6 +750,12 @@ function Build-Manifest {
                       "compose.quant.yml",
                       "docs/quant/d02/D02-B-C01-Docker-PG-Acceptance.ps1",
                       "backend/tests/test_quant2_d02bc02_calendar.py",
+                      "backend/tests/test_quant2_d02bc02_r1_calendar.py",
+                      "backend/tests/test_quant2_d02bc02_r1p1_calendar.py",
+                      "docs/quant/d02/D02-B-C02-R1-EVIDENCE-INDEX.md",
+                      "docs/quant/d02/evidence/bse-2026-notice-200027428.txt",
+                      "docs/quant/d02/evidence/nasdaq-2026-holiday-schedule.txt",
+                      "docs/quant/d02/evidence/nyse-hours-calendars-observed.txt",
                       "backend/app/quant2/services/calendar_governance_service.py",
                       "docs/quant/d02/D02-B-C02-Docker-PG-Acceptance.ps1")) {
     $found = $false
@@ -936,6 +952,53 @@ function New-EvidenceContext {
     ":/accept-script/D02-B-C02-Docker-PG-Acceptance.ps1:ro"
 }
 
+function New-C02EvidenceContext {
+  # R1-P1 P0-01: the four C02 document-evidence files enter a
+  # controlled, read-only context OUTSIDE the Git work tree,
+  # collected ONLY as binary blobs from the locked candidate
+  # commit, each verified against the candidate manifest SHA256,
+  # with an exact four-file set. Mounted read-only into pytest;
+  # tests locate it via D02BC02_EVIDENCE_DIR and fail closed in
+  # Docker mode when env/mount is missing (never host tree).
+  $ctx = Join-Path $ControlDir "c02-evidence-ctx"
+  $script:C02EvidenceCtx = $ctx
+  New-Item -ItemType Directory -Force -Path $ctx | Out-Null
+  Assert-True (-not $ctx.StartsWith($ProjectDir,
+    [System.StringComparison]::OrdinalIgnoreCase)) `
+    "c02 evidence context is outside the Git work tree"
+  $manifest = @{}
+  foreach ($line in Get-Content $script:ManifestFile) {
+    $parts = @($line -split "  ", 2)
+    if (@($parts).Count -eq 2) { $manifest[$parts[1]] = $parts[0] }
+  }
+  $files = @(
+    "docs/quant/d02/D02-B-C02-R1-EVIDENCE-INDEX.md",
+    "docs/quant/d02/evidence/bse-2026-notice-200027428.txt",
+    "docs/quant/d02/evidence/nasdaq-2026-holiday-schedule.txt",
+    "docs/quant/d02/evidence/nyse-hours-calendars-observed.txt")
+  foreach ($rel in $files) {
+    Assert-True ($manifest.ContainsKey($rel)) `
+      ("manifest contains c02 evidence file " + $rel)
+    $dst = Join-Path $ctx $rel.Substring("docs/quant/d02/".Length)
+    New-Item -ItemType Directory -Force -Path (Split-Path $dst) | Out-Null
+    Export-GitBlobBinary $rel $dst
+    $ch = Get-LfSha256 $dst
+    Assert-True ($ch -eq $manifest[$rel]) `
+      ("c02 evidence context hash matches manifest " + $rel)
+  }
+  $actual = @(Get-ChildItem $ctx -Recurse -File | ForEach-Object {
+    $_.FullName.Substring($ctx.Length + 1).Replace([string][char]92, "/") })
+  $expectedSet = @("D02-B-C02-R1-EVIDENCE-INDEX.md",
+    "evidence/bse-2026-notice-200027428.txt",
+    "evidence/nasdaq-2026-holiday-schedule.txt",
+    "evidence/nyse-hours-calendars-observed.txt")
+  Assert-True ((@($actual | Sort-Object) -join "`n") -eq `
+    (@($expectedSet | Sort-Object) -join "`n")) `
+    "c02 evidence context file set exactly equals the four manifest evidence files"
+  Log-Line ("c02_evidence_context_files=" + @($actual).Count)
+  $script:C02EvidenceMount = $ctx + ":/accept-c02-evidence:ro"
+}
+
 function Assert-CandidateLock {
   # Exact candidate lock: Git SHA + Alembic head + LF script SHA256.
   # Missing or malformed expectations fail closed in both modes.
@@ -1014,7 +1077,7 @@ try {
     -SimpleMatch "D02BC01_PG_TEST_URL"
   Assert-True ($null -ne $hitC01) `
     "C01 test file reads D02BC01_PG_TEST_URL"
-  Assert-True (@($script:RequiredNodes).Count -eq 157) "exactly 157 required D02-B-C02 nodes (134 prior + 13 C02 + 10 R1)"
+  Assert-True (@($script:RequiredNodes).Count -eq 166) "exactly 166 required D02-B-C02 nodes (134 prior + 13 C02 + 10 R1 + 9 R1-P1)"
   $dockerVer = Invoke-Native "docker version" "docker" @(
     "version", "--format", "{{.Server.Version}}")
   $script:DockerOk = $true
@@ -1022,6 +1085,7 @@ try {
   Build-Manifest
   New-FrozenContext
   New-EvidenceContext
+  New-C02EvidenceContext
 
   if ($PreflightOnly) {
     Log-Line "PREFLIGHT ONLY: no container, network, image, or database created"
@@ -1184,6 +1248,7 @@ try {
     "D02BC02_DOCKER_ACCEPTANCE=1",
     "D02BC02_ACCEPTANCE_SCRIPT=/accept-script/D02-B-C02-Docker-PG-Acceptance.ps1",
     "D02BC02_FROZEN_DIR=/accept-frozen",
+    "D02BC02_EVIDENCE_DIR=/accept-c02-evidence",
     ("D02BC01_PG_EXPECTED_HOST=" + $PgContainer),
     ("D02BC01_PG_EXPECTED_DB=" + $PgTestDb),
     "D02BC01_PG_EXPECTED_USER=accept_admin",
@@ -1225,6 +1290,7 @@ try {
   $frontendTestsMount = $script:FrontendTestsMount
   $workerMount = $script:WorkerMount
   $composeMount = $script:ComposeMount
+  $c02EvidenceMount = $script:C02EvidenceMount
   $outDir = Join-Path $ControlDir "out"
   New-Item -ItemType Directory -Force -Path $outDir | Out-Null
   $outMount = $outDir + ":/accept-out"
@@ -1368,7 +1434,7 @@ try {
     "-q", "-p", "no:cacheprovider",
     "--junitxml=/accept-out/junit.xml")
   [void](Invoke-Candidate "required D02-B-C01 tests" `
-    $pytestArgs @($testsMount, $outMount, $scriptMount, $b06ScriptMount, $c02ScriptMount, $frozenMount, $manifestMount, $frontendMount, $frontendTestsMount, $workerMount, $composeMount) $TestImage $testCred)
+    $pytestArgs @($testsMount, $outMount, $scriptMount, $b06ScriptMount, $c02ScriptMount, $frozenMount, $manifestMount, $frontendMount, $frontendTestsMount, $workerMount, $composeMount, $c02EvidenceMount) $TestImage $testCred)
   Assert-True (Test-Path $script:JunitFile) `
     "JUnit XML exported to controlled host directory"
   $junitItem = Get-Item $script:JunitFile
@@ -1537,7 +1603,7 @@ finally {
       $cleanupErrors += ("credential cleanup failed " + $f)
     }
   }
-  foreach ($d in @($script:BuildCtx, $script:TestCtx, $script:TestsCtx, $script:FrozenCtx, $script:EvidenceCtx)) {
+  foreach ($d in @($script:BuildCtx, $script:TestCtx, $script:TestsCtx, $script:FrozenCtx, $script:EvidenceCtx, $script:C02EvidenceCtx)) {
     if (-not $d) { continue }
     try {
       if (Test-Path $d) { Remove-Item $d -Recurse -Force }

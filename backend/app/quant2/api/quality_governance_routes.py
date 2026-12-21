@@ -75,6 +75,19 @@ def coverage(cutoff: datetime | None = None,
              calendar_end: date | None = None,
              db: Session = Depends(get_db),
              user: User = Depends(get_current_user)):
+    # R1-P1: partial or reversed calendar scope is a client error,
+    # never silently ignored / treated as an empty denominator.
+    _given = [calendar_market is not None, calendar_start is not None,
+              calendar_end is not None]
+    if any(_given) and not all(_given):
+        raise HTTPException(
+            status_code=422,
+            detail="calendar_market, calendar_start and calendar_end "
+                   "must be provided together")
+    if calendar_start is not None and calendar_end is not None \
+            and calendar_start > calendar_end:
+        raise HTTPException(status_code=422,
+                            detail="calendar_start must be <= calendar_end")
     try:
         return svc.coverage_report(
             db, cutoff, rule_version=rule_version,

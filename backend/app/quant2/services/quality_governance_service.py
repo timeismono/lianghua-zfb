@@ -2226,17 +2226,29 @@ def coverage_report(db: Session, cutoff: datetime | None = None,
     for domain, status in UNBUILT_DOMAINS.items():
         out[domain] = {"status": status, "actual": 0, "expected": None,
                        "formal_research_eligible": False}
-    # C02-R1: real calendar-governance wiring. A proven denominator is
+    # C02-R1: coverage endpoint local wiring only (not system-wide
+    # formal research/scoring consumption). A proven denominator is
     # a LOCAL, scoped fact with named evidence provenance; it never
     # widens to global quality or formal-research eligibility, and an
     # incomplete/conflicted/unverified calendar keeps it UNKNOWN.
     # Sample trading-day counts are never extrapolated market-wide.
-    if calendar_market and calendar_start and calendar_end:
+    # R1-P1: a partial or reversed calendar scope is never
+    # silently ignored and never read as an empty denominator.
+    _scope_given = [calendar_market is not None,
+                    calendar_start is not None,
+                    calendar_end is not None]
+    if all(_scope_given):
         from app.quant2.services import \
             calendar_governance_service as cal_gov
         denominator = cal_gov.coverage_denominator(
             db, market=calendar_market, start=calendar_start,
             end=calendar_end, as_of_cutoff=cutoff)
+    elif any(_scope_given):
+        denominator = {"denominator_status": "UNKNOWN",
+                       "expected_open_days": None,
+                       "reason": "incomplete_calendar_scope",
+                       "global_quality_pass": False,
+                       "formal_research_gate": "BLOCKED"}
     else:
         denominator = {"denominator_status": "UNKNOWN",
                        "expected_open_days": None,
