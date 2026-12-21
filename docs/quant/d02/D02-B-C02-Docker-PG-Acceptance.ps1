@@ -599,7 +599,16 @@ $script:RequiredNodes = @(
   "tests/test_quant2_d02bc02_r1p1_calendar.py::test_c02r1p1_fund_open_requires_authority_admitted_rows",
   "tests/test_quant2_d02bc02_r1p1_calendar.py::test_c02r1p1_policy_field_strength",
   "tests/test_quant2_d02bc02_r1p1_calendar.py::test_c02r1p1_lineage_blocked_no_unknown_pollution",
-  "tests/test_quant2_d02bc02_r1p1_calendar.py::test_c02r1p1_script_nodes_contract"
+  "tests/test_quant2_d02bc02_r1p1_calendar.py::test_c02r1p1_script_nodes_contract",
+  "tests/test_quant2_d02bc02_r2a_calendar.py::test_c02r2a_original_store_dedupe_tamper_missing_unreviewed",
+  "tests/test_quant2_d02bc02_r2a_calendar.py::test_c02r2a_evidence_types_never_upgrade",
+  "tests/test_quant2_d02bc02_r2a_calendar.py::test_c02r2a_lineage_migration_audit_and_independence",
+  "tests/test_quant2_d02bc02_r2a_calendar.py::test_c02r2a_dual_source_not_executed_semantics",
+  "tests/test_quant2_d02bc02_r2a_calendar.py::test_c02r2a_fund_code_strict_and_identity",
+  "tests/test_quant2_d02bc02_r2a_calendar.py::test_c02r2a_coverage_span_and_unknown_cap",
+  "tests/test_quant2_d02bc02_r2a_calendar.py::test_c02r2a_coverage_span_http_422",
+  "tests/test_quant2_d02bc02_r2a_calendar.py::test_c02r2a_policy_same_instant_conflict_order_independent",
+  "tests/test_quant2_d02bc02_r2a_calendar.py::test_c02r2a_script_nodes_contract"
 )
 $script:NodesFile = Join-Path $script:HelperDir "required_nodes.txt"
 Set-Content -Path $script:NodesFile -Encoding ASCII `
@@ -1077,7 +1086,7 @@ try {
     -SimpleMatch "D02BC01_PG_TEST_URL"
   Assert-True ($null -ne $hitC01) `
     "C01 test file reads D02BC01_PG_TEST_URL"
-  Assert-True (@($script:RequiredNodes).Count -eq 166) "exactly 166 required D02-B-C02 nodes (134 prior + 13 C02 + 10 R1 + 9 R1-P1)"
+  Assert-True (@($script:RequiredNodes).Count -eq 175) "exactly 175 required D02-B-C02 nodes (166 prior + 9 R2a)"
   $dockerVer = Invoke-Native "docker version" "docker" @(
     "version", "--format", "{{.Server.Version}}")
   $script:DockerOk = $true

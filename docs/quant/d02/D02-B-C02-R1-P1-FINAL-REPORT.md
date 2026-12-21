@@ -24,7 +24,7 @@
   `97e7b51b4f2f4461cbf282d3683509067e975da9d5289a895cfa4717e783c9ca`
 - JUnit SHA256：
   `d1455d80839fd612a18a1497dcd974e12a5dec21abe4309572da3d8170364a3d`
-- Backend：732/732 PASS
+- Backend 全量 732/732 为开发环境证据（见下节），非 PC 实测项
 - Docker PostgreSQL 必测节点：166/166 PASS
 - Manifest 项目文件：201/201 PASS
 - Failures / Errors / Skipped：0 / 0 / 0

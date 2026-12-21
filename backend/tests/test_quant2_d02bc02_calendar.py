@@ -218,6 +218,20 @@ def policy(**kw):
     return gov.FundCalendarPolicy(**base)
 
 
+def seed_fund(db, code="110011"):
+    """R2a stricter identity gate fixture: evidenced fund+profile."""
+    from app.models import Quant2Fund, Quant2FundProfileVersion
+    if db.get(Quant2Fund, code) is None:
+        db.add(Quant2Fund(code=code, name="seed", source="test",
+                          fetched_at=T0))
+        db.flush()
+        db.add(Quant2FundProfileVersion(
+            fund_code=code, valid_from=date(2025, 1, 1), name="seed",
+            source="test", source_record_id=code,
+            raw_payload_hash="0" * 64, fetched_at=T0))
+        db.commit()
+
+
 def test_c02_fund_policy_pit_version_and_category_not_cycle(db_session_factory):
     v2 = policy(version=2, available_at=datetime(2026, 3, 1, tzinfo=UTC),
                 disclosure_cycle="T+2_evidenced")
@@ -243,6 +257,7 @@ def test_c02_fund_policy_pit_version_and_category_not_cycle(db_session_factory):
 
 def test_c02_fund_pause_and_open_vs_underlying(db_session_factory):
     with db_session_factory() as db:
+        seed_fund(db)
         _qualified(db, "SSE", [day(date(2026, 1, 5), True)], raw="sse-q")
         _qualified(db, "HKEX", [day(date(2026, 1, 5), True)], raw="hk-q")
         paused = policy(pause_events=((date(2026, 1, 5), date(2026, 1, 6), T0),))

@@ -88,6 +88,10 @@ def coverage(cutoff: datetime | None = None,
             and calendar_start > calendar_end:
         raise HTTPException(status_code=422,
                             detail="calendar_start must be <= calendar_end")
+    if calendar_start is not None and calendar_end is not None \
+            and (calendar_end - calendar_start).days > 3662:
+        raise HTTPException(status_code=422,
+                            detail="calendar range exceeds 3662 days")
     try:
         return svc.coverage_report(
             db, cutoff, rule_version=rule_version,

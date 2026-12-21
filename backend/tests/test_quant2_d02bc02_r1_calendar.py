@@ -13,7 +13,7 @@ from app.quant2.services import quality_governance_service as qsvc
 from tests.test_quant2_d01_calendar import day, ingest
 from tests.test_quant2_d02bc01_research_gate import _assert_isolated_pg_url
 from tests.test_quant2_d02bc02_calendar import (
-    CUT, T0, _lineage, _qualified, _qualified_sse, evidence, policy)
+    CUT, T0, _lineage, _qualified, _qualified_sse, evidence, policy, seed_fund)
 
 UTC = timezone.utc
 ROOT = Path(__file__).resolve().parents[2]
@@ -164,6 +164,7 @@ def test_c02r1_fund_policy_disqualifiers_enforced(db_session_factory):
         (policy(source=""), "policy_source_not_evidenced"),
     ]
     with db_session_factory() as db:
+        seed_fund(db)
         _qualified(db, "SSE", [day(date(2026, 1, 5), True)], raw="sse-q")
         _qualified(db, "HKEX", [day(date(2026, 1, 5), True)], raw="hk-q")
         for pol, problem in cases:

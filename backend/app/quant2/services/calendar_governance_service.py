@@ -34,6 +34,10 @@ ALL_VENUES = {**{m: {**v, "status": "REGISTERED"}
 OFFICIAL_DOMAINS_C02 = {**cal.OFFICIAL_DOMAINS,
                         **{m: v["domains"] for m, v in US_VENUES.items()}}
 PARSER_VERSION = "c02-calendar-evidence-v1"
+EVIDENCE_TYPES = ("ORIGINAL_DOCUMENT", "STRUCTURED_TRANSCRIPTION",
+                  "DYNAMIC_PAGE_SNAPSHOT", "THIRD_PARTY_REFERENCE")
+MAX_COVERAGE_SPAN_DAYS = 3662
+UNKNOWN_DAYS_RESPONSE_CAP = 366
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 
 
@@ -97,8 +101,7 @@ def validate_source_evidence(ev: SourceEvidence, *,
         problems.append("license_note_missing")
     if ev.parser_version != PARSER_VERSION:
         problems.append("parser_version_unregistered")
-    if ev.evidence_type not in ("ORIGINAL_DOCUMENT",
-                                 "STRUCTURED_TRANSCRIPTION"):
+    if ev.evidence_type not in EVIDENCE_TYPES:
         problems.append("evidence_type_unregistered")
     if ev.dynamic_page and ev.published_at is not None and \
             ev.published_evidence and "first_observed" in \
@@ -423,6 +426,13 @@ def dual_source_reconciliation(db: Session, *, market: str, year: int,
         "second_source_rejected_reason":
         "trading_calendar_domain_not_migrated_independence_blocked",
         "adjudication_required": conflict > 0,
+        # R2a: unproven independence means reconciliation was NOT
+        # executed; agree=0/conflict=0 must never read as agreement.
+        "reconciliation_executed": independent,
+        "reconciliation_status": "EXECUTED" if independent
+        else "NOT_EXECUTED_INDEPENDENCE_UNPROVEN",
+        "second_observed_dates": len(_source_rows(
+            db, market, year, second_source, cutoff)),
     }
 
 
@@ -488,7 +498,7 @@ def policy_problems(policy: FundCalendarPolicy, *, on: date,
     cutoff = cal._aware(as_of_cutoff)
     problems = []
     if not isinstance(policy.fund_code, str) \
-            or not _FUND_CODE.match(policy.fund_code.strip()):
+            or not _FUND_CODE.match(policy.fund_code):
         problems.append("policy_fund_code_invalid")
     if fund_code is not None and policy.fund_code != fund_code:
         problems.append("policy_fund_code_mismatch")
@@ -546,7 +556,16 @@ def select_fund_policy(policies, *, fund_code: str, on: date,
                                     fund_code=fund_code)]
     if not cands:
         return None
-    return max(cands, key=lambda p: (cal._as_utc(p.available_at), p.version))
+    # Deterministic, order-independent selection (R2a): highest
+    # available_at, then highest version. Same instant + same
+    # version + differing content is an unorderable conflict:
+    # reject all of them, never pick by input order.
+    top_key = max((cal._as_utc(p.available_at), p.version) for p in cands)
+    top = [p for p in cands
+           if (cal._as_utc(p.available_at), p.version) == top_key]
+    if len({repr(sorted(p.__dict__.items())) for p in top}) > 1:
+        return None
+    return top[0]
 
 
 def fund_open_decision(db: Session, *, policy: FundCalendarPolicy | None,
@@ -567,6 +586,16 @@ def fund_open_decision(db: Session, *, policy: FundCalendarPolicy | None,
         return {"status": "UNKNOWN", "is_open": None,
                 "reason": "policy_not_qualified",
                 "policy_problems": problems,
+                "disclosure_cycle": None}
+    # R2a: identity existence + historical validity at decision
+    # point; a policy alone never evidences the fund itself.
+    identity = fund_identity_status(db, fund_code=policy.fund_code,
+                                    on=day)
+    if identity["status"] != "EVIDENCED":
+        return {"status": "UNKNOWN", "is_open": None,
+                "reason": "fund_identity_not_evidenced",
+                "fund_code": policy.fund_code,
+                "identity": identity,
                 "disclosure_cycle": None}
     for start, end, avail in policy.pause_events:
         if start <= day <= end and avail is not None \
@@ -608,6 +637,13 @@ def coverage_denominator(db: Session, *, market: str, start: date,
                 "reason": "invalid_date_range",
                 "global_quality_pass": False,
                 "formal_research_gate": "BLOCKED"}
+    if (end - start).days > MAX_COVERAGE_SPAN_DAYS:
+        return {"market": market, "denominator_status": "UNKNOWN",
+                "expected_open_days": None,
+                "reason": "date_range_too_large",
+                "max_span_days": MAX_COVERAGE_SPAN_DAYS,
+                "global_quality_pass": False,
+                "formal_research_gate": "BLOCKED"}
     if market not in cal.MARKETS:
         return {"market": market, "denominator_status": "UNKNOWN",
                 "expected_open_days": None,
@@ -624,7 +660,11 @@ def coverage_denominator(db: Session, *, market: str, start: date,
                                 "(authoritative_only)"}
     if unknown:
         return {"market": market, "denominator_status": "UNKNOWN",
-                "expected_open_days": None, "unknown_days": unknown,
+                "expected_open_days": None,
+                "unknown_days": unknown[:UNKNOWN_DAYS_RESPONSE_CAP],
+                "unknown_days_count": len(unknown),
+                "unknown_days_truncated":
+                    len(unknown) > UNKNOWN_DAYS_RESPONSE_CAP,
                 "reason": "authoritative_calendar_incomplete",
                 "scope": scope, "global_quality_pass": False,
                 "formal_research_gate": "BLOCKED"}
@@ -636,3 +676,232 @@ def coverage_denominator(db: Session, *, market: str, start: date,
             "partial_denominator_only": True,
             "global_quality_pass": False,
             "formal_research_gate": "BLOCKED"}
+
+
+# --- R2a: controlled original-evidence store (no new tables). ---
+# Content-addressed, immutable, filesystem-backed; reuses D01
+# announcement review semantics. Registration/review/upgrade to
+# VERIFIED remains an owner-approved act: this store never
+# self-reviews and never grants formal admission by itself.
+VENUE_ADMISSION_DESIGN = {
+    "BSE": {"institution": "北京证券交易所",
+            "domains": ["bse.cn", "www.bse.cn"],
+            "registry_status": "UNVERIFIED_OFFICIAL",
+            "plan": "2026 official notice original bytes + owner "
+                    "reviewer approval, then registry upgrade PR",
+            "pending_approvals": ["real_collection",
+                                  "reviewer_roster",
+                                  "registry_upgrade"]},
+    "NASDAQ": {"institution": "Nasdaq Stock Market",
+               "domains": ["nasdaq.com", "www.nasdaq.com"],
+               "registry_status": "BLOCKED_NOT_REGISTERED",
+               "plan": "dynamic holiday page = DYNAMIC_PAGE_SNAPSHOT "
+                       "(first_observed only); formal notice/PDF "
+                       "preferred for ORIGINAL_DOCUMENT",
+               "pending_approvals": ["real_collection",
+                                     "reviewer_roster",
+                                     "registry_upgrade",
+                                     "us_market_scope"]},
+    "NYSE": {"institution": "New York Stock Exchange",
+             "domains": ["nyse.com", "www.nyse.com"],
+             "registry_status": "BLOCKED_NOT_REGISTERED",
+             "plan": "locate official annual calendar body/PDF; "
+                     "observed page shell is not evidence of dates",
+             "pending_approvals": ["real_collection",
+                                   "reviewer_roster",
+                                   "registry_upgrade",
+                                   "us_market_scope"]},
+}
+
+
+@dataclass(frozen=True)
+class OriginalEvidenceRecord:
+    sha256: str
+    evidence_type: str
+    market: str
+    institution: str
+    source_url: str
+    notice_no: str | None
+    coverage_start: date
+    coverage_end: date
+    published_at: datetime | None
+    first_observed_at: datetime
+    review_status: str = "PENDING"      # PENDING/VERIFIED/REJECTED
+    reviewed_by: str | None = None
+    reviewed_at: datetime | None = None
+    revision_of: str | None = None      # sha256 of predecessor
+    parser_version: str = PARSER_VERSION
+    license_scope: str = ""
+
+    @property
+    def available_at(self) -> datetime | None:
+        """PIT availability: never before first observation or the
+        review decision; unreviewed/rejected has none. Backfill
+        never backdates: first_observed_at is server-observed."""
+        if self.review_status != "VERIFIED" or self.reviewed_at is None:
+            return None
+        return max(cal._as_utc(self.first_observed_at),
+                   cal._as_utc(self.reviewed_at))
+
+
+class OriginalEvidenceStore:
+    """Immutable content-addressed store under a controlled root
+    (outside the Git worktree in production use). Same bytes +
+    same identity dedupe; same identity + different bytes is a
+    new version linked by revision_of, never an overwrite."""
+
+    def __init__(self, root):
+        from pathlib import Path
+        self.root = Path(root)
+        self.root.mkdir(parents=True, exist_ok=True)
+        self._records: dict[str, OriginalEvidenceRecord] = {}
+
+    def _path(self, sha: str):
+        return self.root / sha[:2] / sha
+
+    def put(self, data: bytes, *, evidence_type: str, market: str,
+            institution: str, source_url: str, notice_no,
+            coverage_start: date, coverage_end: date,
+            published_at, first_observed_at: datetime,
+            revision_of=None, license_scope: str = "",
+            parser_version: str = PARSER_VERSION):
+        if evidence_type not in EVIDENCE_TYPES:
+            raise ValueError("evidence_type_unregistered")
+        if not data:
+            raise ValueError("original_bytes_missing")
+        if first_observed_at.tzinfo is None:
+            raise ValueError("first_observed_at_naive")
+        if evidence_type == "DYNAMIC_PAGE_SNAPSHOT" \
+                and published_at is not None:
+            raise ValueError(
+                "dynamic_snapshot_published_at_must_be_unknown")
+        sha = hashlib.sha256(data).hexdigest()  # server-computed
+        existing = self._records.get(sha)
+        if existing is not None:
+            if (existing.market, existing.source_url,
+                    existing.evidence_type) != (market, source_url,
+                                                evidence_type):
+                raise ValueError("same_bytes_identity_conflict")
+            return existing, False       # dedupe, immutable
+        path = self._path(sha)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if path.exists():
+            if hashlib.sha256(path.read_bytes()).hexdigest() != sha:
+                raise ValueError("stored_original_tampered")
+        else:
+            path.write_bytes(data)
+            path.chmod(0o444)
+        rec = OriginalEvidenceRecord(
+            sha256=sha, evidence_type=evidence_type, market=market,
+            institution=institution, source_url=source_url,
+            notice_no=notice_no, coverage_start=coverage_start,
+            coverage_end=coverage_end, published_at=published_at,
+            first_observed_at=first_observed_at,
+            revision_of=revision_of, license_scope=license_scope,
+            parser_version=parser_version)
+        self._records[sha] = rec
+        return rec, True
+
+    def verify(self, sha: str) -> dict:
+        rec = self._records.get(sha)
+        if rec is None:
+            return {"sha256": sha, "status": "MISSING_RECORD",
+                    "admissible": False}
+        path = self._path(sha)
+        if not path.exists():
+            return {"sha256": sha, "status": "MISSING_ORIGINAL",
+                    "admissible": False}
+        if hashlib.sha256(path.read_bytes()).hexdigest() != sha:
+            return {"sha256": sha, "status": "TAMPERED",
+                    "admissible": False}
+        admissible = (rec.evidence_type == "ORIGINAL_DOCUMENT"
+                      and rec.review_status == "VERIFIED"
+                      and rec.available_at is not None)
+        return {"sha256": sha, "status": "INTACT",
+                "evidence_type": rec.evidence_type,
+                "review_status": rec.review_status,
+                "available_at": rec.available_at.isoformat()
+                if rec.available_at else None,
+                "admissible": admissible,
+                "reason": None if admissible else
+                "transcription_dynamic_thirdparty_or_unreviewed_"
+                "never_original_admission"}
+
+    def version_chain(self, sha: str) -> list[str]:
+        chain, seen, cur = [], set(), sha
+        while cur and cur in self._records and cur not in seen:
+            seen.add(cur)
+            chain.append(cur)
+            cur = self._records[cur].revision_of
+        return chain
+
+
+def calendar_lineage_migration_audit() -> dict:
+    """R2a necessity judgement: TRADING_CALENDAR is absent from
+    B05 DATA_DOMAINS/EVIDENCE_DOMAINS and from the DB CHECK
+    ck_q2_lineage_domain / ck_q2_xsrc_domain, so a service-layer
+    enum alone cannot persist it. A migration (CHECK extension)
+    is required and awaits owner approval; until then lineage
+    registration stays BLOCKED with zero writes."""
+    from app.quant2.services import cross_source_service as xs
+    return {
+        "data_domains": list(xs.DATA_DOMAINS),
+        "evidence_domains": list(xs.EVIDENCE_DOMAINS),
+        "trading_calendar_in_data_domains":
+            "TRADING_CALENDAR" in xs.DATA_DOMAINS,
+        "db_check_constraints": ["ck_q2_lineage_domain",
+                                 "ck_q2_xsrc_domain"],
+        "migration_required": True,
+        "migration_scope": "extend domain CHECKs + service enums; "
+                           "no new table strictly required",
+        "status": "BLOCKED_PENDING_OWNER_MIGRATION_APPROVAL",
+        "unknown_domain_pollution": False,
+    }
+
+
+def assess_calendar_independence(*, left_provider: str,
+                                 right_provider: str,
+                                 left_upstream: str | None,
+                                 right_upstream: str | None,
+                                 authorization_left: str = "UNKNOWN",
+                                 authorization_right: str = "UNKNOWN",
+                                 evidenced: bool = False) -> dict:
+    """Independence is never manufactured by a caller flag, alias
+    or authorization state; without the formal domain + verifiable
+    lineage evidence it stays UNKNOWN (R2a)."""
+    reasons = ["trading_calendar_domain_not_migrated"]
+    if left_provider == right_provider:
+        reasons.append("same_provider_alias")
+    if left_upstream and left_upstream == right_upstream:
+        reasons.append("same_upstream")
+    if not left_upstream or not right_upstream:
+        reasons.append("upstream_unproven")
+    return {"independence_status": "UNKNOWN",
+            "independent": False, "reasons": reasons,
+            "caller_evidenced_ignored": True,
+            "authorization": {"left": authorization_left,
+                              "right": authorization_right},
+            "authorization_is_not_independence": True}
+
+
+def fund_identity_status(db: Session, *, fund_code: str,
+                         on: date) -> dict:
+    """Existence + historical validity from profile versions;
+    absence stays UNKNOWN, never inferred from the policy."""
+    from app.models import Quant2Fund, Quant2FundProfileVersion
+    if not isinstance(fund_code, str) \
+            or not _FUND_CODE.match(fund_code):
+        return {"status": "INVALID_CODE", "fund_code": fund_code}
+    fund = db.get(Quant2Fund, fund_code)
+    if fund is None:
+        return {"status": "UNKNOWN_NOT_EVIDENCED",
+                "fund_code": fund_code}
+    versions = db.scalars(select(Quant2FundProfileVersion).where(
+        Quant2FundProfileVersion.fund_code == fund_code)).all()
+    valid = [v for v in versions if v.valid_from <= on
+             and (v.valid_to is None or on < v.valid_to)]
+    return {"status": "EVIDENCED" if valid else
+            "EXISTS_NO_PROFILE_VERSION_ON_DATE",
+            "fund_code": fund_code,
+            "profile_versions": len(versions),
+            "valid_on_date": bool(valid)}

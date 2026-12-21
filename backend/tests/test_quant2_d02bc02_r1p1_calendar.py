@@ -18,7 +18,7 @@ from app.quant2.services import calendar_service as cal
 from app.quant2.services import quality_governance_service as qsvc
 from tests.test_quant2_d01_calendar import day, ingest
 from tests.test_quant2_d02bc02_calendar import (
-    CUT, T0, _qualified, _qualified_sse, evidence, policy)
+    CUT, T0, _qualified, _qualified_sse, evidence, policy, seed_fund)
 from tests.test_quant2_d02bc02_r1_calendar import _evidence_dir, _script_text
 
 UTC = timezone.utc
@@ -166,6 +166,7 @@ def test_c02r1p1_evidence_verdict_requires_registered_binding(
 def test_c02r1p1_fund_open_requires_authority_admitted_rows(
         db_session_factory):
     with db_session_factory() as db:
+        seed_fund(db)
         # Third-party rows say both markets open: never OPEN.
         ingest(db, days=[day(date(2026, 1, 5), True)], raw="sina")
         ingest(db, market="HKEX", source="hkex_official_notice",
