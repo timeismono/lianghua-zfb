@@ -32,13 +32,13 @@ EVIDENCE_FILES = (
 
 def test_c02r1p1_docker_evidence_context_contract():
     s = _script_text()
-    # All four files collected, manifest-must, hash-verified, mounted.
+    # All six files collected (4 evidence + 2 R2a-R1-P1 scripts), manifest-must, hash-verified, mounted.
     for rel in EVIDENCE_FILES:
         assert s.count(rel) >= 3, rel  # whitelist + must + context
     assert "New-C02EvidenceContext" in s
     assert "Export-GitBlobBinary $rel $dst" in s
     assert "c02 evidence context hash matches manifest" in s
-    assert "c02 evidence context file set exactly equals the four" in s
+    assert "c02 evidence context file set exactly equals the six" in s
     assert "c02-evidence-ctx" in s
     assert ":/accept-c02-evidence:ro" in s
     assert '"D02BC02_EVIDENCE_DIR=/accept-c02-evidence"' in s

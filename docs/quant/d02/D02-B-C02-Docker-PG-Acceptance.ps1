@@ -1,5 +1,5 @@
 # D02-B-C02 Docker PostgreSQL acceptance (owner PC, PS 5.1)
-# Stage: D02-B-C02 + R1 + R1-P1 + R2a + R2a-R1 (134 prior + 13 C02 + 10 R1 + 9 R1-P1 + 9 R2a + 12 R2a-R1 = 187 nodes)
+# Stage: D02-B-C02 + R1 + R1-P1 + R2a + R2a-R1 + R2a-R1-P1 (187 prior + 10 R2a-R1-P1 = 197 nodes)
 # DOCKER_POSTGRESQL_GATE=BLOCKED / NOT_RUN until run on the owner PC
 # and the log is returned. Embedded pgserver does NOT substitute:
 # the test image deliberately does not install pgserver, so an
@@ -620,7 +620,17 @@ $script:RequiredNodes = @(
   "tests/test_quant2_d02bc02_r2ar1_calendar.py::test_c02r2ar1_store_restart_recovers_records_chain_review",
   "tests/test_quant2_d02bc02_r2ar1_calendar.py::test_c02r2ar1_store_idempotent_identity_and_review_binding",
   "tests/test_quant2_d02bc02_r2ar1_calendar.py::test_c02r2ar1_store_crash_tamper_missing_recovery",
-  "tests/test_quant2_d02bc02_r2ar1_calendar.py::test_c02r2ar1_script_nodes_contract"
+  "tests/test_quant2_d02bc02_r2ar1_calendar.py::test_c02r2ar1_script_nodes_contract",
+  "tests/test_quant2_d02bc02_r2ar1p1_calendar.py::test_c02r2ar1p1_index_missing_newline_kept_append_restarts",
+  "tests/test_quant2_d02bc02_r2ar1p1_calendar.py::test_c02r2ar1p1_index_incomplete_tail_and_empty",
+  "tests/test_quant2_d02bc02_r2ar1p1_calendar.py::test_c02r2ar1p1_index_nonfinal_and_terminated_corrupt_refused",
+  "tests/test_quant2_d02bc02_r2ar1p1_calendar.py::test_c02r2ar1p1_review_trusted_context_separation",
+  "tests/test_quant2_d02bc02_r2ar1p1_calendar.py::test_c02r2ar1p1_verify_five_states_never_admissible",
+  "tests/test_quant2_d02bc02_r2ar1p1_calendar.py::test_c02r2ar1p1_two_instances_interleaved_serialized",
+  "tests/test_quant2_d02bc02_r2ar1p1_calendar.py::test_c02r2ar1p1_second_writer_rejected_while_lock_held",
+  "tests/test_quant2_d02bc02_r2ar1p1_calendar.py::test_c02r2ar1p1_multiprocess_concurrent_writers",
+  "tests/test_quant2_d02bc02_r2ar1p1_calendar.py::test_c02r2ar1p1_writer_crash_lock_released_restart",
+  "tests/test_quant2_d02bc02_r2ar1p1_calendar.py::test_c02r2ar1p1_business_db_script_identity_contract"
 )
 $script:NodesFile = Join-Path $script:HelperDir "required_nodes.txt"
 Set-Content -Path $script:NodesFile -Encoding ASCII `
@@ -663,7 +673,9 @@ function Test-CandidatePath($Rel) {
                       "docs/quant/d02/evidence/nasdaq-2026-holiday-schedule.txt",
                       "docs/quant/d02/evidence/nyse-hours-calendars-observed.txt",
                       "backend/app/quant2/services/calendar_governance_service.py",
-                      "docs/quant/d02/D02-B-C02-Docker-PG-Acceptance.ps1")) {
+                      "docs/quant/d02/D02-B-C02-Docker-PG-Acceptance.ps1",
+                 "docs/quant/d02/D02-B-C02-R2A-R1-Business-DB-ReadOnly-Verify.ps1",
+                 "docs/quant/d02/D02-B-C02-R2A-R1-P1-Business-DB-Verify-SelfTest.ps1")) {
     return $true
   }
   return $false
@@ -775,12 +787,16 @@ function Build-Manifest {
                       "backend/tests/test_quant2_d02bc02_r1p1_calendar.py",
                       "backend/tests/test_quant2_d02bc02_r2a_calendar.py",
                       "backend/tests/test_quant2_d02bc02_r2ar1_calendar.py",
+                      "backend/tests/test_quant2_d02bc02_r2ar1p1_calendar.py",
+                      "docs/quant/d02/D02-B-C02-R2A-R1-Business-DB-ReadOnly-Verify.ps1",
+                      "docs/quant/d02/D02-B-C02-R2A-R1-P1-Business-DB-Verify-SelfTest.ps1",
                       "docs/quant/d02/D02-B-C02-R1-EVIDENCE-INDEX.md",
                       "docs/quant/d02/evidence/bse-2026-notice-200027428.txt",
                       "docs/quant/d02/evidence/nasdaq-2026-holiday-schedule.txt",
                       "docs/quant/d02/evidence/nyse-hours-calendars-observed.txt",
                       "backend/app/quant2/services/calendar_governance_service.py",
-                      "docs/quant/d02/D02-B-C02-Docker-PG-Acceptance.ps1")) {
+                      "docs/quant/d02/D02-B-C02-Docker-PG-Acceptance.ps1",
+                 "docs/quant/d02/D02-B-C02-R2A-R1-P1-Business-DB-Verify-SelfTest.ps1")) {
     $found = $false
     foreach ($line in $lines) {
       if ($line.EndsWith("  " + $must)) { $found = $true }
@@ -976,7 +992,7 @@ function New-EvidenceContext {
 }
 
 function New-C02EvidenceContext {
-  # R1-P1 P0-01: the four C02 document-evidence files enter a
+  # R1-P1 P0-01 + R2a-R1-P1: six C02 evidence/script files enter a
   # controlled, read-only context OUTSIDE the Git work tree,
   # collected ONLY as binary blobs from the locked candidate
   # commit, each verified against the candidate manifest SHA256,
@@ -998,7 +1014,9 @@ function New-C02EvidenceContext {
     "docs/quant/d02/D02-B-C02-R1-EVIDENCE-INDEX.md",
     "docs/quant/d02/evidence/bse-2026-notice-200027428.txt",
     "docs/quant/d02/evidence/nasdaq-2026-holiday-schedule.txt",
-    "docs/quant/d02/evidence/nyse-hours-calendars-observed.txt")
+    "docs/quant/d02/evidence/nyse-hours-calendars-observed.txt",
+    "docs/quant/d02/D02-B-C02-R2A-R1-Business-DB-ReadOnly-Verify.ps1",
+    "docs/quant/d02/D02-B-C02-R2A-R1-P1-Business-DB-Verify-SelfTest.ps1")
   foreach ($rel in $files) {
     Assert-True ($manifest.ContainsKey($rel)) `
       ("manifest contains c02 evidence file " + $rel)
@@ -1014,10 +1032,12 @@ function New-C02EvidenceContext {
   $expectedSet = @("D02-B-C02-R1-EVIDENCE-INDEX.md",
     "evidence/bse-2026-notice-200027428.txt",
     "evidence/nasdaq-2026-holiday-schedule.txt",
-    "evidence/nyse-hours-calendars-observed.txt")
+    "evidence/nyse-hours-calendars-observed.txt",
+    "D02-B-C02-R2A-R1-Business-DB-ReadOnly-Verify.ps1",
+    "D02-B-C02-R2A-R1-P1-Business-DB-Verify-SelfTest.ps1")
   Assert-True ((@($actual | Sort-Object) -join "`n") -eq `
     (@($expectedSet | Sort-Object) -join "`n")) `
-    "c02 evidence context file set exactly equals the four manifest evidence files"
+    "c02 evidence context file set exactly equals the six manifest evidence files"
   Log-Line ("c02_evidence_context_files=" + @($actual).Count)
   $script:C02EvidenceMount = $ctx + ":/accept-c02-evidence:ro"
 }
@@ -1100,7 +1120,7 @@ try {
     -SimpleMatch "D02BC01_PG_TEST_URL"
   Assert-True ($null -ne $hitC01) `
     "C01 test file reads D02BC01_PG_TEST_URL"
-  Assert-True (@($script:RequiredNodes).Count -eq 187) "exactly 187 required D02-B-C02 nodes (175 prior + 12 R2a-R1)"
+  Assert-True (@($script:RequiredNodes).Count -eq 197) "exactly 197 required D02-B-C02 nodes (187 prior + 10 R2a-R1-P1)"
   $dockerVer = Invoke-Native "docker version" "docker" @(
     "version", "--format", "{{.Server.Version}}")
   $script:DockerOk = $true

@@ -13,6 +13,22 @@ from tests.test_quant2_d02bc02_calendar import CUT, T0, policy, seed_fund
 UTC = timezone.utc
 
 
+SUBMITTER = gov.AuthenticatedPrincipal(
+    principal_id="collector-1", authenticated=True,
+    auth_method="session", roles=frozenset({"evidence_submitter"}))
+REVIEWER = gov.AuthenticatedPrincipal(
+    principal_id="owner", authenticated=True,
+    auth_method="owner_console",
+    roles=frozenset({gov.REVIEWER_ROLE}))
+
+
+def _review(store, sha, decision="VERIFIED",
+            at=datetime(2026, 12, 21, tzinfo=UTC), ctx=None):
+    return store.review(sha, decision=decision,
+                        reviewer_context=ctx or REVIEWER,
+                        clock=lambda: at)
+
+
 def _put(store, data=b"notice-bytes", **kw):
     base = dict(evidence_type="ORIGINAL_DOCUMENT", market="BSE",
                 institution="北京证券交易所",
@@ -22,7 +38,8 @@ def _put(store, data=b"notice-bytes", **kw):
                 coverage_end=date(2026, 12, 31),
                 published_at=datetime(2025, 12, 22, tzinfo=UTC),
                 first_observed_at=datetime(2026, 12, 20, tzinfo=UTC),
-                license_scope="official public notice, personal research")
+                license_scope="official public notice, personal research",
+                submitter_context=SUBMITTER)
     base.update(kw)
     return store.put(data, **base)
 
@@ -202,4 +219,4 @@ def test_c02r2a_script_nodes_contract():
     from tests.test_quant2_d02bc02_r1_calendar import _script_text
     s = _script_text()
     assert "test_quant2_d02bc02_r2a_calendar.py" in s
-    assert "exactly 187 required" in s
+    assert "exactly 197 required" in s

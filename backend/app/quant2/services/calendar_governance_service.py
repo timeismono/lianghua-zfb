@@ -738,6 +738,34 @@ VENUE_ADMISSION_DESIGN = {
 }
 
 
+REVIEWER_ROLE = "evidence_reviewer"
+TRUSTED_AUTH_METHODS = ("session", "oidc", "mtls", "owner_console")
+
+
+@dataclass(frozen=True)
+class AuthenticatedPrincipal:
+    """Trusted authentication context (R2a-R1-P1 P1-01).
+
+    Constructed ONLY at the authentication boundary (session /
+    OIDC / mTLS / owner console) after credential verification;
+    service code must never build one from caller-supplied
+    strings. A bare reviewer name string is not an identity and
+    is rejected by review()."""
+    principal_id: str
+    authenticated: bool
+    auth_method: str
+    roles: frozenset = frozenset()
+
+    def require_reviewer(self) -> None:
+        if not self.authenticated or not str(
+                self.principal_id or "").strip():
+            raise ValueError("reviewer_not_authenticated")
+        if self.auth_method not in TRUSTED_AUTH_METHODS:
+            raise ValueError("reviewer_auth_method_untrusted")
+        if REVIEWER_ROLE not in self.roles:
+            raise ValueError("reviewer_role_missing")
+
+
 @dataclass(frozen=True)
 class OriginalEvidenceRecord:
     sha256: str
@@ -756,6 +784,7 @@ class OriginalEvidenceRecord:
     revision_of: str | None = None      # sha256 of predecessor
     parser_version: str = PARSER_VERSION
     license_scope: str = ""
+    submitted_by: str | None = None  # authenticated submitter id
 
     @property
     def available_at(self) -> datetime | None:
@@ -769,33 +798,40 @@ class OriginalEvidenceRecord:
 
 
 class OriginalEvidenceStore:
-    """Immutable content-addressed store under a controlled root
-    (outside the Git worktree in production use), with a
-    PERSISTENT append-only metadata index (R2a-R1 P1-01).
+    """Immutable content-addressed store, persistent index.
 
-    Layout: originals at sha256[:2]/sha256 (read-only), metadata
-    events in index.jsonl (one canonical-JSON event per line,
-    each carrying record_hash = SHA256 of its canonical payload).
-    put() writes+fsyncs the original first, then appends+fsyncs
-    the index event; review() appends a review event. A fresh
-    instance replays the index, so records, revision chains and
-    review bindings survive restart. Crash recovery: a torn
-    FINAL index line (interrupted append) is ignored and counted
-    in recovery_report; a corrupt/tampered non-final line or a
-    record_hash mismatch refuses to load. An original file with
-    no index event (crash between the two writes) is an orphan:
-    never admissible, and re-put of the same bytes+identity
-    adopts it only after hash verification. Same bytes + same
-    identity dedupe idempotently; same bytes + different
-    identity is rejected; a repeat claiming an EARLIER
-    first_observed_at than stored is rejected (no backdating).
-    Single-writer assumption: multi-process/production use needs
-    the DB/object-store migration design (docs only this round).
+    R2a-R1-P1 trust boundary (honest scope): the append-only
+    hash-chained index is tamper-EVIDENT against accidental
+    corruption and naive edits, NOT tamper-proof. Anyone with
+    write access to the root can rewrite the whole chain or
+    truncate the tail and recompute hashes; there is no
+    signature and no independent anchor in this round, so
+    evidence integrity stays PARTIAL and this store NEVER
+    grants AUTHORITY_ADMITTED / FORMAL_RESEARCH_ELIGIBLE /
+    admissible=True. Formal admission is D01 only. Production
+    hardening (DB/object-store with WORM retention, KMS-backed
+    signing via mature libraries, independent audit anchoring,
+    ACLs, backup/restore drills) is design-only, unapproved.
+
+    Crash recovery (P0-01): a complete, hash-valid final line
+    missing only its trailing newline is KEPT and the boundary
+    is repaired (newline appended, flush+fsync) -- never lost,
+    never glued to the next append. An incomplete final line
+    (interrupted append) is truncated+fsynced and counted.
+    Corruption on any non-final line, or a newline-terminated
+    corrupt final line, refuses to load: never silently ignored.
+
+    Single-writer enforcement (P1-03): every mutation runs
+    under a cross-process advisory file lock (flock/msvcrt)
+    with a bounded wait, and re-reads the on-disk index under
+    that lock before writing, so a stale second instance is
+    refreshed/serialised instead of forking the hash chain.
     """
 
     INDEX_NAME = "index.jsonl"
+    LOCK_NAME = ".writer.lock"
 
-    def __init__(self, root):
+    def __init__(self, root, *, writer_lock_timeout: float = 5.0):
         import json
         import threading
         from pathlib import Path
@@ -803,10 +839,92 @@ class OriginalEvidenceStore:
         self._lock = threading.Lock()
         self.root = Path(root)
         self.root.mkdir(parents=True, exist_ok=True)
+        self._writer_lock_timeout = writer_lock_timeout
         self._records: dict[str, OriginalEvidenceRecord] = {}
-        self._last_event_hash = ""  # hash-chain head (tamper-evident)
+        self._last_event_hash = ""
+        self._index_fingerprint = None
         self.recovery_report = {"events_replayed": 0,
                                 "torn_tail_lines_ignored": 0,
+                                "boundary_repaired_missing_newline": 0,
+                                "orphan_originals": []}
+        with self._writer_lock():
+            self._replay_index()
+            self._scan_orphans()
+
+    # -- cross-process single-writer lock ----------------------
+    def _writer_lock(self):
+        import contextlib
+        import os
+        import time
+
+        @contextlib.contextmanager
+        def _held():
+            fh = open(self.root / self.LOCK_NAME, "a+b")
+            try:
+                deadline = time.monotonic() + \
+                    self._writer_lock_timeout
+                while True:
+                    try:
+                        if os.name == "nt":
+                            import msvcrt
+                            fh.seek(0)
+                            msvcrt.locking(fh.fileno(),
+                                           msvcrt.LK_NBLCK, 1)
+                        else:
+                            import fcntl
+                            fcntl.flock(fh.fileno(),
+                                        fcntl.LOCK_EX
+                                        | fcntl.LOCK_NB)
+                        break
+                    except OSError:
+                        if time.monotonic() >= deadline:
+                            raise ValueError(
+                                "evidence_store_writer_lock_timeout"
+                                "_second_writer_rejected")
+                        time.sleep(0.02)
+                try:
+                    yield
+                finally:
+                    try:
+                        if os.name == "nt":
+                            import msvcrt
+                            fh.seek(0)
+                            msvcrt.locking(fh.fileno(),
+                                           msvcrt.LK_UNLCK, 1)
+                        else:
+                            import fcntl
+                            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+                    except OSError:
+                        pass
+            finally:
+                fh.close()
+        return _held()
+
+    def _fsync_dir(self) -> None:
+        import os
+        if os.name == "nt":
+            return
+        fd = os.open(str(self.root), os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+    def _refresh_locked(self) -> None:
+        """Under the writer lock: if another instance/process
+        changed the index since we loaded it, reload fully so
+        this (stale) instance serialises on current disk state
+        instead of forking the chain."""
+        raw = (self._index_path.read_bytes()
+               if self._index_path.exists() else b"")
+        fp = (len(raw), hashlib.sha256(raw).hexdigest())
+        if fp == self._index_fingerprint:
+            return
+        self._records = {}
+        self._last_event_hash = ""
+        self.recovery_report = {"events_replayed": 0,
+                                "torn_tail_lines_ignored": 0,
+                                "boundary_repaired_missing_newline": 0,
                                 "orphan_originals": []}
         self._replay_index()
         self._scan_orphans()
@@ -823,12 +941,19 @@ class OriginalEvidenceStore:
                           ensure_ascii=False, separators=(",", ":"))
 
     def _append_event(self, payload: dict) -> None:
+        """Caller must hold the writer lock and have refreshed."""
         import os
+        if self._index_path.exists():
+            raw = self._index_path.read_bytes()
+            if raw and not raw.endswith(b"\n"):
+                # Defensive: replay repairs this; if it somehow
+                # persists, restore the record boundary before
+                # appending so events never glue together.
+                with open(self._index_path, "ab") as fh:
+                    fh.write(b"\n")
+                    fh.flush()
+                    os.fsync(fh.fileno())
         payload = dict(payload)
-        # Hash chain: each event links to the previous event's
-        # hash, so deleting/reordering a non-final line breaks
-        # verification on replay (tail truncation remains a
-        # backup/anchoring concern, documented in the design).
         payload["prev"] = self._last_event_hash
         payload["record_hash"] = hashlib.sha256(
             self._canonical(payload).encode("utf-8")).hexdigest()
@@ -837,7 +962,11 @@ class OriginalEvidenceStore:
             fh.write(line)
             fh.flush()
             os.fsync(fh.fileno())
+        self._fsync_dir()
         self._last_event_hash = payload["record_hash"]
+        raw = self._index_path.read_bytes()
+        self._index_fingerprint = (
+            len(raw), hashlib.sha256(raw).hexdigest())
 
     @staticmethod
     def _record_payload(rec: OriginalEvidenceRecord) -> dict:
@@ -854,7 +983,8 @@ class OriginalEvidenceStore:
                     cal._as_utc(rec.first_observed_at).isoformat(),
                 "revision_of": rec.revision_of,
                 "parser_version": rec.parser_version,
-                "license_scope": rec.license_scope}
+                "license_scope": rec.license_scope,
+                "submitted_by": rec.submitted_by}
 
     @staticmethod
     def _record_from_payload(pl: dict) -> OriginalEvidenceRecord:
@@ -870,22 +1000,29 @@ class OriginalEvidenceStore:
             first_observed_at=_dt(pl["first_observed_at"]),
             revision_of=pl["revision_of"],
             parser_version=pl["parser_version"],
-            license_scope=pl["license_scope"])
+            license_scope=pl["license_scope"],
+            submitted_by=pl.get("submitted_by"))
 
     def _replay_index(self) -> None:
+        import os
         if not self._index_path.exists():
+            self._index_fingerprint = (0, hashlib.sha256(b"").hexdigest())
             return
         raw = self._index_path.read_bytes()
         if not raw:
+            self._index_fingerprint = (0, hashlib.sha256(b"").hexdigest())
             return
         terminated = raw.endswith(b"\n")
         lines = raw.split(b"\n")
         if lines and lines[-1] == b"":
-            lines.pop()  # trailing newline of last complete event
+            lines.pop()
+        offset = 0
         for i, blob in enumerate(lines):
             is_last = i == len(lines) - 1
             try:
                 pl = self._json.loads(blob.decode("utf-8"))
+                if not isinstance(pl, dict):
+                    raise ValueError("index_event_not_object")
                 claimed = pl.pop("record_hash")
                 actual = hashlib.sha256(
                     self._canonical(pl).encode("utf-8")).hexdigest()
@@ -895,26 +1032,44 @@ class OriginalEvidenceStore:
                     raise ValueError("index_hash_chain_broken")
             except Exception:
                 if is_last and not terminated:
-                    # Interrupted append (no trailing newline):
-                    # the event never completed, so it never
-                    # happened. Truncate the torn tail so later
-                    # appends stay well-formed; originals it may
-                    # reference stay orphans (inadmissible). A
-                    # newline-terminated corrupt line is tamper,
-                    # never silently ignored.
-                    import os
-                    good = len(raw) - len(blob)
+                    # Incomplete final line: interrupted append,
+                    # the event never completed. Truncate the
+                    # torn tail (flush+fsync) so later appends
+                    # stay well-formed. Non-final corruption and
+                    # newline-terminated corruption fall through
+                    # to refusal below -- never silently ignored.
                     with open(self._index_path, "r+b") as fh:
-                        fh.truncate(good)
+                        fh.truncate(offset)
                         fh.flush()
                         os.fsync(fh.fileno())
-                    self.recovery_report["torn_tail_lines_ignored"] += 1
+                    self._fsync_dir()
+                    self.recovery_report[
+                        "torn_tail_lines_ignored"] += 1
                     break
                 raise ValueError(
                     "evidence_index_corrupt_or_tampered_line_%d" % i)
+            # Semantic errors (conflicting PUT, review without
+            # PUT) refuse even on an unterminated final line:
+            # a hash-valid event is complete, not torn.
             self._apply_event(pl)
             self._last_event_hash = claimed
             self.recovery_report["events_replayed"] += 1
+            offset += len(blob) + 1
+            if is_last and not terminated:
+                # Complete valid JSON, only the newline was lost
+                # to the interruption: KEEP the event and
+                # persist the correct record boundary.
+                with open(self._index_path, "ab") as fh:
+                    fh.write(b"\n")
+                    fh.flush()
+                    os.fsync(fh.fileno())
+                self._fsync_dir()
+                self.recovery_report[
+                    "boundary_repaired_missing_newline"] += 1
+        raw = (self._index_path.read_bytes()
+               if self._index_path.exists() else b"")
+        self._index_fingerprint = (
+            len(raw), hashlib.sha256(raw).hexdigest())
 
     def _apply_event(self, pl: dict) -> None:
         if pl.get("event") == "PUT":
@@ -964,21 +1119,48 @@ class OriginalEvidenceStore:
         return self._records.get(sha)
 
     @staticmethod
+    @staticmethod
     def _identity(evidence_type, market, institution, source_url,
                   notice_no, coverage_start, coverage_end,
                   published_at, revision_of, license_scope,
-                  parser_version):
+                  parser_version, submitted_by=None):
         return (evidence_type, market, institution, source_url,
                 notice_no, coverage_start, coverage_end,
                 cal._as_utc(published_at) if published_at else None,
-                revision_of, license_scope, parser_version)
+                revision_of, license_scope, parser_version,
+                submitted_by)
+
+    def _metadata_problems(self, rec) -> list[str]:
+        problems = []
+        if rec.evidence_type not in EVIDENCE_TYPES:
+            problems.append("evidence_type_unregistered")
+        if rec.market not in ALL_VENUES:
+            problems.append("unknown_market")
+            return problems
+        if rec.institution != ALL_VENUES[rec.market]["name"]:
+            problems.append("institution_market_mismatch")
+        parsed = urlparse(rec.source_url or "")
+        host = (parsed.hostname or "").lower()
+        if parsed.scheme != "https" or parsed.username \
+                or parsed.password:
+            problems.append("source_url_not_https")
+        elif rec.evidence_type in ("ORIGINAL_DOCUMENT",
+                                   "DYNAMIC_PAGE_SNAPSHOT") \
+                and host not in OFFICIAL_DOMAINS_C02[rec.market]:
+            problems.append("url_not_exact_official_domain")
+        if rec.coverage_end < rec.coverage_start:
+            problems.append("coverage_range_invalid")
+        if rec.parser_version != PARSER_VERSION:
+            problems.append("parser_version_unregistered")
+        return problems
 
     def put(self, data: bytes, *, evidence_type: str, market: str,
             institution: str, source_url: str, notice_no,
             coverage_start: date, coverage_end: date,
             published_at, first_observed_at: datetime,
             revision_of=None, license_scope: str = "",
-            parser_version: str = PARSER_VERSION):
+            parser_version: str = PARSER_VERSION,
+            submitter_context: AuthenticatedPrincipal | None = None):
         import os
         if evidence_type not in EVIDENCE_TYPES:
             raise ValueError("evidence_type_unregistered")
@@ -986,8 +1168,8 @@ class OriginalEvidenceStore:
             raise ValueError("unknown_market")
         if not data:
             raise ValueError("original_bytes_missing")
-        if not str(institution or "").strip():
-            raise ValueError("institution_missing")
+        if institution != ALL_VENUES[market]["name"]:
+            raise ValueError("institution_market_mismatch")
         if coverage_end < coverage_start:
             raise ValueError("coverage_range_invalid")
         if parser_version != PARSER_VERSION:
@@ -1000,13 +1182,38 @@ class OriginalEvidenceStore:
                 and published_at is not None:
             raise ValueError(
                 "dynamic_snapshot_published_at_must_be_unknown")
-        if revision_of is not None:
-            if not _SHA256.match(revision_of or ""):
-                raise ValueError("revision_of_invalid")
-            if revision_of not in self._records:
-                raise ValueError("revision_predecessor_missing")
+        submitted_by = None
+        if submitter_context is not None:
+            if not isinstance(submitter_context,
+                              AuthenticatedPrincipal) \
+                    or not submitter_context.authenticated \
+                    or submitter_context.auth_method \
+                    not in TRUSTED_AUTH_METHODS \
+                    or not str(submitter_context.principal_id
+                               or "").strip():
+                raise ValueError("submitter_not_authenticated")
+            submitted_by = submitter_context.principal_id
+        probe = OriginalEvidenceRecord(
+            sha256="0" * 64, evidence_type=evidence_type,
+            market=market, institution=institution,
+            source_url=source_url, notice_no=notice_no,
+            coverage_start=coverage_start, coverage_end=coverage_end,
+            published_at=published_at,
+            first_observed_at=first_observed_at,
+            revision_of=revision_of, license_scope=license_scope,
+            parser_version=parser_version, submitted_by=submitted_by)
+        problems = self._metadata_problems(probe)
+        if problems:
+            raise ValueError(problems[0])
+        if revision_of is not None and not _SHA256.match(
+                revision_of or ""):
+            raise ValueError("revision_of_invalid")
         sha = hashlib.sha256(data).hexdigest()  # server-computed
-        with self._lock:
+        with self._lock, self._writer_lock():
+            self._refresh_locked()
+            if revision_of is not None \
+                    and revision_of not in self._records:
+                raise ValueError("revision_predecessor_missing")
             existing = self._records.get(sha)
             if existing is not None:
                 if self._identity(
@@ -1015,11 +1222,12 @@ class OriginalEvidenceStore:
                         existing.notice_no, existing.coverage_start,
                         existing.coverage_end, existing.published_at,
                         existing.revision_of, existing.license_scope,
-                        existing.parser_version) != self._identity(
+                        existing.parser_version,
+                        existing.submitted_by) != self._identity(
                         evidence_type, market, institution, source_url,
                         notice_no, coverage_start, coverage_end,
                         published_at, revision_of, license_scope,
-                        parser_version):
+                        parser_version, submitted_by):
                     raise ValueError("same_bytes_identity_conflict")
                 if cal._as_utc(first_observed_at) < cal._as_utc(
                         existing.first_observed_at):
@@ -1029,17 +1237,16 @@ class OriginalEvidenceStore:
             path = self._path(sha)
             path.parent.mkdir(parents=True, exist_ok=True)
             if path.exists():
-                # Orphan from an interrupted put: adopt only if
-                # the bytes still hash to the claimed identity.
                 if hashlib.sha256(path.read_bytes()).hexdigest() != sha:
                     raise ValueError("stored_original_tampered")
             else:
-                tmp = path.with_suffix(".tmp")
+                tmp = path.with_name(path.name + ".tmp")
                 tmp.write_bytes(data)
                 with open(tmp, "rb") as fh:
                     os.fsync(fh.fileno())
                 tmp.replace(path)
                 path.chmod(0o444)
+                self._fsync_dir()
             rec = OriginalEvidenceRecord(
                 sha256=sha, evidence_type=evidence_type, market=market,
                 institution=institution, source_url=source_url,
@@ -1047,33 +1254,57 @@ class OriginalEvidenceStore:
                 coverage_end=coverage_end, published_at=published_at,
                 first_observed_at=first_observed_at,
                 revision_of=revision_of, license_scope=license_scope,
-                parser_version=parser_version)
+                parser_version=parser_version,
+                submitted_by=submitted_by)
             self._append_event(self._record_payload(rec))
             self._records[sha] = rec
             if sha in self.recovery_report["orphan_originals"]:
                 self.recovery_report["orphan_originals"].remove(sha)
             return rec, True
 
-    def review(self, sha: str, *, decision: str, reviewed_by: str,
-               reviewed_at: datetime):
-        """Bind a review decision (identity + time) durably.
+    def review(self, sha: str, *, decision: str,
+               reviewer_context: AuthenticatedPrincipal | None = None,
+               clock=None, **legacy):
+        """Record a review decision; never grant admission.
 
-        Reviewer identity and time are part of the persisted
-        record; a second, different decision is a conflict, an
-        identical repeat is idempotent. Reviewing a missing or
-        tampered original is refused. This records a decision;
-        formal admission still goes through D01
-        authority_admission / registry upgrade approval."""
+        Identity comes ONLY from a trusted AuthenticatedPrincipal
+        (bare reviewed_by strings are rejected), the reviewer
+        must differ from the authenticated submitter, and the
+        review time is server time (injectable clock for tests,
+        never a caller-supplied reviewed_at). The outcome is
+        REVIEW_RECORDED at most: AUTHORITY_ADMITTED and
+        FORMAL_RESEARCH_ELIGIBLE remain D01/owner acts, so
+        verify() never returns admissible=True from this layer.
+        """
+        if legacy:
+            raise ValueError(
+                "reviewer_identity_and_time_must_come_from_"
+                "authenticated_context_and_server_clock")
         if decision not in ("VERIFIED", "REJECTED"):
             raise ValueError("review_decision_invalid")
-        if not str(reviewed_by or "").strip():
-            raise ValueError("reviewed_by_missing")
+        if not isinstance(reviewer_context, AuthenticatedPrincipal):
+            raise ValueError(
+                "reviewer_context_must_be_authenticated_principal")
+        reviewer_context.require_reviewer()
+        reviewed_by = reviewer_context.principal_id
+        reviewed_at = (clock() if clock is not None
+                       else datetime.now(timezone.utc))
         if reviewed_at.tzinfo is None:
-            raise ValueError("reviewed_at_naive")
-        with self._lock:
+            raise ValueError("server_clock_naive")
+        with self._lock, self._writer_lock():
+            self._refresh_locked()
             rec = self._records.get(sha)
             if rec is None:
                 raise ValueError("review_missing_record")
+            if not rec.submitted_by:
+                raise ValueError(
+                    "review_submitter_unknown_separation_unprovable")
+            if reviewed_by == rec.submitted_by:
+                raise ValueError(
+                    "reviewer_must_differ_from_submitter")
+            problems = self._metadata_problems(rec)
+            if problems:
+                raise ValueError(problems[0])
             if cal._as_utc(reviewed_at) < cal._as_utc(
                     rec.first_observed_at):
                 raise ValueError("reviewed_before_first_observed")
@@ -1082,44 +1313,69 @@ class OriginalEvidenceStore:
                 raise ValueError("review_missing_original")
             if hashlib.sha256(path.read_bytes()).hexdigest() != sha:
                 raise ValueError("review_tampered_original")
+            if rec.review_status != "PENDING":
+                if rec.review_status == decision \
+                        and rec.reviewed_by == reviewed_by:
+                    return rec, False  # idempotent repeat
+                raise ValueError("evidence_review_conflict")
             updated = self._with_review(rec, decision, reviewed_by,
                                         reviewed_at)
-            if updated is rec:
-                return rec, False
             self._append_event(
                 {"event": "REVIEW", "sha256": sha,
                  "decision": decision, "reviewed_by": reviewed_by,
-                 "reviewed_at": cal._as_utc(reviewed_at).isoformat()})
+                 "reviewed_at": cal._as_utc(reviewed_at).isoformat(),
+                 "auth_method": reviewer_context.auth_method})
             self._records[sha] = updated
             return updated, True
 
     def verify(self, sha: str) -> dict:
+        """Five separated qualification states (P1-01).
+
+        BYTES_INTACT / METADATA_VALID / REVIEW_RECORDED are
+        observable here; AUTHORITY_ADMITTED (D01) and
+        FORMAL_RESEARCH_ELIGIBLE (research gate) are always
+        False from this layer, hence admissible is always
+        False and integrity stays PARTIAL (no independent
+        anchor/signature this round)."""
+        base = {"sha256": sha, "admissible": False,
+                "integrity_level": "PARTIAL",
+                "qualification": {
+                    "BYTES_INTACT": False,
+                    "METADATA_VALID": False,
+                    "REVIEW_RECORDED": False,
+                    "AUTHORITY_ADMITTED": False,
+                    "FORMAL_RESEARCH_ELIGIBLE": False}}
         rec = self._records.get(sha)
         if rec is None:
-            return {"sha256": sha, "status": "MISSING_RECORD",
-                    "admissible": False}
+            return {**base, "status": "MISSING_RECORD"}
         path = self._path(sha)
         if not path.exists():
-            return {"sha256": sha, "status": "MISSING_ORIGINAL",
-                    "admissible": False}
+            return {**base, "status": "MISSING_ORIGINAL",
+                    "review_status": rec.review_status}
         if hashlib.sha256(path.read_bytes()).hexdigest() != sha:
-            return {"sha256": sha, "status": "TAMPERED",
-                    "admissible": False}
-        admissible = (rec.evidence_type == "ORIGINAL_DOCUMENT"
-                      and rec.review_status == "VERIFIED"
-                      and rec.available_at is not None)
-        return {"sha256": sha, "status": "INTACT",
+            return {**base, "status": "TAMPERED",
+                    "review_status": rec.review_status}
+        problems = self._metadata_problems(rec)
+        qualification = {
+            "BYTES_INTACT": True,
+            "METADATA_VALID": not problems,
+            "REVIEW_RECORDED": rec.review_status in (
+                "VERIFIED", "REJECTED"),
+            "AUTHORITY_ADMITTED": False,
+            "FORMAL_RESEARCH_ELIGIBLE": False}
+        return {**base, "status": "INTACT",
+                "qualification": qualification,
+                "metadata_problems": problems,
                 "evidence_type": rec.evidence_type,
                 "review_status": rec.review_status,
+                "submitted_by": rec.submitted_by,
                 "reviewed_by": rec.reviewed_by,
                 "reviewed_at": cal._as_utc(rec.reviewed_at).isoformat()
                 if rec.reviewed_at else None,
                 "available_at": rec.available_at.isoformat()
                 if rec.available_at else None,
-                "admissible": admissible,
-                "reason": None if admissible else
-                "transcription_dynamic_thirdparty_or_unreviewed_"
-                "never_original_admission"}
+                "reason": "store_layer_never_grants_authority_"
+                          "admission_d01_required"}
 
     def version_chain(self, sha: str) -> list[str]:
         chain, seen, cur = [], set(), sha

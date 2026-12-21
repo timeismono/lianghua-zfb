@@ -11,7 +11,7 @@ import pytest
 from app.quant2.services import calendar_governance_service as gov
 from tests.test_quant2_d01_calendar import day
 from tests.test_quant2_d02bc02_calendar import CUT, T0, _qualified, policy
-from tests.test_quant2_d02bc02_r2a_calendar import _put
+from tests.test_quant2_d02bc02_r2a_calendar import _put, _review
 
 UTC = timezone.utc
 DAY = date(2026, 1, 5)
@@ -223,9 +223,7 @@ def test_c02r2ar1_store_restart_recovers_records_chain_review(
     a, _ = _put(store, b"v1-bytes")
     b, _ = _put(store, b"v2-bytes", revision_of=a.sha256)
     reviewed_at = datetime(2026, 12, 21, tzinfo=UTC)
-    rec, created = store.review(b.sha256, decision="VERIFIED",
-                                reviewed_by="owner",
-                                reviewed_at=reviewed_at)
+    rec, created = _review(store, b.sha256, at=reviewed_at)
     assert created and rec.available_at == reviewed_at
     # Restart: brand-new instance, same root.
     store2 = gov.OriginalEvidenceStore(root)
@@ -237,7 +235,11 @@ def test_c02r2ar1_store_restart_recovers_records_chain_review(
     assert got.available_at == reviewed_at
     assert store2.version_chain(b.sha256) == [b.sha256, a.sha256]
     v = store2.verify(b.sha256)
-    assert v["status"] == "INTACT" and v["admissible"] is True
+    # R2a-R1-P1: store layer records review, never admits.
+    assert v["status"] == "INTACT" and v["admissible"] is False
+    assert v["qualification"]["REVIEW_RECORDED"] is True
+    assert v["qualification"]["AUTHORITY_ADMITTED"] is False
+    assert v["qualification"]["FORMAL_RESEARCH_ELIGIBLE"] is False
     assert v["reviewed_by"] == "owner"
     # Unreviewed predecessor stays inadmissible after restart.
     assert store2.verify(a.sha256)["admissible"] is False
@@ -268,20 +270,17 @@ def test_c02r2ar1_store_idempotent_identity_and_review_binding(
     # conflicting second decision refused, survives restart.
     at = datetime(2026, 12, 21, tzinfo=UTC)
     with pytest.raises(ValueError):
+        # Bare reviewer string / caller time: rejected (P1-01).
         store.review(rec.sha256, decision="VERIFIED",
-                     reviewed_by="  ", reviewed_at=at)
+                     reviewed_by="owner", reviewed_at=at)
     with pytest.raises(ValueError):
-        store.review(rec.sha256, decision="VERIFIED",
-                     reviewed_by="owner",
-                     reviewed_at=datetime(2026, 1, 1, tzinfo=UTC))
-    store.review(rec.sha256, decision="VERIFIED",
-                 reviewed_by="owner", reviewed_at=at)
-    _, created2 = store.review(rec.sha256, decision="VERIFIED",
-                               reviewed_by="owner", reviewed_at=at)
+        _review(store, rec.sha256,
+                at=datetime(2026, 1, 1, tzinfo=UTC))
+    _review(store, rec.sha256, at=at)
+    _, created2 = _review(store, rec.sha256, at=at)
     assert created2 is False
     with pytest.raises(ValueError):
-        store.review(rec.sha256, decision="REJECTED",
-                     reviewed_by="owner", reviewed_at=at)
+        _review(store, rec.sha256, decision="REJECTED", at=at)
     store2 = gov.OriginalEvidenceStore(root)
     assert store2.get(rec.sha256).reviewed_by == "owner"
     # Idempotent put after restart still dedupes.
@@ -324,9 +323,7 @@ def test_c02r2ar1_store_crash_tamper_missing_recovery(tmp_path):
     store4 = gov.OriginalEvidenceStore(root)
     assert store4.verify(rec.sha256)["status"] == "TAMPERED"
     with pytest.raises(ValueError):
-        store4.review(rec.sha256, decision="VERIFIED",
-                      reviewed_by="owner",
-                      reviewed_at=datetime(2026, 12, 21, tzinfo=UTC))
+        _review(store4, rec.sha256)
     path.unlink()
     assert store4.verify(rec.sha256)["status"] == \
         "MISSING_ORIGINAL"
@@ -346,8 +343,7 @@ def test_c02r2ar1_store_crash_tamper_missing_recovery(tmp_path):
     s3 = gov.OriginalEvidenceStore(root3)
     q1, _ = _put(s3, b"one")
     _put(s3, b"two", revision_of=q1.sha256)
-    s3.review(q1.sha256, decision="VERIFIED", reviewed_by="owner",
-              reviewed_at=datetime(2026, 12, 21, tzinfo=UTC))
+    _review(s3, q1.sha256)
     idx3 = root3 / gov.OriginalEvidenceStore.INDEX_NAME
     kept = idx3.read_text(encoding="utf-8").splitlines()
     idx3.write_text("\n".join([kept[0], kept[2]]) + "\n",
@@ -360,4 +356,4 @@ def test_c02r2ar1_script_nodes_contract():
     from tests.test_quant2_d02bc02_r1_calendar import _script_text
     s = _script_text()
     assert "test_quant2_d02bc02_r2ar1_calendar.py" in s
-    assert "exactly 187 required" in s
+    assert "exactly 197 required" in s

@@ -1,43 +1,48 @@
-# D02-B-C02-R2A-R1 business-database READ-ONLY asset verification
+# D02-B-C02-R2a-R1-P1 business-database READ-ONLY verification
 # Owner PC, Windows PowerShell 5.1. ASCII only.
 #
-# Purpose: measure what the owner business database actually
-# contains today (fund archive / NAV / holdings / news counts and
-# Alembic version) so the 30,915 / NAV 0 record can be upgraded
-# from "reported" to "measured". The S02.1 figure 387,768 NAV
-# rows belongs to a VM isolated database, NOT this business
-# database; its current state is NOT_ACCESSIBLE (not ASSET_LOST)
-# and this script neither proves nor disproves it.
+# Identity contract (P0-02): the business container is locked by
+# EXACT Compose labels (project + service) AND the compose
+# working_dir label AND database/user identity read back from
+# the server. Image name is NEVER an identity criterion and
+# there is NO single-postgres-container fallback: a unique but
+# wrong container is an identity mismatch, not a candidate.
+# Labels are read as structured JSON via docker inspect.
 #
-# Safety contract (hard):
-# - Discovery first: locate the project directory, compose file
-#   and the ALREADY RUNNING postgres container; discover tables
-#   and columns from information_schema before counting anything.
-#   No table or column name is assumed to exist.
-# - Read-only only: every query runs inside BEGIN TRANSACTION
-#   READ ONLY with a statement timeout, then ROLLBACK.
-# - This script never starts any service (in particular never
-#   the API, whose startup auto-runs Alembic migrations), never
-#   runs migrations, never writes data, never removes volumes
-#   or containers. If the db container is not running, it stops
-#   and reports; starting it is an owner decision.
-# - Credentials are never printed: psql runs inside the container
-#   using the container's own environment; this script does not
-#   read .env, does not dump compose config, and does not log
-#   environment variables.
+# Safety: read-only transactions + ROLLBACK + statement timeout;
+# never starts services (API startup auto-migrates), never runs
+# migrations, never writes, never removes volumes/containers,
+# never prints credentials (psql uses the container's own env;
+# .env is not read, compose config is not dumped).
 #
-# Expected reference values (repo evidence, to compare, not to
-# "fix"): Alembic 0009 reported (0010/0011 unreported), fund
-# archive 30,915 unique codes / 0 missing names, business NAV 0,
-# holdings 268 (restore count), news 40, news links 97.
+# Final status is explicit (P1-04), never an unconditional
+# success marker:
+#   VERIFIED_READONLY | NOT_ACCESSIBLE | IDENTITY_MISMATCH |
+#   VERSION_MISMATCH | SCHEMA_MISMATCH | QUERY_FAILED | PARTIAL
+# Exit 0 only for VERIFIED_READONLY.
+# The S02.1 figure 387,768 NAV rows belongs to a VM isolated
+# database; its state stays NOT_ACCESSIBLE (not ASSET_LOST) and
+# this script neither proves nor disproves it.
 param(
   [string]$ProjectDir = "",
-  [string]$ComposeFile = ""
+  [string]$ComposeProject = "lianghua-s023",
+  [string]$ComposeService = "db",
+  [string]$ExpectedDatabase = "private_fund_manager",
+  [string]$ExpectedUser = "pfm",
+  [string]$ExpectedAlembic = "0009_quant2_s023"
 )
 $ErrorActionPreference = "Stop"
+# docker inspect emits UTF-8 JSON; decode it as such so Chinese
+# working_dir labels (owner profile path) compare correctly.
+try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
 
+if (-not $ProjectDir) {
+  $ProjectDir = Join-Path $env:USERPROFILE "lianghua-s023-review"
+}
 $Stamp = Get-Date -Format "yyyyMMddHHmmss"
-$LogDir = Join-Path $env:LOCALAPPDATA "lianghua-asset-verify"
+$LogBase = $env:LOCALAPPDATA
+if (-not $LogBase) { $LogBase = $env:TEMP }
+$LogDir = Join-Path $LogBase "lianghua-asset-verify"
 New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
 $Log = Join-Path $LogDir ("business-db-readonly-" + $Stamp + ".log")
 function Log-Line($Text) {
@@ -45,96 +50,144 @@ function Log-Line($Text) {
   Write-Host $line
   Add-Content -Path $Log -Encoding ASCII -Value $line
 }
-function Fail($Text) {
-  Log-Line ("FAIL: " + $Text)
+function Finish($Status, $Reason, $Code) {
+  Log-Line ("BUSINESS_DB_AUDIT_STATUS=" + $Status)
+  if ($Reason) { Log-Line ("reason=" + $Reason) }
+  Log-Line "note=387768_nav_rows_s021_vm_isolated_db_state_NOT_ACCESSIBLE_not_asset_lost"
   Log-Line ("log=" + $Log)
-  exit 1
+  exit $Code
+}
+function Normalize-DirPath($PathText) {
+  if (-not $PathText) { return "" }
+  $full = $PathText
+  try { $full = [System.IO.Path]::GetFullPath($PathText) } catch { }
+  return $full.TrimEnd("\", "/")
 }
 
-Log-Line "D02-B-C02-R2A-R1 business DB read-only verification"
+Log-Line "D02-B-C02-R2A-R1-P1 business DB read-only verification"
 Log-Line ("powershell_version=" + $PSVersionTable.PSVersion.ToString())
-
-# ---- 1. Discover project directory (never create anything) ----
-if (-not $ProjectDir) {
-  foreach ($cand in @(
-      (Join-Path $env:USERPROFILE "lianghua-s023"),
-      (Join-Path $env:USERPROFILE "lianghua-s023-review"))) {
-    if (Test-Path $cand) { $ProjectDir = $cand; break }
-  }
-}
-if (-not $ProjectDir -or -not (Test-Path $ProjectDir)) {
-  Fail "project dir not found; pass -ProjectDir <business stack dir>"
-}
-$ProjectDir = $ProjectDir.TrimEnd("\")
+Log-Line ("expected_project=" + $ComposeProject +
+          " expected_service=" + $ComposeService)
+Log-Line ("expected_database=" + $ExpectedDatabase +
+          " expected_user=" + $ExpectedUser +
+          " expected_alembic=" + $ExpectedAlembic)
+$ProjectDir = Normalize-DirPath $ProjectDir
 Log-Line ("project_dir=" + $ProjectDir)
-
-# ---- 2. Discover compose file (read names only, never config) ----
-if (-not $ComposeFile) {
-  foreach ($name in @("compose.s023.local.yml", "compose.s023.yml",
-                      "docker-compose.yml", "compose.yml",
-                      "docker-compose.yaml", "compose.yaml")) {
-    $p = Join-Path $ProjectDir $name
-    if (Test-Path $p) { $ComposeFile = $p; break }
-  }
-}
-if ($ComposeFile) {
-  Log-Line ("compose_file=" + $ComposeFile)
-} else {
-  Log-Line "compose_file=NONE_FOUND (container discovery only)"
+if (-not (Test-Path -LiteralPath $ProjectDir)) {
+  Finish "NOT_ACCESSIBLE" "project_dir_not_found" 2
 }
 
-# ---- 3. Discover the already-running postgres container ----
-# Match by compose working-dir label when available; otherwise a
-# single running postgres container. Zero or multiple matches:
-# stop and report. Nothing is started by this script.
-$rows = @(& docker ps --format "{{.Names}}|{{.Image}}|{{.Labels}}")
-if ($LASTEXITCODE -ne 0) { Fail "docker ps failed (Docker Desktop running?)" }
-$matches = @()
-foreach ($row in $rows) {
-  $parts = $row -split "\|", 3
-  if ($parts.Count -lt 2) { continue }
-  $name = $parts[0]; $image = $parts[1]
-  $labels = if ($parts.Count -ge 3) { $parts[2] } else { "" }
-  if ($image -notmatch "postgres") { continue }
-  $wd = ""
-  foreach ($lab in ($labels -split ",")) {
-    if ($lab -match "^com\.docker\.compose\.project\.working_dir=(.+)$") {
-      $wd = $Matches[1].TrimEnd("\")
-    }
-  }
-  $matches += [pscustomobject]@{ Name = $name; Image = $image; WorkDir = $wd }
+# ---- 1. Structured container discovery (JSON labels) ----
+$containerIds = @(& docker ps -aq)
+if ($LASTEXITCODE -ne 0) {
+  Finish "NOT_ACCESSIBLE" "docker_unavailable_or_daemon_stopped" 2
 }
-$chosen = @($matches | Where-Object {
-  $_.WorkDir -and ($_.WorkDir -ieq $ProjectDir) })
-if ($chosen.Count -eq 0 -and $matches.Count -eq 1) { $chosen = $matches }
-if ($chosen.Count -ne 1) {
-  foreach ($m in $matches) {
-    Log-Line ("candidate_container=" + $m.Name + " image=" + $m.Image +
-              " working_dir=" + $m.WorkDir)
+$postgresCandidates = @()
+$labelCandidates = @()
+foreach ($cid in $containerIds) {
+  if (-not $cid) { continue }
+  $inspectRaw = @(& docker inspect $cid)
+  if ($LASTEXITCODE -ne 0) { continue }
+  $inspectObj = ($inspectRaw -join "`n") | ConvertFrom-Json
+  if ($inspectObj -is [System.Array]) { $inspectObj = $inspectObj[0] }
+  $cfg = $inspectObj.Config
+  $labelsObj = $null
+  if ($cfg) { $labelsObj = $cfg.Labels }
+  $labelProject = ""; $labelService = ""; $labelWorkDir = ""
+  if ($labelsObj) {
+    $labelProject = [string]$labelsObj."com.docker.compose.project"
+    $labelService = [string]$labelsObj."com.docker.compose.service"
+    $labelWorkDir = [string]$labelsObj."com.docker.compose.project.working_dir"
   }
-  Fail ("expected exactly 1 running postgres container for this " +
-        "project, found " + $chosen.Count +
-        "; do not start services from this script - report back")
+  $entry = [pscustomobject]@{
+    Id = [string]$inspectObj.Id
+    Name = ([string]$inspectObj.Name).TrimStart("/")
+    Image = if ($cfg) { [string]$cfg.Image } else { "" }
+    Running = [bool]$inspectObj.State.Running
+    LabelProject = $labelProject
+    LabelService = $labelService
+    LabelWorkDir = Normalize-DirPath $labelWorkDir
+  }
+  if ($entry.Image -match "postgres") {
+    $postgresCandidates += $entry
+  }
+  if ($labelProject -eq $ComposeProject -and
+      $labelService -eq $ComposeService) {
+    $labelCandidates += $entry
+  }
 }
-$DbContainer = $chosen[0].Name
-Log-Line ("db_container=" + $DbContainer + " image=" + $chosen[0].Image)
+Log-Line ("postgres_image_containers=" + $postgresCandidates.Count +
+          " (diagnostic only, never identity)")
+foreach ($candEntry in $postgresCandidates) {
+  Log-Line ("postgres_candidate name=" + $candEntry.Name +
+            " running=" + $candEntry.Running +
+            " label_project=" + $candEntry.LabelProject +
+            " label_service=" + $candEntry.LabelService +
+            " working_dir=" + $candEntry.LabelWorkDir)
+}
+if ($labelCandidates.Count -eq 0) {
+  Finish "IDENTITY_MISMATCH" `
+    "no_container_with_exact_compose_project_service_labels" 2
+}
+if ($labelCandidates.Count -gt 1) {
+  Finish "IDENTITY_MISMATCH" `
+    "multiple_containers_with_exact_compose_labels" 2
+}
+$DbContainerEntry = $labelCandidates[0]
+if (-not $DbContainerEntry.LabelWorkDir) {
+  Finish "IDENTITY_MISMATCH" "working_dir_label_missing" 2
+}
+if ($DbContainerEntry.LabelWorkDir -ine $ProjectDir) {
+  Finish "IDENTITY_MISMATCH" `
+    ("working_dir_label_mismatch label=" +
+     $DbContainerEntry.LabelWorkDir) 2
+}
+if (-not $DbContainerEntry.Running) {
+  Finish "NOT_ACCESSIBLE" `
+    "business_db_container_stopped_do_not_start_from_this_script" 2
+}
+$DbContainer = $DbContainerEntry.Name
+Log-Line ("db_container=" + $DbContainer +
+          " image=" + $DbContainerEntry.Image +
+          " identity=compose_labels+working_dir_verified")
 
 function Invoke-ReadOnlySql($Sql) {
-  # psql inside the container, using the container's own env.
-  # The SQL is wrapped in a read-only transaction by the caller.
-  $out = $Sql | & docker exec -i $DbContainer sh -c `
+  $sqlOut = $Sql | & docker exec -i $DbContainer sh -c `
     'psql -v ON_ERROR_STOP=1 -At -F "|" -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
-  if ($LASTEXITCODE -ne 0) {
-    Fail "read-only psql failed; report the error above verbatim"
-  }
-  return @($out)
+  if ($LASTEXITCODE -ne 0) { return $null }
+  return @($sqlOut)
 }
 
-# ---- 4. Discover schema first (tables + columns) ----
-$discover = @"
+# ---- 2. Database identity read-back (before any counting) ----
+$identitySql = @"
 BEGIN TRANSACTION READ ONLY;
 SET LOCAL statement_timeout = '30s';
-SELECT 'DB|' || current_database() || '|' || version();
+SELECT 'IDENTITY|' || current_database() || '|' || current_user;
+ROLLBACK;
+"@
+$identityRows = Invoke-ReadOnlySql $identitySql
+if ($null -eq $identityRows) {
+  Finish "QUERY_FAILED" "identity_query_failed" 2
+}
+$actualDatabase = ""; $actualUser = ""
+foreach ($rowLine in $identityRows) {
+  Log-Line $rowLine
+  $fields = $rowLine -split "\|"
+  if ($fields.Count -ge 3 -and $fields[0] -eq "IDENTITY") {
+    $actualDatabase = $fields[1]; $actualUser = $fields[2]
+  }
+}
+if ($actualDatabase -ne $ExpectedDatabase -or
+    $actualUser -ne $ExpectedUser) {
+  Finish "IDENTITY_MISMATCH" `
+    ("database_user_mismatch actual_database=" + $actualDatabase +
+     " actual_user=" + $actualUser) 2
+}
+
+# ---- 3. Schema discovery, then counts for discovered tables ----
+$discoverSql = @"
+BEGIN TRANSACTION READ ONLY;
+SET LOCAL statement_timeout = '30s';
 SELECT 'TABLE|' || table_name FROM information_schema.tables
  WHERE table_schema = 'public' ORDER BY table_name;
 SELECT 'COLUMN|' || table_name || '|' || column_name
@@ -142,67 +195,96 @@ SELECT 'COLUMN|' || table_name || '|' || column_name
  WHERE table_schema = 'public'
    AND table_name IN ('quant2_funds','quant2_fund_nav',
      'quant2_fund_holdings','quant2_news_items',
-     'quant2_news_entity_links','quant2_fund_profile_versions',
-     'quant2_fund_nav_versions','alembic_version')
+     'quant2_news_entity_links','alembic_version')
  ORDER BY table_name, ordinal_position;
 ROLLBACK;
 "@
-$found = Invoke-ReadOnlySql $discover
-$tables = @{}; $columns = @{}
-foreach ($line in $found) {
-  Log-Line $line
-  $f = $line -split "\|"
-  if ($f[0] -eq "TABLE") { $tables[$f[1]] = $true }
-  if ($f[0] -eq "COLUMN") {
-    if (-not $columns.ContainsKey($f[1])) { $columns[$f[1]] = @{} }
-    $columns[$f[1]][$f[2]] = $true
+$foundRows = Invoke-ReadOnlySql $discoverSql
+if ($null -eq $foundRows) {
+  Finish "QUERY_FAILED" "schema_discovery_failed" 2
+}
+$tableSet = @{}; $columnSet = @{}
+foreach ($rowLine in $foundRows) {
+  Log-Line $rowLine
+  $fields = $rowLine -split "\|"
+  if ($fields[0] -eq "TABLE") { $tableSet[$fields[1]] = $true }
+  if ($fields[0] -eq "COLUMN") {
+    if (-not $columnSet.ContainsKey($fields[1])) {
+      $columnSet[$fields[1]] = @{}
+    }
+    $columnSet[$fields[1]][$fields[2]] = $true
   }
+}
+$requiredTables = @("alembic_version", "quant2_funds",
+                    "quant2_fund_nav")
+$optionalTables = @("quant2_fund_holdings", "quant2_news_items",
+                    "quant2_news_entity_links")
+$missingRequired = @($requiredTables | Where-Object {
+  -not $tableSet.ContainsKey($_) })
+$missingOptional = @($optionalTables | Where-Object {
+  -not $tableSet.ContainsKey($_) })
+foreach ($missingName in $missingRequired) {
+  Log-Line ("REQUIRED_TABLE_MISSING|" + $missingName)
+}
+foreach ($missingName in $missingOptional) {
+  Log-Line ("OPTIONAL_TABLE_MISSING|" + $missingName)
 }
 
-# ---- 5. Read-only counts for DISCOVERED tables only ----
-$queries = @()
-$queries += "SELECT 'DB_SIZE|' || pg_size_pretty(pg_database_size(current_database()));"
-if ($tables.ContainsKey("alembic_version")) {
-  $queries += "SELECT 'ALEMBIC|' || COALESCE(string_agg(version_num, ','), 'EMPTY') FROM alembic_version;"
-} else {
-  Log-Line "ALEMBIC|TABLE_MISSING"
+$countQueries = @()
+$countQueries += "SELECT 'DB_SIZE|' || pg_size_pretty(pg_database_size(current_database()));"
+$actualAlembic = ""
+if ($tableSet.ContainsKey("alembic_version")) {
+  $countQueries += "SELECT 'ALEMBIC|' || COALESCE(string_agg(version_num, ','), 'EMPTY') FROM alembic_version;"
 }
-foreach ($t in @("quant2_funds", "quant2_fund_nav",
-                  "quant2_fund_holdings", "quant2_news_items",
-                  "quant2_news_entity_links",
-                  "quant2_fund_profile_versions",
-                  "quant2_fund_nav_versions")) {
-  if ($tables.ContainsKey($t)) {
-    $queries += ("SELECT 'COUNT|" + $t + "|' || count(*) FROM " + $t + ";")
-  } else {
-    Log-Line ("COUNT|" + $t + "|TABLE_MISSING")
+foreach ($tableName in @("quant2_funds", "quant2_fund_nav",
+                         "quant2_fund_holdings",
+                         "quant2_news_items",
+                         "quant2_news_entity_links")) {
+  if ($tableSet.ContainsKey($tableName)) {
+    $countQueries += ("SELECT 'COUNT|" + $tableName +
+                      "|' || count(*) FROM " + $tableName + ";")
   }
 }
-# Column-level detail only where discovery proved the columns.
-if ($tables.ContainsKey("quant2_funds") -and
-    $columns["quant2_funds"].ContainsKey("code") -and
-    $columns["quant2_funds"].ContainsKey("name")) {
-  $queries += ("SELECT 'FUNDS_DETAIL|distinct_code=' || " +
+if ($tableSet.ContainsKey("quant2_funds") -and
+    $columnSet.ContainsKey("quant2_funds") -and
+    $columnSet["quant2_funds"].ContainsKey("code") -and
+    $columnSet["quant2_funds"].ContainsKey("name")) {
+  $countQueries += ("SELECT 'FUNDS_DETAIL|distinct_code=' || " +
     "count(DISTINCT code) || '|missing_name=' || " +
     "count(*) FILTER (WHERE name IS NULL OR name = '') " +
     "FROM quant2_funds;")
 }
-if ($tables.ContainsKey("quant2_fund_nav") -and
-    $columns["quant2_fund_nav"].ContainsKey("fund_code") -and
-    $columns["quant2_fund_nav"].ContainsKey("nav_date")) {
-  $queries += ("SELECT 'NAV_DETAIL|distinct_funds=' || " +
-    "count(DISTINCT fund_code) || '|min_date=' || " +
-    "COALESCE(min(nav_date)::text, 'NULL') || '|max_date=' || " +
-    "COALESCE(max(nav_date)::text, 'NULL') FROM quant2_fund_nav;")
-}
 $countSql = "BEGIN TRANSACTION READ ONLY;`n" +
   "SET LOCAL statement_timeout = '60s';`n" +
-  ($queries -join "`n") + "`nROLLBACK;`n"
-foreach ($line in (Invoke-ReadOnlySql $countSql)) { Log-Line $line }
+  ($countQueries -join "`n") + "`nROLLBACK;`n"
+$countRows = Invoke-ReadOnlySql $countSql
+if ($null -eq $countRows) {
+  Finish "QUERY_FAILED" "count_query_failed" 2
+}
+foreach ($rowLine in $countRows) {
+  Log-Line $rowLine
+  $fields = $rowLine -split "\|", 2
+  if ($fields.Count -ge 2 -and $fields[0] -eq "ALEMBIC") {
+    $actualAlembic = $fields[1]
+  }
+}
+Log-Line ("REFERENCE alembic=" + $ExpectedAlembic +
+          " funds_unique=30915 nav=0 (reported, compare only)")
 
-Log-Line "REFERENCE alembic=0009(reported) funds_unique=30915 nav=0 holdings=268 news=40 links=97"
-Log-Line "NOTE 387768 NAV rows = S02.1 VM isolated DB, NOT business DB; state NOT_ACCESSIBLE, not ASSET_LOST"
-Log-Line "Any deviation: record and report, do not repair from this script."
-Log-Line "BUSINESS_DB_READONLY_VERIFY_DONE"
-Log-Line ("log=" + $Log)
-exit 0
+# ---- 4. Explicit final status (never unconditional) ----
+if ($missingRequired.Count -gt 0) {
+  Finish "SCHEMA_MISMATCH" `
+    ("missing_required_tables=" + ($missingRequired -join ",")) 2
+}
+if ($actualAlembic -ne $ExpectedAlembic) {
+  Finish "VERSION_MISMATCH" `
+    ("actual_alembic=" + $actualAlembic +
+     " expected_alembic=" + $ExpectedAlembic +
+     " do_not_migrate_from_this_script") 2
+}
+if ($missingOptional.Count -gt 0) {
+  Finish "PARTIAL" `
+    ("missing_optional_tables=" + ($missingOptional -join ",")) 2
+}
+Finish "VERIFIED_READONLY" `
+  "identity_schema_version_and_counts_verified_readonly" 0
