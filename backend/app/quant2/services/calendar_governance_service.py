@@ -1312,12 +1312,22 @@ class OriginalEvidenceStore:
                 if reviewed_by == rec.submitted_by:
                     raise ValueError(
                         "evidence_index_quarantine_self_review")
-                if pl.get("auth_method") is not None \
-                        and pl["auth_method"] \
+                # P2.1: a REVIEW event is only replayable with
+                # a trusted authentication method recorded.
+                # Missing / None / non-string / untrusted values
+                # quarantine the load (fail-closed): a legacy or
+                # hand-written review without auth proof must
+                # never silently acquire reviewed status or PIT
+                # availability on restart. Recovery of such a
+                # historical index requires a separately
+                # approved migration with independent proof.
+                auth_method = pl.get("auth_method")
+                if not isinstance(auth_method, str) \
+                        or auth_method \
                         not in TRUSTED_AUTH_METHODS:
                     raise ValueError(
                         "evidence_index_quarantine_"
-                        "review_auth_method_untrusted")
+                        "review_auth_method_missing_or_untrusted")
                 reviewed_at = datetime.fromisoformat(
                     pl["reviewed_at"])
                 if reviewed_at.tzinfo is None:
