@@ -402,7 +402,7 @@ def test_c02r2ar1p2_script_nodes_and_evidence_contract():
     from tests.test_quant2_d02bc02_r1_calendar import _script_text
     s = _script_text()
     assert "test_quant2_d02bc02_r2ar1p2_calendar.py" in s
-    assert "exactly 209 required" in s
+    assert "exactly 217 required" in s
     # All six controlled evidence files in whitelist + must +
     # context (three occurrences each).
     for rel in (

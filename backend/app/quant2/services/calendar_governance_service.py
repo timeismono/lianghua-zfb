@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from urllib.parse import urlparse
@@ -772,18 +773,164 @@ def _server_now_utc() -> datetime:
 
 
 def normalize_principal_id(value) -> str:
-    """One identity normalisation rule (P1-03): the stable
-    unique principal id, stripped and case-folded. Anything
-    that is not a non-blank string without internal whitespace
-    is not an identity. Separation comparisons always use this
-    normalised form, so trailing-space / case variants cannot
-    self-review."""
+    """One identity normalisation rule (P1-03, hardened P2.2):
+    the stable unique principal id, stripped and case-folded.
+    Anything that is not a non-blank string without internal
+    whitespace is not an identity. NUL, newline and every other
+    C0/C1/DEL control character anywhere in the raw value --
+    including the edges strip() would otherwise silently
+    remove -- and Unicode format characters (category Cf,
+    e.g. zero-width space / BOM, which make distinct ids look
+    identical) are rejected outright, never normalised away.
+    Separation comparisons always use this normalised form, so
+    trailing-space / case variants cannot self-review."""
     if not isinstance(value, str):
         raise ValueError("principal_id_not_string")
+    if any(ord(ch) < 0x20 or 0x7F <= ord(ch) <= 0x9F
+           or unicodedata.category(ch) == "Cf" for ch in value):
+        raise ValueError("principal_id_control_character")
     normalized = value.strip().casefold()
     if not normalized or any(ch.isspace() for ch in normalized):
         raise ValueError("principal_id_invalid")
     return normalized
+
+
+# -- P2.2 evidence field type contract ------------------------
+# One shared validation contract for the online put() path and
+# index replay (_record_from_payload): a value the online path
+# accepts must persist and reload with identical type and
+# value, and a hand-written index event must satisfy exactly
+# the same field semantics. Before P2.2 a coverage datetime
+# was accepted online, serialised with a time component and
+# then refused by date.fromisoformat on restart -- a legal API
+# call poisoned its own index; wrong-typed notice_no /
+# license_scope persisted and reloaded with type drift; empty
+# published/claimed strings silently replayed as None. Every
+# rejection below names the field and the reason and happens
+# before any original file or index event is written.
+#
+# Field contract:
+#   coverage_start/coverage_end: plain datetime.date exactly
+#     (datetime is a date subclass and is rejected, as are
+#     str/int/float/list/tuple/dict/None/bool); start <= end.
+#   notice_no: str or None (None = no notice number recorded;
+#     "" is a recorded empty string, kept verbatim, never
+#     silently converted to None or vice versa).
+#   license_scope: str, never implicitly stringified;
+#     "" is the contract default meaning "unspecified" and is
+#     recorded verbatim; None is not a license scope.
+#   published_at / claimed_first_observed_at: timezone-aware
+#     datetime or None (None = unknown); naive datetimes,
+#     empty/plain strings and every other type are rejected.
+def _field_error(field: str, reason: str, value) -> ValueError:
+    return ValueError(
+        f"{field}_{reason}:got_{type(value).__name__}")
+
+
+def validate_coverage_date(field: str, value) -> date:
+    if type(value) is not date:
+        raise _field_error(
+            field, "invalid_type_expected_date", value)
+    return value
+
+
+def validate_coverage_range(start, end):
+    validate_coverage_date("coverage_start", start)
+    validate_coverage_date("coverage_end", end)
+    if end < start:
+        raise ValueError(
+            "coverage_range_invalid:"
+            "coverage_end_before_coverage_start")
+    return start, end
+
+
+def validate_notice_no(value):
+    if value is not None and not isinstance(value, str):
+        raise _field_error(
+            "notice_no", "invalid_type_expected_str_or_none",
+            value)
+    return value
+
+
+def validate_license_scope(value) -> str:
+    if not isinstance(value, str):
+        raise _field_error(
+            "license_scope", "invalid_type_expected_str", value)
+    return value
+
+
+def validate_optional_aware_datetime(field: str, value):
+    if value is None:
+        return None
+    if not isinstance(value, datetime):
+        raise _field_error(
+            field,
+            "invalid_type_expected_datetime_or_none", value)
+    if value.tzinfo is None or value.utcoffset() is None:
+        raise ValueError(
+            f"{field}_naive:timezone_aware_required")
+    return value
+
+
+def validate_evidence_record_fields(*, coverage_start,
+                                    coverage_end, notice_no,
+                                    license_scope, published_at,
+                                    claimed_first_observed_at):
+    """The shared online/replay field contract (P2.2)."""
+    validate_coverage_range(coverage_start, coverage_end)
+    validate_notice_no(notice_no)
+    validate_license_scope(license_scope)
+    validate_optional_aware_datetime("published_at", published_at)
+    validate_optional_aware_datetime(
+        "claimed_first_observed_at", claimed_first_observed_at)
+
+
+_COVERAGE_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def parse_coverage_date(field: str, value) -> date:
+    """Replay form of validate_coverage_date: the index stores
+    coverage as a canonical YYYY-MM-DD string (date.isoformat);
+    anything else -- datetime strings, numbers, null, lists,
+    non-canonical or impossible calendar dates -- quarantines
+    the load with the field named."""
+    if not isinstance(value, str) \
+            or not _COVERAGE_DATE_RE.match(value):
+        raise _field_error(
+            field, "invalid_type_expected_iso_date_string",
+            value)
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        raise ValueError(
+            f"{field}_invalid_date:{value}") from None
+
+
+def parse_optional_aware_datetime(field: str, value):
+    """Replay form of validate_optional_aware_datetime: None
+    stays None; a string must parse to a timezone-aware
+    datetime. An empty string is an error, never a silent
+    None (the pre-P2.2 _dt() falsy shortcut)."""
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value.strip():
+        raise _field_error(
+            field,
+            "invalid_type_expected_iso_datetime_string_or_none",
+            value)
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        raise ValueError(
+            f"{field}_invalid_datetime") from None
+    return validate_optional_aware_datetime(field, parsed)
+
+
+def parse_required_aware_datetime(field: str, value):
+    if value is None:
+        raise _field_error(
+            field, "missing_expected_iso_datetime_string", value)
+    return parse_optional_aware_datetime(field, value)
 
 
 @dataclass(frozen=True)
@@ -1084,6 +1231,22 @@ class OriginalEvidenceStore:
 
     @staticmethod
     def _record_payload(rec: OriginalEvidenceRecord) -> dict:
+        # Last gate before serialisation (P2.2): even a record
+        # constructed outside put() cannot write an index event
+        # that replay would refuse or reload with type drift.
+        validate_evidence_record_fields(
+            coverage_start=rec.coverage_start,
+            coverage_end=rec.coverage_end,
+            notice_no=rec.notice_no,
+            license_scope=rec.license_scope,
+            published_at=rec.published_at,
+            claimed_first_observed_at=(
+                rec.claimed_first_observed_at))
+        if not isinstance(rec.first_observed_at, datetime) \
+                or rec.first_observed_at.tzinfo is None \
+                or rec.first_observed_at.utcoffset() is None:
+            raise ValueError(
+                "first_observed_at_naive_or_missing")
         return {"event": "PUT", "sha256": rec.sha256,
                 "evidence_type": rec.evidence_type,
                 "market": rec.market, "institution": rec.institution,
@@ -1092,13 +1255,14 @@ class OriginalEvidenceStore:
                 "coverage_start": rec.coverage_start.isoformat(),
                 "coverage_end": rec.coverage_end.isoformat(),
                 "published_at": rec.published_at.isoformat()
-                if rec.published_at else None,
+                if rec.published_at is not None else None,
                 "first_observed_at":
                     cal._as_utc(rec.first_observed_at).isoformat(),
                 "claimed_first_observed_at":
                     cal._as_utc(rec.claimed_first_observed_at)
                     .isoformat()
-                    if rec.claimed_first_observed_at else None,
+                    if rec.claimed_first_observed_at is not None
+                    else None,
                 "time_proof_status": rec.time_proof_status,
                 "revision_of": rec.revision_of,
                 "parser_version": rec.parser_version,
@@ -1107,29 +1271,62 @@ class OriginalEvidenceStore:
 
     @staticmethod
     def _record_from_payload(pl: dict) -> OriginalEvidenceRecord:
-        def _dt(v):
-            return datetime.fromisoformat(v) if v else None
+        # Replay enforces the identical P2.2 field contract as
+        # online put() (shared validators above): wrong-typed
+        # coverage/notice/license/published/claimed values --
+        # including empty strings that the pre-P2.2 falsy _dt()
+        # silently turned into None -- quarantine the load with
+        # the field named, never reload with type drift.
         # Pre-P2 payloads have no claimed/time-proof fields:
         # their first_observed_at was caller-declared, so the
         # record is LEGACY_UNPROVEN (quarantined from PIT
         # availability), never silently upgraded to trusted.
         legacy = "time_proof_status" not in pl
-        return OriginalEvidenceRecord(
-            sha256=pl["sha256"], evidence_type=pl["evidence_type"],
-            market=pl["market"], institution=pl["institution"],
-            source_url=pl["source_url"], notice_no=pl["notice_no"],
-            coverage_start=date.fromisoformat(pl["coverage_start"]),
-            coverage_end=date.fromisoformat(pl["coverage_end"]),
-            published_at=_dt(pl["published_at"]),
-            first_observed_at=_dt(pl["first_observed_at"]),
-            revision_of=pl["revision_of"],
-            parser_version=pl["parser_version"],
-            license_scope=pl["license_scope"],
-            submitted_by=pl.get("submitted_by"),
-            claimed_first_observed_at=_dt(
-                pl.get("claimed_first_observed_at")),
-            time_proof_status=("LEGACY_UNPROVEN" if legacy
-                               else pl["time_proof_status"]))
+        try:
+            coverage_start = parse_coverage_date(
+                "coverage_start", pl["coverage_start"])
+            coverage_end = parse_coverage_date(
+                "coverage_end", pl["coverage_end"])
+            notice_no = validate_notice_no(pl["notice_no"])
+            license_scope = validate_license_scope(
+                pl["license_scope"])
+            published_at = parse_optional_aware_datetime(
+                "published_at", pl["published_at"])
+            claimed = parse_optional_aware_datetime(
+                "claimed_first_observed_at",
+                pl.get("claimed_first_observed_at"))
+            first_observed_at = parse_required_aware_datetime(
+                "first_observed_at", pl["first_observed_at"])
+            validate_evidence_record_fields(
+                coverage_start=coverage_start,
+                coverage_end=coverage_end, notice_no=notice_no,
+                license_scope=license_scope,
+                published_at=published_at,
+                claimed_first_observed_at=claimed)
+            return OriginalEvidenceRecord(
+                sha256=pl["sha256"],
+                evidence_type=pl["evidence_type"],
+                market=pl["market"],
+                institution=pl["institution"],
+                source_url=pl["source_url"], notice_no=notice_no,
+                coverage_start=coverage_start,
+                coverage_end=coverage_end,
+                published_at=published_at,
+                first_observed_at=first_observed_at,
+                revision_of=pl["revision_of"],
+                parser_version=pl["parser_version"],
+                license_scope=license_scope,
+                submitted_by=pl.get("submitted_by"),
+                claimed_first_observed_at=claimed,
+                time_proof_status=("LEGACY_UNPROVEN" if legacy
+                                   else pl["time_proof_status"]))
+        except KeyError as exc:
+            raise ValueError(
+                "evidence_index_quarantine_missing_field:"
+                + str(exc.args[0])) from None
+        except ValueError as exc:
+            raise ValueError(
+                "evidence_index_quarantine_" + str(exc)) from None
 
     def _replay_index(self) -> None:
         import os
@@ -1207,34 +1404,48 @@ class OriginalEvidenceStore:
         if not isinstance(rec.sha256, str) \
                 or not _SHA256.match(rec.sha256):
             problems.append("sha256_invalid")
-        if rec.first_observed_at is None \
-                or rec.first_observed_at.tzinfo is None:
+        if not isinstance(rec.first_observed_at, datetime) \
+                or rec.first_observed_at.tzinfo is None \
+                or rec.first_observed_at.utcoffset() is None:
             problems.append("first_observed_at_naive_or_missing")
             return problems
         trusted = cal._as_utc(rec.first_observed_at)
-        if rec.published_at is not None:
-            if rec.published_at.tzinfo is None:
-                problems.append("published_at_naive")
-            elif cal._as_utc(rec.published_at) > trusted:
-                problems.append("published_after_first_observed")
+        # P2.2: wrong-typed published/claimed values are field
+        # problems, never AttributeError/TypeError escapes and
+        # never silently treated as unknown.
+        published_ok = True
+        try:
+            validate_optional_aware_datetime(
+                "published_at", rec.published_at)
+        except ValueError as exc:
+            problems.append(str(exc))
+            published_ok = False
+        if published_ok and rec.published_at is not None \
+                and cal._as_utc(rec.published_at) > trusted:
+            problems.append("published_after_first_observed")
         if rec.evidence_type == "DYNAMIC_PAGE_SNAPSHOT" \
                 and rec.published_at is not None:
             problems.append(
                 "dynamic_snapshot_published_at_must_be_unknown")
-        if rec.claimed_first_observed_at is not None:
+        claimed_ok = True
+        try:
+            validate_optional_aware_datetime(
+                "claimed_first_observed_at",
+                rec.claimed_first_observed_at)
+        except ValueError as exc:
+            problems.append(str(exc))
+            claimed_ok = False
+        if claimed_ok \
+                and rec.claimed_first_observed_at is not None:
             claimed = rec.claimed_first_observed_at
-            if claimed.tzinfo is None:
-                problems.append("claimed_first_observed_at_naive")
-            else:
-                if cal._as_utc(claimed) > trusted:
-                    problems.append(
-                        "claimed_first_observed_in_future")
-                if rec.published_at is not None \
-                        and rec.published_at.tzinfo is not None \
-                        and cal._as_utc(claimed) < cal._as_utc(
-                            rec.published_at):
-                    problems.append(
-                        "claimed_first_observed_before_published")
+            if cal._as_utc(claimed) > trusted:
+                problems.append(
+                    "claimed_first_observed_in_future")
+            if published_ok and rec.published_at is not None \
+                    and cal._as_utc(claimed) < cal._as_utc(
+                        rec.published_at):
+                problems.append(
+                    "claimed_first_observed_before_published")
         if rec.time_proof_status not in (
                 "SERVER_OBSERVED", "LEGACY_UNPROVEN"):
             problems.append("time_proof_status_invalid")
@@ -1246,7 +1457,8 @@ class OriginalEvidenceStore:
             except ValueError:
                 problems.append("submitted_by_invalid")
         if rec.revision_of is not None:
-            if not _SHA256.match(rec.revision_of or ""):
+            if not isinstance(rec.revision_of, str) \
+                    or not _SHA256.match(rec.revision_of):
                 problems.append("revision_of_invalid")
             else:
                 pred = self._records.get(rec.revision_of)
@@ -1328,12 +1540,17 @@ class OriginalEvidenceStore:
                     raise ValueError(
                         "evidence_index_quarantine_"
                         "review_auth_method_missing_or_untrusted")
-                reviewed_at = datetime.fromisoformat(
-                    pl["reviewed_at"])
-                if reviewed_at.tzinfo is None:
+                try:
+                    reviewed_at = parse_required_aware_datetime(
+                        "reviewed_at", pl["reviewed_at"])
+                except KeyError:
                     raise ValueError(
                         "evidence_index_quarantine_"
-                        "reviewed_at_naive")
+                        "missing_field:reviewed_at") from None
+                except ValueError as exc:
+                    raise ValueError(
+                        "evidence_index_quarantine_"
+                        + str(exc)) from None
                 if cal._as_utc(reviewed_at) < cal._as_utc(
                         rec.first_observed_at):
                     raise ValueError(
@@ -1397,11 +1614,12 @@ class OriginalEvidenceStore:
                   claimed_first_observed_at=None):
         return (evidence_type, market, institution, source_url,
                 notice_no, coverage_start, coverage_end,
-                cal._as_utc(published_at) if published_at else None,
+                cal._as_utc(published_at)
+                if published_at is not None else None,
                 revision_of, license_scope, parser_version,
                 submitted_by,
                 cal._as_utc(claimed_first_observed_at)
-                if claimed_first_observed_at else None)
+                if claimed_first_observed_at is not None else None)
 
     def _metadata_problems(self, rec) -> list[str]:
         """Class-aware metadata validation (P1-01).
@@ -1416,21 +1634,37 @@ class OriginalEvidenceStore:
         problems = []
         if rec.evidence_type not in EVIDENCE_TYPES:
             problems.append("evidence_type_unregistered")
-        if rec.market not in ALL_VENUES:
+        if not isinstance(rec.market, str) \
+                or rec.market not in ALL_VENUES:
             problems.append("unknown_market")
             return problems
         if rec.institution != ALL_VENUES[rec.market]["name"]:
             problems.append("institution_market_mismatch")
-        parsed = urlparse(rec.source_url or "")
-        host = (parsed.hostname or "").lower()
-        if parsed.scheme != "https" or parsed.username \
-                or parsed.password or not host:
-            problems.append("source_url_not_https")
-        elif rec.evidence_type in OFFICIAL_EVIDENCE_TYPES \
-                and host not in OFFICIAL_DOMAINS_C02[rec.market]:
-            problems.append("url_not_exact_official_domain")
-        if rec.coverage_end < rec.coverage_start:
-            problems.append("coverage_range_invalid")
+        if not isinstance(rec.source_url, str):
+            problems.append("source_url_invalid_type")
+        else:
+            parsed = urlparse(rec.source_url)
+            host = (parsed.hostname or "").lower()
+            if parsed.scheme != "https" or parsed.username \
+                    or parsed.password or not host:
+                problems.append("source_url_not_https")
+            elif rec.evidence_type in OFFICIAL_EVIDENCE_TYPES \
+                    and host not in OFFICIAL_DOMAINS_C02[
+                        rec.market]:
+                problems.append("url_not_exact_official_domain")
+        # P2.2 field contract, reported as problems (never a
+        # comparison TypeError) so replay/review/verify all
+        # fail closed on wrong-typed coverage/notice/license.
+        for check in (
+                lambda: validate_coverage_range(
+                    rec.coverage_start, rec.coverage_end),
+                lambda: validate_notice_no(rec.notice_no),
+                lambda: validate_license_scope(
+                    rec.license_scope)):
+            try:
+                check()
+            except ValueError as exc:
+                problems.append(str(exc))
         if rec.parser_version != PARSER_VERSION:
             problems.append("parser_version_unregistered")
         return problems
@@ -1468,22 +1702,28 @@ class OriginalEvidenceStore:
             claimed_first_observed_at = legacy["first_observed_at"]
         if evidence_type not in EVIDENCE_TYPES:
             raise ValueError("evidence_type_unregistered")
-        if market not in ALL_VENUES:
+        if not isinstance(market, str) \
+                or market not in ALL_VENUES:
             raise ValueError("unknown_market")
         if not isinstance(data, (bytes, bytearray)) or not data:
             raise ValueError("original_bytes_missing")
         data = bytes(data)
         if institution != ALL_VENUES[market]["name"]:
             raise ValueError("institution_market_mismatch")
-        if coverage_end < coverage_start:
-            raise ValueError("coverage_range_invalid")
+        # P2.2: the full field type contract is enforced here,
+        # before the trusted-time comparisons below and before
+        # any original file, temp file or index event exists,
+        # so an illegal call can neither poison the index nor
+        # leave an orphan original behind. The same validators
+        # run on replay (see _record_from_payload).
+        validate_evidence_record_fields(
+            coverage_start=coverage_start,
+            coverage_end=coverage_end, notice_no=notice_no,
+            license_scope=license_scope,
+            published_at=published_at,
+            claimed_first_observed_at=claimed_first_observed_at)
         if parser_version != PARSER_VERSION:
             raise ValueError("parser_version_unregistered")
-        if claimed_first_observed_at is not None and \
-                claimed_first_observed_at.tzinfo is None:
-            raise ValueError("claimed_first_observed_at_naive")
-        if published_at is not None and published_at.tzinfo is None:
-            raise ValueError("published_at_naive")
         if evidence_type == "DYNAMIC_PAGE_SNAPSHOT" \
                 and published_at is not None:
             raise ValueError(
@@ -1524,8 +1764,9 @@ class OriginalEvidenceStore:
         problems = self._metadata_problems(probe)
         if problems:
             raise ValueError(problems[0])
-        if revision_of is not None and not _SHA256.match(
-                revision_of or ""):
+        if revision_of is not None and (
+                not isinstance(revision_of, str)
+                or not _SHA256.match(revision_of)):
             raise ValueError("revision_of_invalid")
         sha = hashlib.sha256(data).hexdigest()  # server-computed
         with self._lock, self._writer_lock():
