@@ -1,0 +1,58 @@
+# D02-B-C02 W1 Runbook（所有者 PC，Windows PowerShell 5.1）
+
+前提：独立复审通过后才执行；Docker Desktop Engine
+已运行（preflight 要连 daemon）；候选 SHA 与三脚本
+LF SHA256 以交付消息锁定值为准（本文不写死候选
+SHA，避免自引用；交付消息给可直接粘贴的整块命令，
+含全部实值，无占位符）。
+
+## 1. 同步候选（PowerShell 5.1，一块）
+
+交付块先 `Set-Location` 到检出目录，检查 tracked
+改动（有改动即停，不覆盖），fetch 后切到
+`feature/d02-b-c02-authoritative-calendar` 并
+fast-forward，打印 HEAD 与 status。HEAD 必须等于
+交付锁定 SHA，否则停，不要继续。
+
+## 2. 一键入口（同一交付块的函数调用）
+
+入口脚本 `docs\quant\d02\D02-B-C02-W1-Acceptance-Entry.ps1`
+以锁定参数运行：ProjectDir、ExpectedGitSha、
+ExpectedHead=0025_quant2_d02b06_quality、三脚本
+Expected*Sha256。它顺序执行候选/status/三脚本
+哈希/SelfTest（25 场景，垫片假 Docker，不碰真实
+容器与业务库）/Docker preflight（只建受控上下文
+并清理，不跑 217、不连业务库），首败即停。
+
+成功标志（全部同时出现才算过）：
+
+- `SELFTEST_RESULT=PASS scenarios=25 passed=25 failed=0`
+- `D02BC02_DOCKER_POSTGRESQL_PREFLIGHT_PASS`
+- `W1_ENTRY_PASS` 恰一行，退出码 0
+- 末行 `log=` 指向入口日志，日志内含 preflight
+  日志路径与 manifest_sha256
+
+失败标志：`W1_ENTRY_FAIL` 恰一行、退出码非零。
+停在此处，保留并回传入口日志全文与终端输出，
+不要改脚本、不要换 PS7 重跑冒充、不要跳过失败
+场景。失败日志是证据，不删除。
+
+## 3. 回传物
+
+入口日志文件、终端完整输出（含候选 SHA、三脚本
+SHA、SELFTEST 汇总、preflight manifest_sha256、
+W1_ENTRY_PASS/FAIL 与退出码）。截图须能看清
+PowerShell 版本行（5.1）。
+
+## 4. 后续独立门禁（入口 PASS 后另行授权）
+
+- Docker 217 全量：同一 Docker 验收脚本不带
+  `-PreflightOnly`，锁定参数同入口；成功标志
+  `D02BC02_DOCKER_POSTGRESQL_ACCEPTANCE_PASS` +
+  JUnit 217/217 + manifest/JUnit 哈希 + 清理通过。
+- 业务库只读核验：ReadOnly 脚本单独运行（不启动
+  服务、不迁移）；成功标志
+  `BUSINESS_DB_AUDIT_STATUS=VERIFIED_READONLY` +
+  退出 0 + 日志。业务容器停止时脚本只报
+  NOT_ACCESSIBLE，不会自行启动。
+- 两者与入口 PASS 互不替代；任一失败保留日志停审。

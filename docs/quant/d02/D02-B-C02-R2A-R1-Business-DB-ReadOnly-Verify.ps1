@@ -1,5 +1,5 @@
-# D02-B-C02-R2a-R1-P2 business-database READ-ONLY verification
-# Owner PC, Windows PowerShell 5.1. ASCII only.
+# D02-B-C02-R2a-R1-P2 + W1 business-database READ-ONLY
+# verification. Owner PC, Windows PowerShell 5.1. ASCII only.
 #
 # Identity contract (P0-02): the business container is locked by
 # EXACT Compose labels (project + service) AND the compose
@@ -9,14 +9,55 @@
 # wrong container is an identity mismatch, not a candidate.
 # Labels are read as structured JSON via docker inspect.
 #
+# W1 quoting contract (root cause of the owner-PC SelfTest
+# failure "'-U' is not recognized"): the old transport piped
+# SQL into a container shell whose single argument embedded
+# double quotes around a pipe separator and around the two
+# container environment expansions for user and database.
+# Windows PowerShell 5.1 legacy native-argument passing wraps an
+# argument containing spaces in double quotes WITHOUT escaping
+# the embedded double quotes. When docker resolves to a .cmd
+# shim, cmd.exe then re-parses the raw command line, the quote
+# before the pipe closes, and "|" becomes a cmd pipe operator:
+# the right-hand side (-U ...) is executed as a cmd command.
+# Against docker.exe the same mangling strips the quotes, so
+# the container sh sees an unquoted pipe and splits likewise.
+# W1 eliminates the ambiguity instead of adding more escaping:
+# - No PowerShell pipeline into a native command, no container
+#   shell, no
+#   argument containing a space, quote, pipe, dollar sign or
+#   any cmd metacharacter. Every docker argument must match a
+#   strict safe-argv whitelist or the call fails closed before
+#   any process starts.
+# - docker is resolved once via Get-Command. A .exe is started
+#   directly with ProcessStartInfo (no shell at all). A .cmd or
+#   .bat shim (SelfTest only) is started via cmd.exe /c with the
+#   shim path quoted exactly once; the remaining arguments are
+#   whitelist-safe, so cmd has nothing to re-interpret. Any
+#   other command type fails closed.
+# - SQL travels only as UTF-8 (no BOM) bytes on stdin. Pipes
+#   and quotes inside SQL are data, never argv.
+# - Container POSTGRES_USER / POSTGRES_DB are read with
+#   printenv (names only; the password variable is never read,
+#   printed or passed) and validated as plain identifiers
+#   before use as -U / -d values. Identity is still proven by
+#   current_database()/current_user read-back.
+# - psql -At uses its default field separator "|", so no -F
+#   pipe argument exists at all.
+# - stdout and stderr are captured separately as raw bytes and
+#   decoded as UTF-8. stderr is always logged (never swallowed,
+#   never a PowerShell NativeCommandError); only the exit code
+#   and the timeout decide success. Unexpected exceptions end
+#   in an explicit QUERY_FAILED status, never a bare stack.
+#
 # Safety: read-only transactions + ROLLBACK + statement timeout;
 # never starts services (API startup auto-migrates), never runs
 # migrations, never writes, never removes volumes/containers,
-# never prints credentials (psql uses the container's own env;
-# .env is not read, compose config is not dumped).
+# never prints credentials (.env is not read, compose config is
+# not dumped).
 #
 # Final status is explicit (P1-04), never an unconditional
-# success marker:
+# success marker, and printed exactly once:
 #   VERIFIED_READONLY | NOT_ACCESSIBLE | IDENTITY_MISMATCH |
 #   VERSION_MISMATCH | SCHEMA_MISMATCH | QUERY_FAILED | PARTIAL
 # Exit 0 only for VERIFIED_READONLY.
@@ -29,7 +70,8 @@ param(
   [string]$ComposeService = "db",
   [string]$ExpectedDatabase = "private_fund_manager",
   [string]$ExpectedUser = "pfm",
-  [string]$ExpectedAlembic = "0009_quant2_s023"
+  [string]$ExpectedAlembic = "0009_quant2_s023",
+  [int]$DockerTimeoutSec = 90
 )
 $ErrorActionPreference = "Stop"
 # docker inspect emits UTF-8 JSON; decode it as such so Chinese
@@ -45,6 +87,7 @@ if (-not $LogBase) { $LogBase = $env:TEMP }
 $LogDir = Join-Path $LogBase "lianghua-asset-verify"
 New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
 $Log = Join-Path $LogDir ("business-db-readonly-" + $Stamp + ".log")
+$script:Finished = $false
 function Log-Line($Text) {
   $line = "[" + (Get-Date -Format "HH:mm:ss") + "] " + $Text
   Write-Host $line
@@ -52,11 +95,22 @@ function Log-Line($Text) {
     (New-Object System.Text.UTF8Encoding($false)))
 }
 function Finish($Status, $Reason, $Code) {
+  if ($script:Finished) { return }
+  $script:Finished = $true
   Log-Line ("BUSINESS_DB_AUDIT_STATUS=" + $Status)
   if ($Reason) { Log-Line ("reason=" + $Reason) }
   Log-Line "note=387768_nav_rows_s021_vm_isolated_db_state_NOT_ACCESSIBLE_not_asset_lost"
   Log-Line ("log=" + $Log)
   exit $Code
+}
+trap {
+  $trapType = $_.Exception.GetType().Name
+  $trapMsg = [string]$_.Exception.Message
+  try {
+    Log-Line ("unexpected_error=" + $trapType + ": " + $trapMsg)
+  } catch { }
+  Finish "QUERY_FAILED" "unexpected_exception" 2
+  exit 2
 }
 function Normalize-DirPath($PathText) {
   if (-not $PathText) { return "" }
@@ -64,37 +118,181 @@ function Normalize-DirPath($PathText) {
   try { $full = [System.IO.Path]::GetFullPath($PathText) } catch { }
   return $full.TrimEnd("\", "/")
 }
+function Test-SafeDockerArg($Arg) {
+  if ($null -eq $Arg) { return $false }
+  $text = [string]$Arg
+  if ($text -match '^-[A-Za-z]+$') { return $true }
+  return ($text -match '^[A-Za-z0-9_][A-Za-z0-9_.\-:/=+@,]*$')
+}
+function Resolve-DockerCommand {
+  $found = @(Get-Command docker -All -CommandType Application -ErrorAction SilentlyContinue)
+  if ($found.Count -eq 0) { return $null }
+  $src = [string]$found[0].Source
+  if (-not $src) { $src = [string]$found[0].Path }
+  if (-not $src) { return $null }
+  $ext = [System.IO.Path]::GetExtension($src).ToLowerInvariant()
+  if ($ext -eq ".exe") {
+    return [pscustomobject]@{ Path = $src; Type = "exe" }
+  }
+  if ($ext -eq ".cmd" -or $ext -eq ".bat") {
+    # A batch path containing % or a quote cannot be handed to
+    # cmd.exe unambiguously; fail closed instead of guessing.
+    if ($src.Contains("%") -or $src.Contains('"')) { return $null }
+    return [pscustomobject]@{ Path = $src; Type = "batch" }
+  }
+  return $null
+}
+$script:DockerCommand = $null
+function Invoke-DockerProcess {
+  param(
+    [string[]]$Arguments,
+    [string]$StdinText = "",
+    [int]$TimeoutSec = 90
+  )
+  foreach ($arg in $Arguments) {
+    if (-not (Test-SafeDockerArg $arg)) {
+      return [pscustomobject]@{
+        ExitCode = -2; StdOut = ""; TimedOut = $false
+        StdErr = "unsafe_docker_argument_rejected" }
+    }
+  }
+  $psi = New-Object System.Diagnostics.ProcessStartInfo
+  $joinedArgs = ($Arguments -join " ")
+  if ($script:DockerCommand.Type -eq "exe") {
+    $psi.FileName = $script:DockerCommand.Path
+    $psi.Arguments = $joinedArgs
+  } else {
+    $cmdExe = $env:ComSpec
+    if (-not $cmdExe -or -not (Test-Path -LiteralPath $cmdExe)) {
+      $cmdExe = Join-Path $env:SystemRoot "System32\cmd.exe"
+    }
+    $psi.FileName = $cmdExe
+    $psi.Arguments = '/c ""' + $script:DockerCommand.Path +
+      '" ' + $joinedArgs + '"'
+  }
+  $psi.UseShellExecute = $false
+  $psi.RedirectStandardInput = $true
+  $psi.RedirectStandardOutput = $true
+  $psi.RedirectStandardError = $true
+  $psi.CreateNoWindow = $true
+  $proc = New-Object System.Diagnostics.Process
+  $proc.StartInfo = $psi
+  try {
+    [void]$proc.Start()
+  } catch {
+    return [pscustomobject]@{
+      ExitCode = -3; StdOut = ""; TimedOut = $false
+      StdErr = ("docker_start_failed: " + $_.Exception.Message) }
+  }
+  $outStream = New-Object System.IO.MemoryStream
+  $errStream = New-Object System.IO.MemoryStream
+  $outTask = $proc.StandardOutput.BaseStream.CopyToAsync($outStream)
+  $errTask = $proc.StandardError.BaseStream.CopyToAsync($errStream)
+  try {
+    if ($StdinText) {
+      $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+      $stdinBytes = $utf8NoBom.GetBytes($StdinText)
+      $proc.StandardInput.BaseStream.Write(
+        $stdinBytes, 0, $stdinBytes.Length)
+      $proc.StandardInput.BaseStream.Flush()
+    }
+  } catch {
+    # Broken stdin pipe: the exit code below decides; stderr is
+    # still captured and logged by the caller.
+  } finally {
+    try { $proc.StandardInput.Close() } catch { }
+  }
+  $timedOut = $false
+  if (-not $proc.WaitForExit($TimeoutSec * 1000)) {
+    $timedOut = $true
+    try { $proc.Kill() } catch { }
+    try { [void]$proc.WaitForExit(5000) } catch { }
+  }
+  try {
+    [void][System.Threading.Tasks.Task]::WaitAll(
+      @($outTask, $errTask), 5000)
+  } catch { }
+  $exitCode = -1
+  try { $exitCode = $proc.ExitCode } catch { $exitCode = -1 }
+  if ($timedOut) { $exitCode = -1 }
+  $utf8 = [System.Text.Encoding]::UTF8
+  $stdout = $utf8.GetString($outStream.ToArray())
+  $stderr = $utf8.GetString($errStream.ToArray())
+  $outStream.Dispose(); $errStream.Dispose(); $proc.Dispose()
+  return [pscustomobject]@{
+    ExitCode = $exitCode; StdOut = $stdout
+    StdErr = $stderr; TimedOut = $timedOut }
+}
+function Invoke-DockerLogged {
+  param(
+    [string]$Name,
+    [string[]]$Arguments,
+    [string]$StdinText = ""
+  )
+  $result = Invoke-DockerProcess -Arguments $Arguments `
+    -StdinText $StdinText -TimeoutSec $DockerTimeoutSec
+  foreach ($errLine in ($result.StdErr -split "`r?`n")) {
+    if ($errLine.Trim() -ne "") {
+      Log-Line ("docker_stderr[" + $Name + "]: " + $errLine)
+    }
+  }
+  if ($result.TimedOut) {
+    Log-Line ("docker_timeout step=" + $Name +
+      " timeout_sec=" + $DockerTimeoutSec)
+  } elseif ($result.ExitCode -ne 0) {
+    Log-Line ("docker_exit step=" + $Name +
+      " exit_code=" + $result.ExitCode)
+  }
+  return $result
+}
+function Split-OutputLines($Text) {
+  $lines = @()
+  foreach ($line in ([string]$Text -split "`r?`n")) {
+    if ($line -ne "") { $lines += $line }
+  }
+  return ,$lines
+}
 
-Log-Line "D02-B-C02-R2A-R1-P2 business DB read-only verification"
+Log-Line "D02-B-C02-R2A-R1-P2-W1 business DB read-only verification"
 Log-Line ("powershell_version=" + $PSVersionTable.PSVersion.ToString())
 Log-Line ("expected_project=" + $ComposeProject +
           " expected_service=" + $ComposeService)
 Log-Line ("expected_database=" + $ExpectedDatabase +
           " expected_user=" + $ExpectedUser +
           " expected_alembic=" + $ExpectedAlembic)
+if ($DockerTimeoutSec -lt 5 -or $DockerTimeoutSec -gt 600) {
+  Finish "NOT_ACCESSIBLE" "invalid_docker_timeout" 2
+}
 $ProjectDir = Normalize-DirPath $ProjectDir
 Log-Line ("project_dir=" + $ProjectDir)
 if (-not (Test-Path -LiteralPath $ProjectDir)) {
   Finish "NOT_ACCESSIBLE" "project_dir_not_found" 2
 }
+$script:DockerCommand = Resolve-DockerCommand
+if ($null -eq $script:DockerCommand) {
+  Finish "NOT_ACCESSIBLE" `
+    "docker_command_not_found_or_unsupported_type" 2
+}
+Log-Line ("docker_command_type=" + $script:DockerCommand.Type +
+  " docker_command_name=" +
+  [System.IO.Path]::GetFileName($script:DockerCommand.Path))
+Log-Line "sql_transport=utf8_stdin_safe_argv_no_shell"
 
 # ---- 1. Structured container discovery (JSON labels) ----
-try {
-  $containerIds = @(& docker ps -aq)
-} catch {
-  Finish "NOT_ACCESSIBLE" "docker_not_in_path_or_unavailable" 2
-}
-if ($LASTEXITCODE -ne 0) {
+$psResult = Invoke-DockerLogged "ps" @("ps", "-aq")
+if ($psResult.ExitCode -ne 0) {
   Finish "NOT_ACCESSIBLE" "docker_unavailable_or_daemon_stopped" 2
 }
+$containerIds = Split-OutputLines $psResult.StdOut
 $postgresCandidates = @()
 $labelCandidates = @()
-foreach ($cid in $containerIds) {
+foreach ($cidRaw in $containerIds) {
+  $cid = $cidRaw.Trim()
   if (-not $cid) { continue }
-  $inspectRaw = @(& docker inspect $cid)
-  if ($LASTEXITCODE -ne 0) { continue }
+  $inspectResult = Invoke-DockerLogged "inspect" @("inspect", $cid)
+  if ($inspectResult.ExitCode -ne 0) { continue }
   try {
-    $inspectObj = ($inspectRaw -join "`n") | ConvertFrom-Json
+    $inspectObj = $inspectResult.StdOut | ConvertFrom-Json
   } catch {
     Finish "NOT_ACCESSIBLE" "docker_inspect_json_unparseable" 2
   }
@@ -156,15 +354,46 @@ if (-not $DbContainerEntry.Running) {
     "business_db_container_stopped_do_not_start_from_this_script" 2
 }
 $DbContainer = $DbContainerEntry.Name
+if (-not (Test-SafeDockerArg $DbContainer)) {
+  Finish "IDENTITY_MISMATCH" "container_name_unsafe" 2
+}
 Log-Line ("db_container=" + $DbContainer +
           " image=" + $DbContainerEntry.Image +
           " identity=compose_labels+working_dir_verified")
 
+# ---- 1b. Container env user/db (names only, never password) ----
+function Get-ContainerEnvValue($EnvName) {
+  $envResult = Invoke-DockerLogged ("printenv_" + $EnvName) @(
+    "exec", $DbContainer, "printenv", $EnvName)
+  if ($envResult.ExitCode -ne 0) { return $null }
+  $valueLines = Split-OutputLines $envResult.StdOut
+  if ($valueLines.Count -ne 1) { return $null }
+  $value = $valueLines[0].Trim()
+  if ($value.Length -gt 128) { return $null }
+  if ($value -notmatch '^[A-Za-z_][A-Za-z0-9_.\-]*$') {
+    return $null
+  }
+  return $value
+}
+$ContainerUser = Get-ContainerEnvValue "POSTGRES_USER"
+if (-not $ContainerUser) {
+  Finish "QUERY_FAILED" "container_env_missing_or_unsafe" 2
+}
+$ContainerDb = Get-ContainerEnvValue "POSTGRES_DB"
+if (-not $ContainerDb) {
+  Finish "QUERY_FAILED" "container_env_missing_or_unsafe" 2
+}
+Log-Line "container_env_user_db=present_validated_not_printed"
+
 function Invoke-ReadOnlySql($Sql) {
-  $sqlOut = $Sql | & docker exec -i $DbContainer sh -c `
-    'psql -v ON_ERROR_STOP=1 -At -F "|" -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
-  if ($LASTEXITCODE -ne 0) { return $null }
-  return @($sqlOut)
+  $sqlText = [string]$Sql
+  if (-not $sqlText.EndsWith("`n")) { $sqlText += "`n" }
+  $sqlResult = Invoke-DockerLogged "psql" @(
+    "exec", "-i", $DbContainer, "psql", "-v",
+    "ON_ERROR_STOP=1", "-At", "-U", $ContainerUser,
+    "-d", $ContainerDb) $sqlText
+  if ($sqlResult.ExitCode -ne 0) { return $null }
+  return ,(Split-OutputLines $sqlResult.StdOut)
 }
 
 # ---- 2. Database identity read-back (before any counting) ----

@@ -1,59 +1,145 @@
-# D02-B-C02-R2a-R1-P2 PS5.1 regression harness for the business
-# DB read-only verification script. Owner PC only: it shims a
-# fake docker.cmd on PATH (canned inspect JSON + psql rows), so
-# NO real container, database or service is touched. Run:
+# D02-B-C02-R2a-R1-P2 + W1 PS5.1 regression harness for the
+# business DB read-only verification script. Owner PC only: it
+# shims a fake docker.cmd on PATH (canned inspect JSON, env
+# values and psql rows), so NO real container, database or
+# service is touched. Run:
 #   powershell -NoProfile -ExecutionPolicy Bypass -File `
 #     .\D02-B-C02-R2A-R1-P1-Business-DB-Verify-SelfTest.ps1
 # Each dynamic scenario is executed and counted separately; the
 # summary numbers come from actual execution, never hard-coded.
-# The shim records every docker exec target container and the
-# harness verifies it equals the expected container (or that no
-# exec happened). Simulated JSON is UTF-8 without BOM, as real
-# docker inspect emits. ASCII only in this file.
+#
+# W1 contract under test (owner-PC failure "'-U' is not
+# recognized" came from PS5.1 legacy quoting + cmd.exe pipe
+# re-parsing of an embedded-quote shell argument):
+# - Before every scenario the harness proves, in a fresh child
+#   PowerShell with the scenario PATH, that Get-Command docker
+#   resolves FIRST to this shim and that the shim answers its
+#   probe. Missing, invalid or wrongly-resolved shim fails the
+#   scenario closed WITHOUT running the main script, so a real
+#   docker can never be reached by accident.
+# - The shim asserts the exact exec argv shape (printenv form
+#   and psql form) and records every exec target, argv line,
+#   user/db argument pair and the full stdin SQL. The harness
+#   verifies target, parameter values, exec count, SQL
+#   completeness (read-only begin, timeout, rollback, pipes
+#   and quotes intact as stdin data) and that no argv line
+#   contains a pipe, quote, dollar sign or shell token.
+# - Child stdout/stderr/exit code are captured separately via
+#   ProcessStartInfo: stderr can never become a terminating
+#   NativeCommandError in this harness, and the main script
+#   must log docker stderr itself while deciding by exit code.
+# - The work root itself contains Chinese characters and a
+#   space, so the shim path, project paths and log paths all
+#   exercise the owner-profile path shape in every scenario.
+# Simulated JSON is UTF-8 without BOM, as real docker inspect
+# emits. ASCII only in this file.
 param(
   [string]$MainScript = (Join-Path $PSScriptRoot `
     "D02-B-C02-R2A-R1-Business-DB-ReadOnly-Verify.ps1")
 )
 $ErrorActionPreference = "Stop"
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
-$WorkRoot = Join-Path $env:TEMP ("lianghua-dbverify-selftest-" +
-  (Get-Date -Format "yyyyMMddHHmmss"))
+$CnName = ([string][char]0x66F9 + [string][char]0x5929 +
+  [string][char]0x8D6B)
+$Stamp = Get-Date -Format "yyyyMMddHHmmss"
+$Rand = Get-Random -Minimum 100000 -Maximum 999999
+$WorkRoot = Join-Path $env:TEMP ("lianghua dbverify " + $CnName +
+  " selftest-" + $Stamp + "-" + $Rand)
 $ShimDir = Join-Path $WorkRoot "shim"
 New-Item -ItemType Directory -Force -Path $ShimDir | Out-Null
+$ShimPath = Join-Path $ShimDir "docker.cmd"
 $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+Write-Host ("powershell_version=" +
+  $PSVersionTable.PSVersion.ToString())
+Write-Host ("work_root=" + $WorkRoot)
+if (-not (Test-Path -LiteralPath $MainScript)) {
+  Write-Host "SELFTEST_RESULT=FAIL reason=main_script_not_found"
+  exit 1
+}
 
 $shimLines = @(
   "@echo off",
+  "rem LIANGHUA_DOCKER_SHIM_W1",
+  "if `"%~1`"==`"__shim_probe__`" goto dprobe",
+  "echo %*>>`"%SHIM_DIR%\docker_calls_all.txt`"",
   "if `"%~1`"==`"ps`" goto dps",
   "if `"%~1`"==`"inspect`" goto dins",
   "if `"%~1`"==`"exec`" goto dexec",
+  "echo shim_unknown_command %~1 1>&2",
   "exit /b 9",
+  ":dprobe",
+  "echo SHIM_PROBE_OK",
+  "exit /b 0",
   ":dps",
+  "if `"%SHIM_FAIL_PS%`"==`"1`" goto dpsfail",
   "for %%i in (%SHIM_ID_LIST%) do echo %%i",
   "exit /b 0",
+  ":dpsfail",
+  "echo shim_ps_failure_stderr 1>&2",
+  "exit /b 1",
   ":dins",
   "type `"%SHIM_DIR%\inspect-%~2.json`"",
+  "if errorlevel 1 exit /b 1",
   "exit /b 0",
   ":dexec",
-  "echo %~3>`"%SHIM_DIR%\exec_target.txt`"",
+  "echo %*>>`"%SHIM_DIR%\exec_args_all.txt`"",
+  "if `"%~2`"==`"-i`" goto dexecpsql",
+  "echo %~2>>`"%SHIM_DIR%\exec_targets_all.txt`"",
+  "if not `"%~3`"==`"printenv`" goto dbadargv",
+  "if `"%~4`"==`"POSTGRES_USER`" goto denvuser",
+  "if `"%~4`"==`"POSTGRES_DB`" goto denvdb",
+  "goto dbadargv",
+  ":denvuser",
+  "type `"%SHIM_DIR%\env_user.txt`"",
+  "exit /b 0",
+  ":denvdb",
+  "type `"%SHIM_DIR%\env_db.txt`"",
+  "exit /b 0",
+  ":dexecpsql",
   "echo %~3>>`"%SHIM_DIR%\exec_targets_all.txt`"",
+  "if not `"%~4`"==`"psql`" goto dbadargv",
+  "if not `"%~5`"==`"-v`" goto dbadargv",
+  "if not `"%~6`"==`"ON_ERROR_STOP=1`" goto dbadargv",
+  "if not `"%~7`"==`"-At`" goto dbadargv",
+  "if not `"%~8`"==`"-U`" goto dbadargv",
+  "set `"SHIM_EXEC_USER=%~9`"",
+  "shift",
+  "shift",
+  "if not `"%~8`"==`"-d`" goto dbadargv",
+  "set `"SHIM_EXEC_DB=%~9`"",
+  "shift",
+  "if not `"%~9`"==`"`" goto dbadargv",
+  "echo %SHIM_EXEC_USER%^|%SHIM_EXEC_DB%>>`"%SHIM_DIR%\exec_env_args_all.txt`"",
   "findstr /R `"^`" > `"%SHIM_DIR%\stdin.txt`"",
-  "if `"%SHIM_FAIL_SQL%`"==`"1`" exit /b 1",
+  "type `"%SHIM_DIR%\stdin.txt`" >> `"%SHIM_DIR%\stdin_all.txt`"",
+  "echo ---SQL-END--->>`"%SHIM_DIR%\stdin_all.txt`"",
+  "if `"%SHIM_STDERR_SQL%`"==`"1`" echo shim_sql_stderr_marker 1>&2",
+  "if `"%SHIM_HANG_SQL%`"==`"1`" goto dhang",
+  "if `"%SHIM_FAIL_SQL%`"==`"1`" goto dfailsql",
   "findstr /C:`"current_database`" `"%SHIM_DIR%\stdin.txt`" >nul",
   "if not errorlevel 1 goto dident",
   "findstr /C:`"information_schema`" `"%SHIM_DIR%\stdin.txt`" >nul",
   "if not errorlevel 1 goto ddisc",
   "type `"%SHIM_DIR%\count.txt`"",
   "exit /b 0",
+  ":dhang",
+  "ping -n 31 127.0.0.1 >nul",
+  "exit /b 0",
+  ":dfailsql",
+  "echo shim_sql_failure_stderr 1>&2",
+  "exit /b 1",
   ":dident",
   "type `"%SHIM_DIR%\identity.txt`"",
   "exit /b 0",
   ":ddisc",
   "type `"%SHIM_DIR%\discover.txt`"",
-  "exit /b 0"
+  "exit /b 0",
+  ":dbadargv",
+  "echo shim_bad_exec_argv 1>&2",
+  "exit /b 8"
 )
 [System.IO.File]::WriteAllText(
-  (Join-Path $ShimDir "docker.cmd"),
+  $ShimPath,
   (($shimLines -join "`r`n") + "`r`n"),
   [System.Text.Encoding]::ASCII)
 
@@ -91,6 +177,11 @@ function Write-Rows($FileName, $RowLines) {
 }
 function Reset-Rows {
   $env:SHIM_FAIL_SQL = "0"
+  $env:SHIM_STDERR_SQL = "0"
+  $env:SHIM_HANG_SQL = "0"
+  $env:SHIM_FAIL_PS = "0"
+  Write-Rows "env_user.txt" @("pfm")
+  Write-Rows "env_db.txt" @("private_fund_manager")
   Write-Rows "identity.txt" @("IDENTITY|private_fund_manager|pfm")
   Write-Rows "discover.txt" @(
     "TABLE|alembic_version", "TABLE|quant2_fund_holdings",
@@ -104,53 +195,288 @@ function Reset-Rows {
     "COUNT|quant2_news_entity_links|97",
     "FUNDS_DETAIL|distinct_code=30915|missing_name=0")
 }
-
-$script:ScenarioCount = 0
-$script:PassCount = 0
-$script:FailCount = 0
-function Run-Scenario($ScenarioName, $ProjectDirPath,
-                      $ExpectedStatus, $ExpectedExit,
-                      $ExpectedContainer, $ExpectedSubstring) {
-  $script:ScenarioCount += 1
-  foreach ($f in @("exec_target.txt", "exec_targets_all.txt",
-                   "stdin.txt")) {
+function Quote-NativeArg([string]$Arg) {
+  if ($Arg.Contains('"') -or $Arg.Contains("`r") -or
+      $Arg.Contains("`n")) {
+    throw "native argument contains quote or newline"
+  }
+  if ($Arg -match '\s' -or $Arg -eq "") {
+    $escaped = $Arg -replace '(\\+)$', '$1$1'
+    return ('"' + $escaped + '"')
+  }
+  return $Arg
+}
+function Invoke-ChildProcess {
+  param(
+    [string]$FilePath,
+    [string[]]$Arguments,
+    [int]$TimeoutSec = 180
+  )
+  $psi = New-Object System.Diagnostics.ProcessStartInfo
+  $psi.FileName = $FilePath
+  $psi.Arguments = (($Arguments | ForEach-Object {
+    Quote-NativeArg $_ }) -join " ")
+  $psi.UseShellExecute = $false
+  $psi.RedirectStandardInput = $true
+  $psi.RedirectStandardOutput = $true
+  $psi.RedirectStandardError = $true
+  $psi.CreateNoWindow = $true
+  $proc = New-Object System.Diagnostics.Process
+  $proc.StartInfo = $psi
+  [void]$proc.Start()
+  $outStream = New-Object System.IO.MemoryStream
+  $errStream = New-Object System.IO.MemoryStream
+  $outTask = $proc.StandardOutput.BaseStream.CopyToAsync($outStream)
+  $errTask = $proc.StandardError.BaseStream.CopyToAsync($errStream)
+  try { $proc.StandardInput.Close() } catch { }
+  $timedOut = $false
+  if (-not $proc.WaitForExit($TimeoutSec * 1000)) {
+    $timedOut = $true
+    try { $proc.Kill() } catch { }
+    try { [void]$proc.WaitForExit(5000) } catch { }
+  }
+  try {
+    [void][System.Threading.Tasks.Task]::WaitAll(
+      @($outTask, $errTask), 5000)
+  } catch { }
+  $exitCode = -1
+  try { $exitCode = $proc.ExitCode } catch { $exitCode = -1 }
+  if ($timedOut) { $exitCode = -1 }
+  $utf8 = [System.Text.Encoding]::UTF8
+  $result = [pscustomobject]@{
+    ExitCode = $exitCode; TimedOut = $timedOut
+    StdOut = $utf8.GetString($outStream.ToArray())
+    StdErr = $utf8.GetString($errStream.ToArray()) }
+  $outStream.Dispose(); $errStream.Dispose(); $proc.Dispose()
+  return $result
+}
+function Assert-ShimHit($ExpectedShimPath) {
+  if (-not (Test-Path -LiteralPath $ExpectedShimPath)) {
+    throw ("shim_missing path=" + $ExpectedShimPath)
+  }
+  $shimText = [System.IO.File]::ReadAllText($ExpectedShimPath)
+  if (-not $shimText.Contains("LIANGHUA_DOCKER_SHIM_W1")) {
+    throw "shim_invalid marker_missing"
+  }
+  $probeScript = '$found = @(Get-Command docker -All -CommandType Application ' +
+    '-ErrorAction SilentlyContinue); ' +
+    'if ($found.Count -eq 0) { exit 3 }; ' +
+    'Write-Output ([string]$found[0].Source); ' +
+    '& docker __shim_probe__; exit $LASTEXITCODE'
+  $powershellExe = Join-Path $PSHOME "powershell.exe"
+  $probe = Invoke-ChildProcess $powershellExe @(
+    "-NoProfile", "-ExecutionPolicy", "Bypass",
+    "-Command", $probeScript) 30
+  if ($probe.ExitCode -ne 0) {
+    throw ("shim_probe_failed exit=" + $probe.ExitCode +
+      " stderr=" + $probe.StdErr.Trim())
+  }
+  $probeLines = @($probe.StdOut -split "`r?`n" |
+    Where-Object { $_.Trim() -ne "" })
+  if ($probeLines.Count -lt 2) {
+    throw "shim_probe_output_incomplete"
+  }
+  $resolved = $probeLines[0].Trim()
+  if ($resolved -ine $ExpectedShimPath) {
+    throw ("shim_resolution_mismatch resolved=" + $resolved +
+      " expected=" + $ExpectedShimPath)
+  }
+  if ($probeLines[1].Trim() -ne "SHIM_PROBE_OK") {
+    throw "shim_probe_marker_missing"
+  }
+  return $true
+}
+function Reset-RecordFiles {
+  foreach ($f in @("docker_calls_all.txt", "exec_target.txt",
+                   "exec_targets_all.txt", "exec_args_all.txt",
+                   "exec_env_args_all.txt", "stdin.txt",
+                   "stdin_all.txt")) {
     $fp = Join-Path $ShimDir $f
     if (Test-Path -LiteralPath $fp) {
       Remove-Item -LiteralPath $fp -Force
     }
   }
+}
+function Read-RecordLines($FileName) {
+  $fp = Join-Path $ShimDir $FileName
+  if (-not (Test-Path -LiteralPath $fp)) { return ,@() }
+  $lines = @()
+  foreach ($line in [System.IO.File]::ReadAllLines($fp)) {
+    if ($line.Trim() -ne "") { $lines += $line.Trim() }
+  }
+  return ,$lines
+}
+function Count-Occurrences($Text, $Needle) {
+  if (-not $Text) { return 0 }
+  return ([regex]::Matches($Text, [regex]::Escape($Needle))).Count
+}
+
+$script:ScenarioCount = 0
+$script:PassCount = 0
+$script:FailCount = 0
+function Run-Scenario {
+  param(
+    [string]$ScenarioName,
+    [string]$ProjectDirPath,
+    [string]$ExpectedStatus,
+    [int]$ExpectedExit,
+    [string]$ExpectedContainer,
+    [int]$ExpectedExecCount,
+    [string]$ExpectedSubstring = "",
+    [string]$ExpectedExecUser = "pfm",
+    [string]$ExpectedExecDb = "private_fund_manager",
+    [string[]]$ExtraMainArgs = @()
+  )
+  $script:ScenarioCount += 1
+  Reset-RecordFiles
   $env:SHIM_DIR = $ShimDir
   $savedPath = $env:PATH
   $env:PATH = $ShimDir + ";" + $savedPath
+  $reasons = @()
+  $child = $null
   try {
-    $outLines = @(& powershell -NoProfile -ExecutionPolicy Bypass `
-      -File $MainScript -ProjectDir $ProjectDirPath 2>&1)
-    $exitCode = $LASTEXITCODE
+    try {
+      [void](Assert-ShimHit $ShimPath)
+    } catch {
+      $reasons += ("shim_guard_failed: " + $_.Exception.Message)
+    }
+    if ($reasons.Count -eq 0) {
+      $powershellExe = Join-Path $PSHOME "powershell.exe"
+      $childArgs = @("-NoProfile", "-ExecutionPolicy", "Bypass",
+        "-File", $MainScript, "-ProjectDir", $ProjectDirPath) +
+        $ExtraMainArgs
+      $child = Invoke-ChildProcess $powershellExe $childArgs 180
+    }
   } finally { $env:PATH = $savedPath }
-  $joined = $outLines -join "`n"
+  $stdout = ""; $stderr = ""; $exitCode = -99
+  if ($null -ne $child) {
+    $stdout = $child.StdOut; $stderr = $child.StdErr
+    $exitCode = $child.ExitCode
+    if ($child.TimedOut) { $reasons += "child_timed_out" }
+  }
+  $statusCount = Count-Occurrences $stdout `
+    "BUSINESS_DB_AUDIT_STATUS="
   $actualStatus = "NONE"
-  $statusMatch = [regex]::Match($joined,
+  $statusMatch = [regex]::Match($stdout,
     "BUSINESS_DB_AUDIT_STATUS=([A-Z_]+)")
   if ($statusMatch.Success) {
     $actualStatus = $statusMatch.Groups[1].Value
   }
+  if ($statusCount -ne 1) {
+    $reasons += ("status_line_count=" + $statusCount)
+  }
+  if ($actualStatus -ne $ExpectedStatus) {
+    $reasons += ("status_mismatch actual=" + $actualStatus)
+  }
+  if ($exitCode -ne $ExpectedExit) {
+    $reasons += ("exit_mismatch actual=" + $exitCode)
+  }
+  if ($stderr.Trim() -ne "") {
+    $reasons += "child_stderr_not_empty"
+  }
+  $targets = Read-RecordLines "exec_targets_all.txt"
+  $execArgs = Read-RecordLines "exec_args_all.txt"
+  $envArgs = Read-RecordLines "exec_env_args_all.txt"
+  $stdinAll = ""
+  $stdinPath = Join-Path $ShimDir "stdin_all.txt"
+  if (Test-Path -LiteralPath $stdinPath) {
+    $stdinAll = [System.IO.File]::ReadAllText($stdinPath)
+  }
   $selectedContainer = "none"
-  $targetFile = Join-Path $ShimDir "exec_targets_all.txt"
-  if (Test-Path -LiteralPath $targetFile) {
-    $targets = @(Get-Content -LiteralPath $targetFile |
-      ForEach-Object { $_.Trim() } | Where-Object { $_ })
-    if ($targets.Count -gt 0) {
-      $selectedContainer = ($targets | Select-Object -Unique) `
-        -join ","
-    }
+  if ($targets.Count -gt 0) {
+    $selectedContainer = ($targets | Select-Object -Unique) `
+      -join ","
   }
   $expectedSelected = $ExpectedContainer
   if (-not $expectedSelected) { $expectedSelected = "none" }
-  $ok = ($actualStatus -eq $ExpectedStatus) -and
-        ($exitCode -eq $ExpectedExit) -and
-        ($selectedContainer -eq $expectedSelected)
+  if ($selectedContainer -ne $expectedSelected) {
+    $reasons += ("container_mismatch actual=" + $selectedContainer)
+  }
+  if ($targets.Count -ne $ExpectedExecCount) {
+    $reasons += ("exec_target_count=" + $targets.Count +
+      " expected=" + $ExpectedExecCount)
+  }
+  if ($execArgs.Count -ne $ExpectedExecCount) {
+    $reasons += ("exec_args_count=" + $execArgs.Count +
+      " expected=" + $ExpectedExecCount)
+  }
+  $psqlCount = 0
+  foreach ($argLine in $execArgs) {
+    if ($argLine.Contains("|") -or $argLine.Contains('"') -or
+        $argLine.Contains("$") -or $argLine.Contains(" sh ")) {
+      $reasons += ("exec_argv_not_safe: " + $argLine)
+    }
+    $wantPsql = "exec -i " + $ExpectedContainer +
+      " psql -v ON_ERROR_STOP=1 -At -U " + $ExpectedExecUser +
+      " -d " + $ExpectedExecDb
+    $wantUser = "exec " + $ExpectedContainer +
+      " printenv POSTGRES_USER"
+    $wantDb = "exec " + $ExpectedContainer +
+      " printenv POSTGRES_DB"
+    if ($argLine -eq $wantPsql) { $psqlCount += 1 }
+    elseif ($argLine -ne $wantUser -and $argLine -ne $wantDb) {
+      $reasons += ("exec_argv_unexpected: " + $argLine)
+    }
+  }
+  if ($envArgs.Count -ne $psqlCount) {
+    $reasons += ("exec_env_args_count=" + $envArgs.Count +
+      " psql_count=" + $psqlCount)
+  }
+  foreach ($envArg in $envArgs) {
+    if ($envArg -ne ($ExpectedExecUser + "|" + $ExpectedExecDb)) {
+      $reasons += ("exec_env_arg_unexpected: " + $envArg)
+    }
+  }
+  $sqlEndCount = Count-Occurrences $stdinAll "---SQL-END---"
+  if ($sqlEndCount -ne $psqlCount) {
+    $reasons += ("stdin_sql_blocks=" + $sqlEndCount +
+      " psql_count=" + $psqlCount)
+  }
+  foreach ($needle in @("BEGIN TRANSACTION READ ONLY;",
+                        "statement_timeout", "ROLLBACK;")) {
+    $needleCount = Count-Occurrences $stdinAll $needle
+    if ($needleCount -ne $psqlCount) {
+      $reasons += ("stdin_needle_count " + $needle + "=" +
+        $needleCount + " psql_count=" + $psqlCount)
+    }
+  }
+  if ($psqlCount -ge 1 -and
+      -not $stdinAll.Contains("current_database()")) {
+    $reasons += "stdin_identity_sql_incomplete"
+  }
+  if ($psqlCount -ge 2 -and
+      -not $stdinAll.Contains("information_schema")) {
+    $reasons += "stdin_discover_sql_incomplete"
+  }
+  if ($psqlCount -ge 3 -and
+      -not $stdinAll.Contains("DB_SIZE|")) {
+    $reasons += "stdin_count_sql_incomplete"
+  }
+  if ($stdinAll -match
+      '(?i)\b(insert|update|delete|drop|alter|create|truncate|grant|revoke)\b') {
+    $reasons += "stdin_sql_contains_write_keyword"
+  }
   if ($ExpectedSubstring -and
-      -not $joined.Contains($ExpectedSubstring)) { $ok = $false }
+      -not $stdout.Contains($ExpectedSubstring)) {
+    $reasons += ("expected_substring_missing: " +
+      $ExpectedSubstring)
+  }
+  $logMatches = [regex]::Matches($stdout, 'log=([^\r\n]+)')
+  if ($logMatches.Count -lt 1) {
+    $reasons += "log_path_missing"
+  } else {
+    $logPath = $logMatches[$logMatches.Count - 1].Groups[1].Value.Trim()
+    if (-not (Test-Path -LiteralPath $logPath)) {
+      $reasons += "log_file_missing"
+    } else {
+      $logText = [System.IO.File]::ReadAllText($logPath)
+      if ((Count-Occurrences $logText `
+          "BUSINESS_DB_AUDIT_STATUS=") -ne 1) {
+        $reasons += "log_status_line_count_not_one"
+      }
+    }
+  }
+  $ok = ($reasons.Count -eq 0)
   $result = "FAIL"
   if ($ok) { $result = "PASS"; $script:PassCount += 1 }
   else { $script:FailCount += 1 }
@@ -160,9 +486,67 @@ function Run-Scenario($ScenarioName, $ProjectDirPath,
     " expected_exit_code=" + $ExpectedExit +
     " actual_exit_code=" + $exitCode +
     " selected_container=" + $selectedContainer +
+    " exec_count=" + $targets.Count +
+    " psql_count=" + $psqlCount +
     " result=" + $result)
-  if (-not $ok) { Write-Host $joined }
-  return $joined
+  if (-not $ok) {
+    foreach ($reason in $reasons) {
+      Write-Host ("  failure_reason=" + $reason)
+    }
+    Write-Host $stdout
+    if ($stderr.Trim() -ne "") { Write-Host $stderr }
+  }
+  return $stdout
+}
+function Run-ShimGuardScenario($ScenarioName, $Mode) {
+  $script:ScenarioCount += 1
+  Reset-RecordFiles
+  $env:SHIM_DIR = $ShimDir
+  $savedPath = $env:PATH
+  $env:PATH = $ShimDir + ";" + $savedPath
+  $guardThrew = $false
+  $guardMessage = ""
+  try {
+    if ($Mode -eq "missing") {
+      [void](Assert-ShimHit (Join-Path $WorkRoot `
+        "missing-shim\docker.cmd"))
+    } elseif ($Mode -eq "invalid") {
+      $invalidDir = Join-Path $WorkRoot "invalid-shim"
+      New-Item -ItemType Directory -Force -Path $invalidDir |
+        Out-Null
+      $invalidPath = Join-Path $invalidDir "docker.cmd"
+      [System.IO.File]::WriteAllText($invalidPath,
+        "@echo off`r`necho not_a_shim`r`n",
+        [System.Text.Encoding]::ASCII)
+      [void](Assert-ShimHit $invalidPath)
+    } else {
+      $otherDir = Join-Path $WorkRoot "other-shim"
+      New-Item -ItemType Directory -Force -Path $otherDir |
+        Out-Null
+      $otherPath = Join-Path $otherDir "docker.cmd"
+      Copy-Item -LiteralPath $ShimPath -Destination $otherPath `
+        -Force
+      [void](Assert-ShimHit $otherPath)
+    }
+  } catch {
+    $guardThrew = $true
+    $guardMessage = $_.Exception.Message
+  } finally { $env:PATH = $savedPath }
+  $targets = Read-RecordLines "exec_targets_all.txt"
+  $ok = $guardThrew -and ($targets.Count -eq 0)
+  $result = "FAIL"
+  if ($ok) { $result = "PASS"; $script:PassCount += 1 }
+  else { $script:FailCount += 1 }
+  Write-Host ("scenario=" + $ScenarioName +
+    " expected_status=SHIM_GUARD_FAIL_CLOSED" +
+    " actual_status=" +
+    $(if ($guardThrew) { "SHIM_GUARD_FAIL_CLOSED" } else { "NONE" }) +
+    " expected_exit_code=none actual_exit_code=none" +
+    " selected_container=none exec_count=" + $targets.Count +
+    " psql_count=0 result=" + $result)
+  if (-not $ok) {
+    Write-Host ("  failure_reason=guard_message=" + $guardMessage)
+  }
 }
 
 $ProjDir = Join-Path $WorkRoot "lianghua-s023-review"
@@ -175,54 +559,52 @@ $env:SHIM_ID_LIST = "idgood"
 Write-Inspect "idgood" $Good "postgres:16" $true `
   "lianghua-s023" "db" $ProjDir
 [void](Run-Scenario "unique_correct" $ProjDir `
-  "VERIFIED_READONLY" 0 $Good "")
+  "VERIFIED_READONLY" 0 $Good 5)
 # 2 unique WRONG container: never selected by fallback, no exec
 Reset-Rows
 $env:SHIM_ID_LIST = "idwrong"
 Write-Inspect "idwrong" "other-db-1" "postgres:16" $true `
   "other-project" "db" $ProjDir
 [void](Run-Scenario "unique_wrong" $ProjDir `
-  "IDENTITY_MISMATCH" 2 "" "")
+  "IDENTITY_MISMATCH" 2 "" 0)
 # 3 multiple postgres, exec must hit the exact-label container
 Reset-Rows
 $env:SHIM_ID_LIST = "idgood idwrong"
 Write-Inspect "idgood" $Good "postgres:16" $true `
   "lianghua-s023" "db" $ProjDir
 [void](Run-Scenario "multiple_postgres" $ProjDir `
-  "VERIFIED_READONLY" 0 $Good "postgres_image_containers=2")
+  "VERIFIED_READONLY" 0 $Good 5 "postgres_image_containers=2")
 # 4 business container stopped: not started, no exec
 Reset-Rows
 $env:SHIM_ID_LIST = "idstop"
 Write-Inspect "idstop" $Good "postgres:16" $false `
   "lianghua-s023" "db" $ProjDir
 [void](Run-Scenario "business_container_stopped" $ProjDir `
-  "NOT_ACCESSIBLE" 2 "" "")
+  "NOT_ACCESSIBLE" 2 "" 0)
 # 5 working directory mismatch
 Reset-Rows
 $env:SHIM_ID_LIST = "idwd"
 Write-Inspect "idwd" $Good "postgres:16" $true `
   "lianghua-s023" "db" (Join-Path $WorkRoot "somewhere-else")
 [void](Run-Scenario "working_dir_mismatch" $ProjDir `
-  "IDENTITY_MISMATCH" 2 "" "")
+  "IDENTITY_MISMATCH" 2 "" 0)
 # 6 labels missing entirely
 Reset-Rows
 $env:SHIM_ID_LIST = "idnolab"
 Write-Inspect "idnolab" "plain-postgres" "postgres:16" $true `
   $null $null $null
 [void](Run-Scenario "labels_missing" $ProjDir `
-  "IDENTITY_MISMATCH" 2 "" "")
-# 7 Chinese path only (no spaces)
+  "IDENTITY_MISMATCH" 2 "" 0)
+# 7 Chinese path only (no spaces in the project leaf)
 Reset-Rows
-$CnName = ([string][char]0x66F9 + [string][char]0x5929 +
-  [string][char]0x8D6B)
 $CnDir = Join-Path $WorkRoot $CnName
 New-Item -ItemType Directory -Force -Path $CnDir | Out-Null
 $env:SHIM_ID_LIST = "idcn"
 Write-Inspect "idcn" $Good "postgres:16" $true `
   "lianghua-s023" "db" $CnDir
 [void](Run-Scenario "chinese_path" $CnDir `
-  "VERIFIED_READONLY" 0 $Good "")
-# 8 space path only (ASCII with spaces)
+  "VERIFIED_READONLY" 0 $Good 5)
+# 8 space path only (ASCII leaf with spaces)
 Reset-Rows
 $SpaceDir = Join-Path $WorkRoot "review dir with spaces"
 New-Item -ItemType Directory -Force -Path $SpaceDir | Out-Null
@@ -230,7 +612,7 @@ $env:SHIM_ID_LIST = "idspace"
 Write-Inspect "idspace" $Good "postgres:16" $true `
   "lianghua-s023" "db" $SpaceDir
 [void](Run-Scenario "space_path" $SpaceDir `
-  "VERIFIED_READONLY" 0 $Good "")
+  "VERIFIED_READONLY" 0 $Good 5)
 # 9 Chinese + space combined path
 Reset-Rows
 $CnSpaceDir = Join-Path $WorkRoot ($CnName + " review")
@@ -239,7 +621,7 @@ $env:SHIM_ID_LIST = "idcnspace"
 Write-Inspect "idcnspace" $Good "postgres:16" $true `
   "lianghua-s023" "db" $CnSpaceDir
 [void](Run-Scenario "chinese_space_path" $CnSpaceDir `
-  "VERIFIED_READONLY" 0 $Good "")
+  "VERIFIED_READONLY" 0 $Good 5)
 # 10 database identity mismatch (exec happened, read-back fails)
 Reset-Rows
 Write-Rows "identity.txt" @("IDENTITY|some_other_db|pfm")
@@ -247,7 +629,7 @@ $env:SHIM_ID_LIST = "idgood"
 Write-Inspect "idgood" $Good "postgres:16" $true `
   "lianghua-s023" "db" $ProjDir
 [void](Run-Scenario "db_identity_mismatch" $ProjDir `
-  "IDENTITY_MISMATCH" 2 $Good "")
+  "IDENTITY_MISMATCH" 2 $Good 3)
 # 11 Alembic version mismatch (real value reported, no migrate)
 Reset-Rows
 Write-Rows "count.txt" @(
@@ -258,7 +640,7 @@ Write-Rows "count.txt" @(
   "FUNDS_DETAIL|distinct_code=30915|missing_name=0")
 $env:SHIM_ID_LIST = "idgood"
 [void](Run-Scenario "alembic_version_mismatch" $ProjDir `
-  "VERSION_MISMATCH" 2 $Good "9999_unknown_revision")
+  "VERSION_MISMATCH" 2 $Good 5 "9999_unknown_revision")
 # 12 required table missing
 Reset-Rows
 Write-Rows "discover.txt" @(
@@ -268,44 +650,183 @@ Write-Rows "discover.txt" @(
   "COLUMN|quant2_funds|code", "COLUMN|quant2_funds|name")
 $env:SHIM_ID_LIST = "idgood"
 [void](Run-Scenario "required_table_missing" $ProjDir `
-  "SCHEMA_MISMATCH" 2 $Good "quant2_fund_nav")
-# 13 SQL query failure
+  "SCHEMA_MISMATCH" 2 $Good 5 "quant2_fund_nav")
+# 13 SQL query failure: stderr logged, exit decides, one status
 Reset-Rows
 $env:SHIM_FAIL_SQL = "1"
 $env:SHIM_ID_LIST = "idgood"
 [void](Run-Scenario "sql_query_failed" $ProjDir `
-  "QUERY_FAILED" 2 $Good "")
+  "QUERY_FAILED" 2 $Good 3 "shim_sql_failure_stderr")
+# 14 multiple containers with exact labels: ambiguous, no exec
+Reset-Rows
+$env:SHIM_ID_LIST = "idgood idgood2"
+Write-Inspect "idgood" $Good "postgres:16" $true `
+  "lianghua-s023" "db" $ProjDir
+Write-Inspect "idgood2" "lianghua-s023-db-2" "postgres:16" $true `
+  "lianghua-s023" "db" $ProjDir
+[void](Run-Scenario "multiple_exact_labels" $ProjDir `
+  "IDENTITY_MISMATCH" 2 "" 0 `
+  "multiple_containers_with_exact_compose_labels")
+# 15 required column missing
+Reset-Rows
+Write-Rows "discover.txt" @(
+  "TABLE|alembic_version", "TABLE|quant2_fund_holdings",
+  "TABLE|quant2_fund_nav", "TABLE|quant2_funds",
+  "TABLE|quant2_news_entity_links", "TABLE|quant2_news_items",
+  "COLUMN|quant2_funds|name")
+$env:SHIM_ID_LIST = "idgood"
+[void](Run-Scenario "required_column_missing" $ProjDir `
+  "SCHEMA_MISMATCH" 2 $Good 5 "quant2_funds.code")
+# 16 container env user/db differ: argv uses env values, then
+# read-back identity mismatch stops before counting
+Reset-Rows
+Write-Rows "env_user.txt" @("other_user")
+Write-Rows "env_db.txt" @("other_db")
+Write-Rows "identity.txt" @("IDENTITY|other_db|other_user")
+$env:SHIM_ID_LIST = "idgood"
+[void](Run-Scenario "container_env_mismatch" $ProjDir `
+  "IDENTITY_MISMATCH" 2 $Good 3 "database_user_mismatch" `
+  "other_user" "other_db")
+# 17 container env missing: fail closed before any SQL exec
+Reset-Rows
+[System.IO.File]::WriteAllText(
+  (Join-Path $ShimDir "env_user.txt"), "", $Utf8NoBom)
+$env:SHIM_ID_LIST = "idgood"
+[void](Run-Scenario "container_env_missing" $ProjDir `
+  "QUERY_FAILED" 2 $Good 1 "container_env_missing_or_unsafe")
+# 18 stderr on success is logged, not a failure, not swallowed
+Reset-Rows
+$env:SHIM_STDERR_SQL = "1"
+$env:SHIM_ID_LIST = "idgood"
+[void](Run-Scenario "sql_stderr_on_success" $ProjDir `
+  "VERIFIED_READONLY" 0 $Good 5 "shim_sql_stderr_marker")
+# 19 SQL timeout: bounded, explicit status, nonzero exit
+Reset-Rows
+$env:SHIM_HANG_SQL = "1"
+$env:SHIM_ID_LIST = "idgood"
+[void](Run-Scenario "sql_timeout" $ProjDir `
+  "QUERY_FAILED" 2 $Good 3 "docker_timeout" "pfm" `
+  "private_fund_manager" @("-DockerTimeoutSec", "5"))
+# 20 docker ps failure
+Reset-Rows
+$env:SHIM_FAIL_PS = "1"
+$env:SHIM_ID_LIST = "idgood"
+[void](Run-Scenario "docker_ps_failed" $ProjDir `
+  "NOT_ACCESSIBLE" 2 "" 0 "docker_unavailable_or_daemon_stopped")
+# 21 inspect JSON invalid
+Reset-Rows
+$env:SHIM_ID_LIST = "idbad"
+Write-NoBom (Join-Path $ShimDir "inspect-idbad.json") `
+  "{not-json`n"
+[void](Run-Scenario "inspect_json_invalid" $ProjDir `
+  "NOT_ACCESSIBLE" 2 "" 0 "docker_inspect_json_unparseable")
+# 22-24 shim guard: missing / invalid / wrong resolution all
+# fail closed without running the main script
+Reset-Rows
+Run-ShimGuardScenario "shim_missing_fail_closed" "missing"
+Run-ShimGuardScenario "shim_invalid_fail_closed" "invalid"
+Run-ShimGuardScenario "shim_wrong_resolution_fail_closed" "wrong"
+# 25 owner-profile shape: Chinese + space parent, review leaf
+Reset-Rows
+$ProfileDir = Join-Path $WorkRoot ($CnName + " profile")
+$ProfileProjDir = Join-Path $ProfileDir "lianghua-s023-review"
+New-Item -ItemType Directory -Force -Path $ProfileProjDir |
+  Out-Null
+$env:SHIM_ID_LIST = "idprofile"
+Write-Inspect "idprofile" $Good "postgres:16" $true `
+  "lianghua-s023" "db" $ProfileProjDir
+[void](Run-Scenario "chinese_space_user_profile_path" `
+  $ProfileProjDir "VERIFIED_READONLY" 0 $Good 5)
 Reset-Rows
 
-# Independent static check (not a dynamic scenario): no
-# automatic-variable assignment / collision in the main script.
+# Independent static checks (not dynamic scenarios): automatic
+# variable collisions plus the W1 transport contract in the
+# main, selftest and entry scripts.
 $script:StaticCount = 0
 $script:StaticFailCount = 0
+function Add-StaticCheck($CheckName, $Condition) {
+  $script:StaticCount += 1
+  if ($Condition) {
+    Write-Host ("static_check PASS name=" + $CheckName)
+  } else {
+    $script:StaticFailCount += 1
+    Write-Host ("static_check FAIL name=" + $CheckName)
+  }
+}
 $mainText = Get-Content -LiteralPath $MainScript -Raw
 $autoVars = @("matches", "error", "host", "profile", "pid",
   "home", "lastexitcode", "psversiontable", "foreach",
   "switch", "input", "args", "myinvocation", "pscmdlet",
   "executioncontext", "pscommandpath", "psscriptroot")
 foreach ($autoVar in $autoVars) {
-  $script:StaticCount += 1
   $pattern = "(?im)^\s*\$" + $autoVar + "\s*="
-  if ($mainText -match $pattern) {
-    $script:StaticFailCount += 1
-    Write-Host ("automatic_variable_static_check FAIL " +
-      "variable=" + $autoVar)
-  }
+  Add-StaticCheck ("automatic_variable_" + $autoVar) `
+    (-not ($mainText -match $pattern))
 }
-$script:StaticCount += 1
-if ($mainText -match "(?i)\`$matches\b") {
-  $script:StaticFailCount += 1
-  Write-Host "automatic_variable_static_check FAIL variable=matches_anywhere"
+Add-StaticCheck "automatic_variable_matches_anywhere" `
+  (-not ($mainText -match "(?i)\`$matches\b"))
+Add-StaticCheck "main_no_container_shell" `
+  (-not $mainText.Contains("sh -c"))
+Add-StaticCheck "main_no_native_pipeline" `
+  (-not ($mainText -match '\|\s*&\s*docker'))
+Add-StaticCheck "main_no_pipe_separator_arg" `
+  (-not $mainText.Contains('-F "|"'))
+Add-StaticCheck "main_no_password_env_read" `
+  (-not $mainText.Contains("POSTGRES_PASSWORD"))
+Add-StaticCheck "main_printenv_user_db" `
+  ($mainText.Contains('"printenv", $EnvName') -and
+   $mainText.Contains('Get-ContainerEnvValue "POSTGRES_USER"') -and
+   $mainText.Contains('Get-ContainerEnvValue "POSTGRES_DB"'))
+Add-StaticCheck "main_utf8_stdin_bytes" `
+  ($mainText.Contains("UTF8Encoding($false)") -and
+   $mainText.Contains("RedirectStandardInput") -and
+   $mainText.Contains("StandardInput.BaseStream.Write"))
+Add-StaticCheck "main_process_start_info" `
+  ($mainText.Contains("System.Diagnostics.ProcessStartInfo") -and
+   $mainText.Contains("UseShellExecute = $false"))
+Add-StaticCheck "main_safe_argv_whitelist" `
+  ($mainText.Contains("Test-SafeDockerArg") -and
+   $mainText.Contains("unsafe_docker_argument_rejected"))
+Add-StaticCheck "main_stderr_logged_exit_decides" `
+  ($mainText.Contains("docker_stderr[") -and
+   $mainText.Contains("docker_timeout"))
+Add-StaticCheck "main_readonly_sql_contract" `
+  ($mainText.Contains("BEGIN TRANSACTION READ ONLY") -and
+   $mainText.Contains("ROLLBACK") -and
+   $mainText.Contains("statement_timeout") -and
+   $mainText.Contains("ON_ERROR_STOP=1"))
+Add-StaticCheck "main_unique_status_guard" `
+  ($mainText.Contains('$script:Finished') -and
+   $mainText.Contains("unexpected_exception"))
+$selfText = Get-Content -LiteralPath $PSCommandPath -Raw
+Add-StaticCheck "selftest_shim_guard_probe" `
+  ($selfText.Contains("Assert-ShimHit") -and
+   $selfText.Contains("SHIM_PROBE_OK") -and
+   $selfText.Contains("LIANGHUA_DOCKER_SHIM_W1"))
+Add-StaticCheck "selftest_no_merged_stderr" `
+  (-not $selfText.Contains("2>" + "&1"))
+$entryPath = Join-Path $PSScriptRoot `
+  "D02-B-C02-W1-Acceptance-Entry.ps1"
+if (Test-Path -LiteralPath $entryPath) {
+  $entryText = Get-Content -LiteralPath $entryPath -Raw
+  Add-StaticCheck "entry_gated_pass_marker" `
+    ($entryText.Contains("W1_ENTRY_PASS") -and
+     $entryText.Contains("W1_ENTRY_FAIL") -and
+     $entryText.Contains("SELFTEST_RESULT=PASS") -and
+     $entryText.Contains("D02BC02_DOCKER_POSTGRESQL_PREFLIGHT_PASS"))
 } else {
-  Write-Host ("automatic_variable_static_check PASS " +
-    "static_checks=" + $script:StaticCount)
+  Add-StaticCheck "entry_gated_pass_marker" $false
 }
+Write-Host ("automatic_variable_static_check " +
+  $(if ($script:StaticFailCount -eq 0) { "PASS" } else { "FAIL" }) +
+  " static_checks=" + $script:StaticCount +
+  " static_failed=" + $script:StaticFailCount)
 
 Write-Host ("work_root=" + $WorkRoot)
-if ($script:FailCount -eq 0 -and $script:StaticFailCount -eq 0) {
+if ($script:ScenarioCount -gt 0 -and
+    $script:FailCount -eq 0 -and
+    $script:PassCount -eq $script:ScenarioCount -and
+    $script:StaticFailCount -eq 0) {
   Write-Host ("SELFTEST_RESULT=PASS scenarios=" +
     $script:ScenarioCount + " passed=" + $script:PassCount +
     " failed=" + $script:FailCount +

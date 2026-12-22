@@ -366,7 +366,14 @@ def test_c02r2ar1p2_ps_selftest_thirteen_scenarios_contract():
         "labels_missing", "chinese_path", "space_path",
         "chinese_space_path", "db_identity_mismatch",
         "alembic_version_mismatch", "required_table_missing",
-        "sql_query_failed")
+        "sql_query_failed", "multiple_exact_labels",
+        "required_column_missing", "container_env_mismatch",
+        "container_env_missing", "sql_stderr_on_success",
+        "sql_timeout", "docker_ps_failed",
+        "inspect_json_invalid", "shim_missing_fail_closed",
+        "shim_invalid_fail_closed",
+        "shim_wrong_resolution_fail_closed",
+        "chinese_space_user_profile_path")
     for name in scenarios:
         assert f'"{name}"' in selftest, name
     # Summary counts come from actual execution, never a
@@ -396,6 +403,46 @@ def test_c02r2ar1p2_ps_selftest_thirteen_scenarios_contract():
                   "ROLLBACK", "statement_timeout"):
         assert token in main, token
     assert "docker compose up" not in main.lower()
+    # W1 quoting contract: no container shell, no native
+    # pipeline, no pipe-separator argument, no password env;
+    # SQL is UTF-8 stdin, argv is whitelist-safe, container
+    # env user/db come from printenv and are never printed.
+    assert "sh -c" not in main
+    assert '-F "|"' not in main
+    assert "POSTGRES_PASSWORD" not in main
+    assert "| & docker" not in main
+    for token in ("ProcessStartInfo", "RedirectStandardInput",
+                  "StandardInput.BaseStream.Write",
+                  "UTF8Encoding($false)", "Test-SafeDockerArg",
+                  "unsafe_docker_argument_rejected",
+                  "printenv", "docker_stderr[", "docker_timeout",
+                  "container_env_missing_or_unsafe",
+                  "unexpected_exception"):
+        assert token in main, token
+    # W1 shim guard + exact argv/stdin verification in harness.
+    for token in ("Assert-ShimHit", "SHIM_PROBE_OK",
+                  "LIANGHUA_DOCKER_SHIM_W1", "exec_args_all",
+                  "exec_env_args_all", "stdin_all",
+                  "status_line_count", "child_stderr_not_empty"):
+        assert token in selftest, token
+    assert "2>" + "&1" not in selftest
+    # W1 one-click entry: gated PASS only after candidate,
+    # three script hashes, selftest and preflight log gates.
+    entry = _repo_file(
+        "docs/quant/d02/D02-B-C02-W1-Acceptance-Entry.ps1"
+    ).read_text(encoding="utf-8")
+    for token in ("Invoke-W1AcceptanceEntry", "W1_ENTRY_PASS",
+                  "W1_ENTRY_FAIL", "SELFTEST_RESULT=PASS",
+                  "D02BC02_DOCKER_POSTGRESQL_PREFLIGHT_PASS",
+                  "ExpectedDockerScriptSha256",
+                  "ExpectedReadOnlyScriptSha256",
+                  "ExpectedSelfTestScriptSha256",
+                  "no tracked working-tree modifications",
+                  "preflight log PASS marker exactly once"):
+        assert token in entry, token
+    assert entry.count("Finish-Entry $true") == 1
+    assert entry.index("preflight log manifest SHA256") < \
+        entry.index("Finish-Entry $true")
 
 
 def test_c02r2ar1p2_script_nodes_and_evidence_contract():
@@ -403,7 +450,11 @@ def test_c02r2ar1p2_script_nodes_and_evidence_contract():
     s = _script_text()
     assert "test_quant2_d02bc02_r2ar1p2_calendar.py" in s
     assert "exactly 217 required" in s
-    # All six controlled evidence files in whitelist + must +
+    # W1: Docker Quote-Arg fails closed on embedded quotes /
+    # newlines and doubles trailing backslashes when quoting.
+    assert "argument contains a newline" in s
+    assert "closing quote cannot be escaped" in s
+    # All seven controlled evidence files in whitelist + must +
     # context (three occurrences each).
     for rel in (
             "docs/quant/d02/D02-B-C02-R1-EVIDENCE-INDEX.md",
@@ -415,5 +466,6 @@ def test_c02r2ar1p2_script_nodes_and_evidence_contract():
             "docs/quant/d02/"
             "D02-B-C02-R2A-R1-Business-DB-ReadOnly-Verify.ps1",
             "docs/quant/d02/D02-B-C02-R2A-R1-P1-"
-            "Business-DB-Verify-SelfTest.ps1"):
+            "Business-DB-Verify-SelfTest.ps1",
+            "docs/quant/d02/D02-B-C02-W1-Acceptance-Entry.ps1"):
         assert s.count(rel) >= 3, rel

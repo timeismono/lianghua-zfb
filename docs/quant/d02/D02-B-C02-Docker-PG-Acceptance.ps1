@@ -1,5 +1,5 @@
 # D02-B-C02 Docker PostgreSQL acceptance (owner PC, PS 5.1)
-# Stage: D02-B-C02 + R1 + R1-P1 + R2a + R2a-R1 + R2a-R1-P1 + R2a-R1-P2 + R2a-R1-P2.1 + R2a-R1-P2.2 (209 prior + 8 R2a-R1-P2.2 = 217 nodes)
+# Stage: D02-B-C02 + R1 + R1-P1 + R2a + R2a-R1 + R2a-R1-P1 + R2a-R1-P2 + R2a-R1-P2.1 + R2a-R1-P2.2 + W1 PS5.1 quoting fix (209 prior + 8 R2a-R1-P2.2 = 217 nodes, W1 adds no node)
 # DOCKER_POSTGRESQL_GATE=BLOCKED / NOT_RUN until run on the owner PC
 # and the log is returned. Embedded pgserver does NOT substitute:
 # the test image deliberately does not install pgserver, so an
@@ -108,8 +108,17 @@ function Assert-True($Cond, $Name) {
   Log-Line ("ASSERT PASS: " + $Name)
 }
 function Quote-Arg([string]$Arg) {
+  # W1 audit: embedded quotes and newlines fail closed; a
+  # quoted argument ending in backslashes doubles them so the
+  # closing quote cannot be escaped into the next argument.
   if ($Arg.Contains('"')) { throw "argument contains a double quote" }
-  if ($Arg -match '\s' -or $Arg -eq "") { return ('"' + $Arg + '"') }
+  if ($Arg.Contains("`r") -or $Arg.Contains("`n")) {
+    throw "argument contains a newline"
+  }
+  if ($Arg -match '\s' -or $Arg -eq "") {
+    $escaped = $Arg -replace '(\\+)$', '$1$1'
+    return ('"' + $escaped + '"')
+  }
   return $Arg
 }
 # Runs one native command with stdout, stderr, and exit code kept
@@ -695,7 +704,8 @@ function Test-CandidatePath($Rel) {
                       "backend/app/quant2/services/calendar_governance_service.py",
                       "docs/quant/d02/D02-B-C02-Docker-PG-Acceptance.ps1",
                  "docs/quant/d02/D02-B-C02-R2A-R1-Business-DB-ReadOnly-Verify.ps1",
-                 "docs/quant/d02/D02-B-C02-R2A-R1-P1-Business-DB-Verify-SelfTest.ps1")) {
+                 "docs/quant/d02/D02-B-C02-R2A-R1-P1-Business-DB-Verify-SelfTest.ps1",
+                 "docs/quant/d02/D02-B-C02-W1-Acceptance-Entry.ps1")) {
     return $true
   }
   return $false
@@ -813,6 +823,7 @@ function Build-Manifest {
                       "backend/tests/test_quant2_d02bc02_r2ar1p22_calendar.py",
                       "docs/quant/d02/D02-B-C02-R2A-R1-Business-DB-ReadOnly-Verify.ps1",
                       "docs/quant/d02/D02-B-C02-R2A-R1-P1-Business-DB-Verify-SelfTest.ps1",
+                      "docs/quant/d02/D02-B-C02-W1-Acceptance-Entry.ps1",
                       "docs/quant/d02/D02-B-C02-R1-EVIDENCE-INDEX.md",
                       "docs/quant/d02/evidence/bse-2026-notice-200027428.txt",
                       "docs/quant/d02/evidence/nasdaq-2026-holiday-schedule.txt",
@@ -1015,11 +1026,11 @@ function New-EvidenceContext {
 }
 
 function New-C02EvidenceContext {
-  # R1-P1 P0-01 + R2a-R1-P1: six C02 evidence/script files enter a
+  # R1-P1 P0-01 + R2a-R1-P1 + W1: seven C02 evidence/script files enter a
   # controlled, read-only context OUTSIDE the Git work tree,
   # collected ONLY as binary blobs from the locked candidate
   # commit, each verified against the candidate manifest SHA256,
-  # with an exact four-file set. Mounted read-only into pytest;
+  # with an exact seven-file set. Mounted read-only into pytest;
   # tests locate it via D02BC02_EVIDENCE_DIR and fail closed in
   # Docker mode when env/mount is missing (never host tree).
   $ctx = Join-Path $ControlDir "c02-evidence-ctx"
@@ -1039,7 +1050,8 @@ function New-C02EvidenceContext {
     "docs/quant/d02/evidence/nasdaq-2026-holiday-schedule.txt",
     "docs/quant/d02/evidence/nyse-hours-calendars-observed.txt",
     "docs/quant/d02/D02-B-C02-R2A-R1-Business-DB-ReadOnly-Verify.ps1",
-    "docs/quant/d02/D02-B-C02-R2A-R1-P1-Business-DB-Verify-SelfTest.ps1")
+    "docs/quant/d02/D02-B-C02-R2A-R1-P1-Business-DB-Verify-SelfTest.ps1",
+    "docs/quant/d02/D02-B-C02-W1-Acceptance-Entry.ps1")
   foreach ($rel in $files) {
     Assert-True ($manifest.ContainsKey($rel)) `
       ("manifest contains c02 evidence file " + $rel)
@@ -1057,10 +1069,11 @@ function New-C02EvidenceContext {
     "evidence/nasdaq-2026-holiday-schedule.txt",
     "evidence/nyse-hours-calendars-observed.txt",
     "D02-B-C02-R2A-R1-Business-DB-ReadOnly-Verify.ps1",
-    "D02-B-C02-R2A-R1-P1-Business-DB-Verify-SelfTest.ps1")
+    "D02-B-C02-R2A-R1-P1-Business-DB-Verify-SelfTest.ps1",
+    "D02-B-C02-W1-Acceptance-Entry.ps1")
   Assert-True ((@($actual | Sort-Object) -join "`n") -eq `
     (@($expectedSet | Sort-Object) -join "`n")) `
-    "c02 evidence context file set exactly equals the six manifest evidence files"
+    "c02 evidence context file set exactly equals the seven manifest evidence files"
   Log-Line ("c02_evidence_context_files=" + @($actual).Count)
   $script:C02EvidenceMount = $ctx + ":/accept-c02-evidence:ro"
 }
