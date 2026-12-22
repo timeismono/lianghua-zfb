@@ -261,7 +261,7 @@ def test_c02r2ar1_store_idempotent_identity_and_review_binding(
             _put(store, **kw)
     # Repeat claiming an earlier first observation: no backdating.
     with pytest.raises(ValueError):
-        _put(store, first_observed_at=datetime(2026, 1, 1,
+        _put(store, claimed_first_observed_at=datetime(2026, 1, 1,
                                                tzinfo=UTC))
     # Revision predecessor must exist.
     with pytest.raises(ValueError):
@@ -356,4 +356,4 @@ def test_c02r2ar1_script_nodes_contract():
     from tests.test_quant2_d02bc02_r1_calendar import _script_text
     s = _script_text()
     assert "test_quant2_d02bc02_r2ar1_calendar.py" in s
-    assert "exactly 197 required" in s
+    assert "exactly 205 required" in s

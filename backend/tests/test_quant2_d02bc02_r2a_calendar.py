@@ -22,11 +22,28 @@ REVIEWER = gov.AuthenticatedPrincipal(
     roles=frozenset({gov.REVIEWER_ROLE}))
 
 
+def _pinned_server_time(at):
+    # Test-only isolation: production review()/put() take no
+    # clock parameter (R2a-R1-P2 P1-02); tests pin the module
+    # server clock and always restore it.
+    import contextlib
+
+    @contextlib.contextmanager
+    def _ctx():
+        original = gov._server_now_utc
+        gov._server_now_utc = lambda: at
+        try:
+            yield
+        finally:
+            gov._server_now_utc = original
+    return _ctx()
+
+
 def _review(store, sha, decision="VERIFIED",
             at=datetime(2026, 12, 21, tzinfo=UTC), ctx=None):
-    return store.review(sha, decision=decision,
-                        reviewer_context=ctx or REVIEWER,
-                        clock=lambda: at)
+    with _pinned_server_time(at):
+        return store.review(sha, decision=decision,
+                            reviewer_context=ctx or REVIEWER)
 
 
 def _put(store, data=b"notice-bytes", **kw):
@@ -37,11 +54,19 @@ def _put(store, data=b"notice-bytes", **kw):
                 coverage_start=date(2026, 1, 1),
                 coverage_end=date(2026, 12, 31),
                 published_at=datetime(2025, 12, 22, tzinfo=UTC),
-                first_observed_at=datetime(2026, 12, 20, tzinfo=UTC),
+                claimed_first_observed_at=datetime(
+                    2026, 12, 20, tzinfo=UTC),
                 license_scope="official public notice, personal research",
                 submitter_context=SUBMITTER)
+    server_at = kw.pop("_server_at", None)
     base.update(kw)
-    return store.put(data, **base)
+    # Simulate ingestion at the claimed observation instant by
+    # pinning the trusted server clock (test isolation only);
+    # the claim itself is stored separately by put().
+    claimed = base.get("claimed_first_observed_at") or \
+        base.get("first_observed_at")
+    with _pinned_server_time(server_at or claimed):
+        return store.put(data, **base)
 
 
 def test_c02r2a_original_store_dedupe_tamper_missing_unreviewed(tmp_path):
@@ -219,4 +244,4 @@ def test_c02r2a_script_nodes_contract():
     from tests.test_quant2_d02bc02_r1_calendar import _script_text
     s = _script_text()
     assert "test_quant2_d02bc02_r2a_calendar.py" in s
-    assert "exactly 197 required" in s
+    assert "exactly 205 required" in s

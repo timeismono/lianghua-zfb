@@ -1,4 +1,4 @@
-# D02-B-C02-R2a-R1-P1 business-database READ-ONLY verification
+# D02-B-C02-R2a-R1-P2 business-database READ-ONLY verification
 # Owner PC, Windows PowerShell 5.1. ASCII only.
 #
 # Identity contract (P0-02): the business container is locked by
@@ -48,7 +48,8 @@ $Log = Join-Path $LogDir ("business-db-readonly-" + $Stamp + ".log")
 function Log-Line($Text) {
   $line = "[" + (Get-Date -Format "HH:mm:ss") + "] " + $Text
   Write-Host $line
-  Add-Content -Path $Log -Encoding ASCII -Value $line
+  [System.IO.File]::AppendAllText($Log, $line + "`r`n",
+    (New-Object System.Text.UTF8Encoding($false)))
 }
 function Finish($Status, $Reason, $Code) {
   Log-Line ("BUSINESS_DB_AUDIT_STATUS=" + $Status)
@@ -64,7 +65,7 @@ function Normalize-DirPath($PathText) {
   return $full.TrimEnd("\", "/")
 }
 
-Log-Line "D02-B-C02-R2A-R1-P1 business DB read-only verification"
+Log-Line "D02-B-C02-R2A-R1-P2 business DB read-only verification"
 Log-Line ("powershell_version=" + $PSVersionTable.PSVersion.ToString())
 Log-Line ("expected_project=" + $ComposeProject +
           " expected_service=" + $ComposeService)
@@ -78,7 +79,11 @@ if (-not (Test-Path -LiteralPath $ProjectDir)) {
 }
 
 # ---- 1. Structured container discovery (JSON labels) ----
-$containerIds = @(& docker ps -aq)
+try {
+  $containerIds = @(& docker ps -aq)
+} catch {
+  Finish "NOT_ACCESSIBLE" "docker_not_in_path_or_unavailable" 2
+}
 if ($LASTEXITCODE -ne 0) {
   Finish "NOT_ACCESSIBLE" "docker_unavailable_or_daemon_stopped" 2
 }
@@ -88,7 +93,11 @@ foreach ($cid in $containerIds) {
   if (-not $cid) { continue }
   $inspectRaw = @(& docker inspect $cid)
   if ($LASTEXITCODE -ne 0) { continue }
-  $inspectObj = ($inspectRaw -join "`n") | ConvertFrom-Json
+  try {
+    $inspectObj = ($inspectRaw -join "`n") | ConvertFrom-Json
+  } catch {
+    Finish "NOT_ACCESSIBLE" "docker_inspect_json_unparseable" 2
+  }
   if ($inspectObj -is [System.Array]) { $inspectObj = $inspectObj[0] }
   $cfg = $inspectObj.Config
   $labelsObj = $null
@@ -281,6 +290,19 @@ if ($actualAlembic -ne $ExpectedAlembic) {
     ("actual_alembic=" + $actualAlembic +
      " expected_alembic=" + $ExpectedAlembic +
      " do_not_migrate_from_this_script") 2
+}
+$missingColumns = @()
+if ($tableSet.ContainsKey("quant2_funds")) {
+  foreach ($colName in @("code", "name")) {
+    if (-not $columnSet.ContainsKey("quant2_funds") -or
+        -not $columnSet["quant2_funds"].ContainsKey($colName)) {
+      $missingColumns += ("quant2_funds." + $colName)
+    }
+  }
+}
+if ($missingColumns.Count -gt 0) {
+  Finish "SCHEMA_MISMATCH" `
+    ("missing_required_columns=" + ($missingColumns -join ",")) 2
 }
 if ($missingOptional.Count -gt 0) {
   Finish "PARTIAL" `

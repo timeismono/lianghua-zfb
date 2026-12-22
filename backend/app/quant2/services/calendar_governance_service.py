@@ -740,28 +740,96 @@ VENUE_ADMISSION_DESIGN = {
 
 REVIEWER_ROLE = "evidence_reviewer"
 TRUSTED_AUTH_METHODS = ("session", "oidc", "mtls", "owner_console")
+# R2a-R1-P2 P1-01: source classification. Only the first two can
+# ever be OFFICIAL_SOURCE_BOUND (market + institution + exact
+# official domain); transcription / third-party records may be
+# stored, but stay explicitly non-official however they review.
+SOURCE_CLASS_BY_TYPE = {
+    "ORIGINAL_DOCUMENT": "OFFICIAL_ORIGINAL",
+    "DYNAMIC_PAGE_SNAPSHOT": "OFFICIAL_DYNAMIC_SNAPSHOT",
+    "STRUCTURED_TRANSCRIPTION": "STRUCTURED_TRANSCRIPTION",
+    "THIRD_PARTY_REFERENCE": "THIRD_PARTY_REFERENCE",
+}
+TRUST_LEVEL_BY_TYPE = {
+    "ORIGINAL_DOCUMENT": "OFFICIAL",
+    "DYNAMIC_PAGE_SNAPSHOT": "OFFICIAL_DYNAMIC",
+    "STRUCTURED_TRANSCRIPTION": "NON_OFFICIAL_TRANSCRIPTION",
+    "THIRD_PARTY_REFERENCE": "THIRD_PARTY",
+}
+OFFICIAL_EVIDENCE_TYPES = ("ORIGINAL_DOCUMENT",
+                           "DYNAMIC_PAGE_SNAPSHOT")
+
+
+def _server_now_utc() -> datetime:
+    """Trusted server clock (R2a-R1-P2 P1-02).
+
+    Production code takes first-observation and review times
+    ONLY from here; no public API accepts a caller clock or
+    caller timestamp as trusted time. Tests isolate time by
+    monkeypatching this module function -- that is a test-only
+    mechanism, never a production parameter."""
+    return datetime.now(timezone.utc)
+
+
+def normalize_principal_id(value) -> str:
+    """One identity normalisation rule (P1-03): the stable
+    unique principal id, stripped and case-folded. Anything
+    that is not a non-blank string without internal whitespace
+    is not an identity. Separation comparisons always use this
+    normalised form, so trailing-space / case variants cannot
+    self-review."""
+    if not isinstance(value, str):
+        raise ValueError("principal_id_not_string")
+    normalized = value.strip().casefold()
+    if not normalized or any(ch.isspace() for ch in normalized):
+        raise ValueError("principal_id_invalid")
+    return normalized
 
 
 @dataclass(frozen=True)
 class AuthenticatedPrincipal:
-    """Trusted authentication context (R2a-R1-P1 P1-01).
+    """Trusted authentication context (R2a-R1-P1 P1-01, runtime
+    type enforcement R2a-R1-P2 P1-03).
 
     Constructed ONLY at the authentication boundary (session /
     OIDC / mTLS / owner console) after credential verification;
     service code must never build one from caller-supplied
-    strings. A bare reviewer name string is not an identity and
-    is rejected by review()."""
+    strings, and a business request may not self-declare roles.
+    Construction itself validates runtime types: principal_id
+    is a normalised stable unique id, authenticated is a strict
+    bool, roles is a real set/frozenset of role strings (a bare
+    string can never impersonate a role set via substring)."""
     principal_id: str
     authenticated: bool
     auth_method: str
     roles: frozenset = frozenset()
 
-    def require_reviewer(self) -> None:
-        if not self.authenticated or not str(
-                self.principal_id or "").strip():
-            raise ValueError("reviewer_not_authenticated")
+    def __post_init__(self):
+        object.__setattr__(
+            self, "principal_id",
+            normalize_principal_id(self.principal_id))
+        if not isinstance(self.authenticated, bool):
+            raise ValueError("principal_authenticated_not_bool")
+        if not isinstance(self.auth_method, str) \
+                or not self.auth_method.strip():
+            raise ValueError("principal_auth_method_invalid")
+        if isinstance(self.roles, (str, bytes)) \
+                or not isinstance(self.roles, (set, frozenset)):
+            raise ValueError("principal_roles_not_a_set")
+        roles = frozenset(self.roles)
+        if any(not isinstance(r, str) or not r.strip()
+               or r != r.strip() for r in roles):
+            raise ValueError("principal_role_invalid")
+        object.__setattr__(self, "roles", roles)
+
+    def require_authenticated(self) -> None:
+        if self.authenticated is not True:
+            raise ValueError("principal_not_authenticated")
         if self.auth_method not in TRUSTED_AUTH_METHODS:
-            raise ValueError("reviewer_auth_method_untrusted")
+            raise ValueError("principal_auth_method_untrusted")
+
+    def require_reviewer(self) -> None:
+        self.require_authenticated()
         if REVIEWER_ROLE not in self.roles:
             raise ValueError("reviewer_role_missing")
 
@@ -784,17 +852,48 @@ class OriginalEvidenceRecord:
     revision_of: str | None = None      # sha256 of predecessor
     parser_version: str = PARSER_VERSION
     license_scope: str = ""
-    submitted_by: str | None = None  # authenticated submitter id
+    submitted_by: str | None = None  # normalised authenticated id
+    # R2a-R1-P2 P1-02: first_observed_at is the TRUSTED server
+    # observation time stamped by put(); a caller-declared
+    # observation time is kept separately and never counts as
+    # trusted historical availability. Legacy index records
+    # written before this split carry LEGACY_UNPROVEN and have
+    # no available_at until a separately approved migration
+    # with independent time proof (never silently upgraded).
+    claimed_first_observed_at: datetime | None = None
+    time_proof_status: str = "SERVER_OBSERVED"
+
+    @property
+    def source_class(self) -> str:
+        return SOURCE_CLASS_BY_TYPE.get(
+            self.evidence_type, "UNKNOWN")
+
+    @property
+    def trust_level(self) -> str:
+        return TRUST_LEVEL_BY_TYPE.get(self.evidence_type, "UNKNOWN")
 
     @property
     def available_at(self) -> datetime | None:
-        """PIT availability: never before first observation or the
-        review decision; unreviewed/rejected has none. Backfill
-        never backdates: first_observed_at is server-observed."""
-        if self.review_status != "VERIFIED" or self.reviewed_at is None:
+        """PIT availability (P1-02): never before the trusted
+        server first observation, the trusted review time, or a
+        stated publication time; unreviewed/rejected and
+        legacy-unproven records have none (UNKNOWN, not a
+        backdated guess)."""
+        if self.review_status != "VERIFIED" \
+                or self.reviewed_at is None \
+                or self.time_proof_status != "SERVER_OBSERVED":
             return None
-        return max(cal._as_utc(self.first_observed_at),
-                   cal._as_utc(self.reviewed_at))
+        stamps = [cal._as_utc(self.first_observed_at),
+                  cal._as_utc(self.reviewed_at)]
+        if self.published_at is not None:
+            stamps.append(cal._as_utc(self.published_at))
+        return max(stamps)
+
+    def available_before(self, cutoff: datetime) -> bool:
+        """Strict PIT visibility: available_at == cutoff is NOT
+        visible at that cutoff."""
+        avail = self.available_at
+        return avail is not None and avail < cal._aware(cutoff)
 
 
 class OriginalEvidenceStore:
@@ -900,15 +999,30 @@ class OriginalEvidenceStore:
                 fh.close()
         return _held()
 
-    def _fsync_dir(self) -> None:
+    def _fsync_dir(self) -> str:
+        """Directory-entry durability (R2a-R1-P2 P1-05).
+
+        Linux: fsync the directory fd. Windows has no equivalent
+        directory fsync through this API, so rename/new-file
+        directory-entry durability there is UNVERIFIED -- file
+        contents are flushed+fsynced on a writable handle, but
+        power-loss recovery of directory entries on Windows has
+        not been actually verified and is never claimed."""
         import os
         if os.name == "nt":
-            return
+            return "WINDOWS_DIRECTORY_FSYNC_UNAVAILABLE_UNVERIFIED"
         fd = os.open(str(self.root), os.O_RDONLY)
         try:
             os.fsync(fd)
         finally:
             os.close(fd)
+        return "DIRECTORY_FSYNCED"
+
+    @property
+    def directory_durability(self) -> str:
+        import os
+        return ("WINDOWS_DIRECTORY_FSYNC_UNAVAILABLE_UNVERIFIED"
+                if os.name == "nt" else "DIRECTORY_FSYNCED")
 
     def _refresh_locked(self) -> None:
         """Under the writer lock: if another instance/process
@@ -981,6 +1095,11 @@ class OriginalEvidenceStore:
                 if rec.published_at else None,
                 "first_observed_at":
                     cal._as_utc(rec.first_observed_at).isoformat(),
+                "claimed_first_observed_at":
+                    cal._as_utc(rec.claimed_first_observed_at)
+                    .isoformat()
+                    if rec.claimed_first_observed_at else None,
+                "time_proof_status": rec.time_proof_status,
                 "revision_of": rec.revision_of,
                 "parser_version": rec.parser_version,
                 "license_scope": rec.license_scope,
@@ -990,6 +1109,11 @@ class OriginalEvidenceStore:
     def _record_from_payload(pl: dict) -> OriginalEvidenceRecord:
         def _dt(v):
             return datetime.fromisoformat(v) if v else None
+        # Pre-P2 payloads have no claimed/time-proof fields:
+        # their first_observed_at was caller-declared, so the
+        # record is LEGACY_UNPROVEN (quarantined from PIT
+        # availability), never silently upgraded to trusted.
+        legacy = "time_proof_status" not in pl
         return OriginalEvidenceRecord(
             sha256=pl["sha256"], evidence_type=pl["evidence_type"],
             market=pl["market"], institution=pl["institution"],
@@ -1001,7 +1125,11 @@ class OriginalEvidenceStore:
             revision_of=pl["revision_of"],
             parser_version=pl["parser_version"],
             license_scope=pl["license_scope"],
-            submitted_by=pl.get("submitted_by"))
+            submitted_by=pl.get("submitted_by"),
+            claimed_first_observed_at=_dt(
+                pl.get("claimed_first_observed_at")),
+            time_proof_status=("LEGACY_UNPROVEN" if legacy
+                               else pl["time_proof_status"]))
 
     def _replay_index(self) -> None:
         import os
@@ -1071,23 +1199,156 @@ class OriginalEvidenceStore:
         self._index_fingerprint = (
             len(raw), hashlib.sha256(raw).hexdigest())
 
+    def _semantic_problems(self, rec) -> list[str]:
+        """Online-write semantic rules, reused on replay
+        (R2a-R1-P2 P1-04): a hash-consistent hand-written index
+        must not smuggle in what put()/review() would refuse."""
+        problems = list(self._metadata_problems(rec))
+        if not isinstance(rec.sha256, str) \
+                or not _SHA256.match(rec.sha256):
+            problems.append("sha256_invalid")
+        if rec.first_observed_at is None \
+                or rec.first_observed_at.tzinfo is None:
+            problems.append("first_observed_at_naive_or_missing")
+            return problems
+        trusted = cal._as_utc(rec.first_observed_at)
+        if rec.published_at is not None:
+            if rec.published_at.tzinfo is None:
+                problems.append("published_at_naive")
+            elif cal._as_utc(rec.published_at) > trusted:
+                problems.append("published_after_first_observed")
+        if rec.evidence_type == "DYNAMIC_PAGE_SNAPSHOT" \
+                and rec.published_at is not None:
+            problems.append(
+                "dynamic_snapshot_published_at_must_be_unknown")
+        if rec.claimed_first_observed_at is not None:
+            claimed = rec.claimed_first_observed_at
+            if claimed.tzinfo is None:
+                problems.append("claimed_first_observed_at_naive")
+            else:
+                if cal._as_utc(claimed) > trusted:
+                    problems.append(
+                        "claimed_first_observed_in_future")
+                if rec.published_at is not None \
+                        and rec.published_at.tzinfo is not None \
+                        and cal._as_utc(claimed) < cal._as_utc(
+                            rec.published_at):
+                    problems.append(
+                        "claimed_first_observed_before_published")
+        if rec.time_proof_status not in (
+                "SERVER_OBSERVED", "LEGACY_UNPROVEN"):
+            problems.append("time_proof_status_invalid")
+        if rec.submitted_by is not None:
+            try:
+                if normalize_principal_id(rec.submitted_by) \
+                        != rec.submitted_by:
+                    problems.append("submitted_by_not_normalized")
+            except ValueError:
+                problems.append("submitted_by_invalid")
+        if rec.revision_of is not None:
+            if not _SHA256.match(rec.revision_of or ""):
+                problems.append("revision_of_invalid")
+            else:
+                pred = self._records.get(rec.revision_of)
+                if pred is None:
+                    problems.append("revision_predecessor_missing")
+                elif pred.market != rec.market \
+                        or pred.institution != rec.institution:
+                    problems.append(
+                        "revision_predecessor_market_mismatch")
+        return problems
+
     def _apply_event(self, pl: dict) -> None:
-        if pl.get("event") == "PUT":
-            rec = self._record_from_payload(pl)
-            prior = self._records.get(rec.sha256)
-            if prior is not None and prior != rec:
-                raise ValueError("evidence_index_conflicting_put")
-            self._records[rec.sha256] = rec
-        elif pl.get("event") == "REVIEW":
-            rec = self._records.get(pl["sha256"])
-            if rec is None:
-                raise ValueError("evidence_index_review_without_put")
-            reviewed = self._with_review(
-                rec, pl["decision"], pl["reviewed_by"],
-                datetime.fromisoformat(pl["reviewed_at"]))
-            self._records[rec.sha256] = reviewed
-        else:
-            raise ValueError("evidence_index_unknown_event")
+        """Replay with the same semantic validation as the
+        online path (P1-04). Non-conforming historical events
+        refuse the load (explicit quarantine): they are never
+        silently upgraded, repaired into validity, or counted
+        as reviewed/available. Legacy pre-P2 records load as
+        LEGACY_UNPROVEN with no available_at (see
+        _record_from_payload) pending an approved migration."""
+        try:
+            if pl.get("event") == "PUT":
+                rec = self._record_from_payload(pl)
+                if "time_proof_status" in pl \
+                        and "claimed_first_observed_at" not in pl:
+                    raise ValueError(
+                        "evidence_index_quarantine_"
+                        "claimed_time_field_missing")
+                problems = self._semantic_problems(rec)
+                if problems:
+                    raise ValueError(
+                        "evidence_index_quarantine_" + problems[0])
+                prior = self._records.get(rec.sha256)
+                if prior is not None:
+                    from dataclasses import replace
+                    prior_put = replace(
+                        prior, review_status="PENDING",
+                        reviewed_by=None, reviewed_at=None)
+                    if prior_put != rec:
+                        raise ValueError(
+                            "evidence_index_conflicting_put")
+                    return  # duplicate PUT: idempotent, keep review
+                self._records[rec.sha256] = rec
+            elif pl.get("event") == "REVIEW":
+                rec = self._records.get(pl["sha256"])
+                if rec is None:
+                    raise ValueError(
+                        "evidence_index_review_without_put")
+                decision = pl["decision"]
+                if decision not in ("VERIFIED", "REJECTED"):
+                    raise ValueError(
+                        "evidence_index_quarantine_"
+                        "review_decision_invalid")
+                reviewed_by = pl["reviewed_by"]
+                if normalize_principal_id(reviewed_by) \
+                        != reviewed_by:
+                    raise ValueError(
+                        "evidence_index_quarantine_"
+                        "reviewed_by_not_normalized")
+                if not rec.submitted_by:
+                    raise ValueError(
+                        "evidence_index_quarantine_"
+                        "review_submitter_unknown")
+                if reviewed_by == rec.submitted_by:
+                    raise ValueError(
+                        "evidence_index_quarantine_self_review")
+                if pl.get("auth_method") is not None \
+                        and pl["auth_method"] \
+                        not in TRUSTED_AUTH_METHODS:
+                    raise ValueError(
+                        "evidence_index_quarantine_"
+                        "review_auth_method_untrusted")
+                reviewed_at = datetime.fromisoformat(
+                    pl["reviewed_at"])
+                if reviewed_at.tzinfo is None:
+                    raise ValueError(
+                        "evidence_index_quarantine_"
+                        "reviewed_at_naive")
+                if cal._as_utc(reviewed_at) < cal._as_utc(
+                        rec.first_observed_at):
+                    raise ValueError(
+                        "evidence_index_quarantine_"
+                        "reviewed_before_first_observed")
+                if rec.published_at is not None \
+                        and cal._as_utc(reviewed_at) < cal._as_utc(
+                            rec.published_at):
+                    raise ValueError(
+                        "evidence_index_quarantine_"
+                        "reviewed_before_published")
+                problems = self._metadata_problems(rec)
+                if problems:
+                    raise ValueError(
+                        "evidence_index_quarantine_" + problems[0])
+                self._records[rec.sha256] = self._with_review(
+                    rec, decision, reviewed_by, reviewed_at)
+            else:
+                raise ValueError("evidence_index_unknown_event")
+        except ValueError:
+            raise
+        except Exception as exc:
+            raise ValueError(
+                "evidence_index_quarantine_malformed_event"
+            ) from exc
 
     @staticmethod
     def _with_review(rec, decision, reviewed_by, reviewed_at):
@@ -1119,18 +1380,29 @@ class OriginalEvidenceStore:
         return self._records.get(sha)
 
     @staticmethod
-    @staticmethod
     def _identity(evidence_type, market, institution, source_url,
                   notice_no, coverage_start, coverage_end,
                   published_at, revision_of, license_scope,
-                  parser_version, submitted_by=None):
+                  parser_version, submitted_by=None,
+                  claimed_first_observed_at=None):
         return (evidence_type, market, institution, source_url,
                 notice_no, coverage_start, coverage_end,
                 cal._as_utc(published_at) if published_at else None,
                 revision_of, license_scope, parser_version,
-                submitted_by)
+                submitted_by,
+                cal._as_utc(claimed_first_observed_at)
+                if claimed_first_observed_at else None)
 
     def _metadata_problems(self, rec) -> list[str]:
+        """Class-aware metadata validation (P1-01).
+
+        ORIGINAL_DOCUMENT / DYNAMIC_PAGE_SNAPSHOT must bind
+        market + institution + exact official domain.
+        STRUCTURED_TRANSCRIPTION / THIRD_PARTY_REFERENCE may be
+        stored from a non-official https host, but that only
+        makes their metadata well-formed for their class: they
+        are never OFFICIAL_SOURCE_BOUND and an internal review
+        never grants them official qualification."""
         problems = []
         if rec.evidence_type not in EVIDENCE_TYPES:
             problems.append("evidence_type_unregistered")
@@ -1142,10 +1414,9 @@ class OriginalEvidenceStore:
         parsed = urlparse(rec.source_url or "")
         host = (parsed.hostname or "").lower()
         if parsed.scheme != "https" or parsed.username \
-                or parsed.password:
+                or parsed.password or not host:
             problems.append("source_url_not_https")
-        elif rec.evidence_type in ("ORIGINAL_DOCUMENT",
-                                   "DYNAMIC_PAGE_SNAPSHOT") \
+        elif rec.evidence_type in OFFICIAL_EVIDENCE_TYPES \
                 and host not in OFFICIAL_DOMAINS_C02[rec.market]:
             problems.append("url_not_exact_official_domain")
         if rec.coverage_end < rec.coverage_start:
@@ -1154,28 +1425,53 @@ class OriginalEvidenceStore:
             problems.append("parser_version_unregistered")
         return problems
 
+    def _official_source_bound(self, rec) -> bool:
+        return rec.evidence_type in OFFICIAL_EVIDENCE_TYPES \
+            and not self._metadata_problems(rec)
+
     def put(self, data: bytes, *, evidence_type: str, market: str,
             institution: str, source_url: str, notice_no,
             coverage_start: date, coverage_end: date,
-            published_at, first_observed_at: datetime,
+            published_at, claimed_first_observed_at=None,
             revision_of=None, license_scope: str = "",
             parser_version: str = PARSER_VERSION,
-            submitter_context: AuthenticatedPrincipal | None = None):
+            submitter_context: AuthenticatedPrincipal | None = None,
+            **legacy):
+        """Store evidence bytes; stamp trusted server time.
+
+        R2a-R1-P2 P1-02: first_observed_at on the record is the
+        trusted server time (_server_now_utc) at ingestion. A
+        caller-declared observation time (claimed_..., or the
+        legacy first_observed_at keyword) is stored separately
+        as an untrusted claim and never backdates availability;
+        historical imports therefore need independent source /
+        review / time proof before any historical qualification,
+        which this store does not grant."""
         import os
+        if set(legacy) - {"first_observed_at"}:
+            raise ValueError("put_unknown_argument")
+        if "first_observed_at" in legacy:
+            if claimed_first_observed_at is not None and \
+                    legacy["first_observed_at"] != \
+                    claimed_first_observed_at:
+                raise ValueError("claimed_first_observed_conflict")
+            claimed_first_observed_at = legacy["first_observed_at"]
         if evidence_type not in EVIDENCE_TYPES:
             raise ValueError("evidence_type_unregistered")
         if market not in ALL_VENUES:
             raise ValueError("unknown_market")
-        if not data:
+        if not isinstance(data, (bytes, bytearray)) or not data:
             raise ValueError("original_bytes_missing")
+        data = bytes(data)
         if institution != ALL_VENUES[market]["name"]:
             raise ValueError("institution_market_mismatch")
         if coverage_end < coverage_start:
             raise ValueError("coverage_range_invalid")
         if parser_version != PARSER_VERSION:
             raise ValueError("parser_version_unregistered")
-        if first_observed_at.tzinfo is None:
-            raise ValueError("first_observed_at_naive")
+        if claimed_first_observed_at is not None and \
+                claimed_first_observed_at.tzinfo is None:
+            raise ValueError("claimed_first_observed_at_naive")
         if published_at is not None and published_at.tzinfo is None:
             raise ValueError("published_at_naive")
         if evidence_type == "DYNAMIC_PAGE_SNAPSHOT" \
@@ -1185,23 +1481,36 @@ class OriginalEvidenceStore:
         submitted_by = None
         if submitter_context is not None:
             if not isinstance(submitter_context,
-                              AuthenticatedPrincipal) \
-                    or not submitter_context.authenticated \
-                    or submitter_context.auth_method \
-                    not in TRUSTED_AUTH_METHODS \
-                    or not str(submitter_context.principal_id
-                               or "").strip():
+                              AuthenticatedPrincipal):
                 raise ValueError("submitter_not_authenticated")
+            submitter_context.require_authenticated()
             submitted_by = submitter_context.principal_id
+        trusted_now = _server_now_utc()
+        if trusted_now.tzinfo is None:
+            raise ValueError("server_clock_naive")
+        if claimed_first_observed_at is not None and \
+                cal._as_utc(claimed_first_observed_at) > \
+                cal._as_utc(trusted_now):
+            raise ValueError("claimed_first_observed_in_future")
+        if published_at is not None and \
+                cal._as_utc(published_at) > cal._as_utc(trusted_now):
+            raise ValueError("published_at_in_future")
+        if published_at is not None and \
+                claimed_first_observed_at is not None and \
+                cal._as_utc(claimed_first_observed_at) < \
+                cal._as_utc(published_at):
+            raise ValueError(
+                "claimed_first_observed_before_published")
         probe = OriginalEvidenceRecord(
             sha256="0" * 64, evidence_type=evidence_type,
             market=market, institution=institution,
             source_url=source_url, notice_no=notice_no,
             coverage_start=coverage_start, coverage_end=coverage_end,
             published_at=published_at,
-            first_observed_at=first_observed_at,
+            first_observed_at=trusted_now,
             revision_of=revision_of, license_scope=license_scope,
-            parser_version=parser_version, submitted_by=submitted_by)
+            parser_version=parser_version, submitted_by=submitted_by,
+            claimed_first_observed_at=claimed_first_observed_at)
         problems = self._metadata_problems(probe)
         if problems:
             raise ValueError(problems[0])
@@ -1211,9 +1520,14 @@ class OriginalEvidenceStore:
         sha = hashlib.sha256(data).hexdigest()  # server-computed
         with self._lock, self._writer_lock():
             self._refresh_locked()
-            if revision_of is not None \
-                    and revision_of not in self._records:
-                raise ValueError("revision_predecessor_missing")
+            if revision_of is not None:
+                pred = self._records.get(revision_of)
+                if pred is None:
+                    raise ValueError("revision_predecessor_missing")
+                if pred.market != market \
+                        or pred.institution != institution:
+                    raise ValueError(
+                        "revision_predecessor_market_mismatch")
             existing = self._records.get(sha)
             if existing is not None:
                 if self._identity(
@@ -1223,16 +1537,15 @@ class OriginalEvidenceStore:
                         existing.coverage_end, existing.published_at,
                         existing.revision_of, existing.license_scope,
                         existing.parser_version,
-                        existing.submitted_by) != self._identity(
+                        existing.submitted_by,
+                        existing.claimed_first_observed_at) != \
+                        self._identity(
                         evidence_type, market, institution, source_url,
                         notice_no, coverage_start, coverage_end,
                         published_at, revision_of, license_scope,
-                        parser_version, submitted_by):
+                        parser_version, submitted_by,
+                        claimed_first_observed_at):
                     raise ValueError("same_bytes_identity_conflict")
-                if cal._as_utc(first_observed_at) < cal._as_utc(
-                        existing.first_observed_at):
-                    raise ValueError(
-                        "first_observed_at_backdating_rejected")
                 return existing, False       # dedupe, immutable
             path = self._path(sha)
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -1240,22 +1553,39 @@ class OriginalEvidenceStore:
                 if hashlib.sha256(path.read_bytes()).hexdigest() != sha:
                     raise ValueError("stored_original_tampered")
             else:
+                # P1-05: write+flush+fsync on a WRITABLE handle
+                # (Windows FlushFileBuffers rejects read-only
+                # handles), then atomic replace; clean the tmp
+                # file up on any failure.
                 tmp = path.with_name(path.name + ".tmp")
-                tmp.write_bytes(data)
-                with open(tmp, "rb") as fh:
-                    os.fsync(fh.fileno())
-                tmp.replace(path)
-                path.chmod(0o444)
+                try:
+                    with open(tmp, "wb") as fh:
+                        fh.write(data)
+                        fh.flush()
+                        os.fsync(fh.fileno())
+                    tmp.replace(path)
+                except BaseException:
+                    try:
+                        tmp.unlink(missing_ok=True)
+                    except OSError:
+                        pass
+                    raise
+                try:
+                    path.chmod(0o444)
+                except OSError:
+                    pass  # read-only bit is defence-in-depth only
                 self._fsync_dir()
             rec = OriginalEvidenceRecord(
                 sha256=sha, evidence_type=evidence_type, market=market,
                 institution=institution, source_url=source_url,
                 notice_no=notice_no, coverage_start=coverage_start,
                 coverage_end=coverage_end, published_at=published_at,
-                first_observed_at=first_observed_at,
+                first_observed_at=trusted_now,
                 revision_of=revision_of, license_scope=license_scope,
                 parser_version=parser_version,
-                submitted_by=submitted_by)
+                submitted_by=submitted_by,
+                claimed_first_observed_at=claimed_first_observed_at,
+                time_proof_status="SERVER_OBSERVED")
             self._append_event(self._record_payload(rec))
             self._records[sha] = rec
             if sha in self.recovery_report["orphan_originals"]:
@@ -1264,18 +1594,21 @@ class OriginalEvidenceStore:
 
     def review(self, sha: str, *, decision: str,
                reviewer_context: AuthenticatedPrincipal | None = None,
-               clock=None, **legacy):
+               **legacy):
         """Record a review decision; never grant admission.
 
         Identity comes ONLY from a trusted AuthenticatedPrincipal
-        (bare reviewed_by strings are rejected), the reviewer
-        must differ from the authenticated submitter, and the
-        review time is server time (injectable clock for tests,
-        never a caller-supplied reviewed_at). The outcome is
-        REVIEW_RECORDED at most: AUTHORITY_ADMITTED and
-        FORMAL_RESEARCH_ELIGIBLE remain D01/owner acts, so
-        verify() never returns admissible=True from this layer.
-        """
+        constructed by the authentication layer (bare strings,
+        self-declared roles and caller timestamps are rejected),
+        the normalised reviewer must differ from the normalised
+        submitter, and the review time is trusted server time --
+        there is deliberately no clock parameter (P1-02/P1-03).
+        The outcome is REVIEW_RECORDED at most: without a formal
+        authenticated consumer / D01 admission flow a review
+        record never auto-grants AUTHORITY_ADMITTED,
+        FORMAL_RESEARCH_ELIGIBLE or admissible=True, and a
+        transcription/third-party record never gains official
+        qualification by being reviewed."""
         if legacy:
             raise ValueError(
                 "reviewer_identity_and_time_must_come_from_"
@@ -1287,8 +1620,7 @@ class OriginalEvidenceStore:
                 "reviewer_context_must_be_authenticated_principal")
         reviewer_context.require_reviewer()
         reviewed_by = reviewer_context.principal_id
-        reviewed_at = (clock() if clock is not None
-                       else datetime.now(timezone.utc))
+        reviewed_at = _server_now_utc()
         if reviewed_at.tzinfo is None:
             raise ValueError("server_clock_naive")
         with self._lock, self._writer_lock():
@@ -1299,7 +1631,8 @@ class OriginalEvidenceStore:
             if not rec.submitted_by:
                 raise ValueError(
                     "review_submitter_unknown_separation_unprovable")
-            if reviewed_by == rec.submitted_by:
+            if normalize_principal_id(reviewed_by) == \
+                    normalize_principal_id(rec.submitted_by):
                 raise ValueError(
                     "reviewer_must_differ_from_submitter")
             problems = self._metadata_problems(rec)
@@ -1308,6 +1641,10 @@ class OriginalEvidenceStore:
             if cal._as_utc(reviewed_at) < cal._as_utc(
                     rec.first_observed_at):
                 raise ValueError("reviewed_before_first_observed")
+            if rec.published_at is not None and \
+                    cal._as_utc(reviewed_at) < cal._as_utc(
+                        rec.published_at):
+                raise ValueError("reviewed_before_published")
             path = self._path(sha)
             if not path.exists():
                 raise ValueError("review_missing_original")
@@ -1329,36 +1666,50 @@ class OriginalEvidenceStore:
             return updated, True
 
     def verify(self, sha: str) -> dict:
-        """Five separated qualification states (P1-01).
+        """Separated qualification states (P1-01).
 
-        BYTES_INTACT / METADATA_VALID / REVIEW_RECORDED are
-        observable here; AUTHORITY_ADMITTED (D01) and
-        FORMAL_RESEARCH_ELIGIBLE (research gate) are always
-        False from this layer, hence admissible is always
+        BYTES_INTACT / METADATA_VALID / OFFICIAL_SOURCE_BOUND /
+        REVIEW_RECORDED are observable here; AUTHORITY_ADMITTED
+        (D01) and FORMAL_RESEARCH_ELIGIBLE (research gate) are
+        always False from this layer, hence admissible is always
         False and integrity stays PARTIAL (no independent
-        anchor/signature this round)."""
+        anchor/signature this round). METADATA_VALID only means
+        well-formed for its source class: a third-party record
+        can be metadata-valid and reviewed yet is never
+        OFFICIAL_SOURCE_BOUND."""
         base = {"sha256": sha, "admissible": False,
                 "integrity_level": "PARTIAL",
+                "directory_durability": self.directory_durability,
                 "qualification": {
                     "BYTES_INTACT": False,
                     "METADATA_VALID": False,
+                    "OFFICIAL_SOURCE_BOUND": False,
                     "REVIEW_RECORDED": False,
                     "AUTHORITY_ADMITTED": False,
                     "FORMAL_RESEARCH_ELIGIBLE": False}}
         rec = self._records.get(sha)
         if rec is None:
             return {**base, "status": "MISSING_RECORD"}
+        rec_fields = {
+            "evidence_type": rec.evidence_type,
+            "source_class": rec.source_class,
+            "trust_level": rec.trust_level,
+            "review_status": rec.review_status,
+            "time_proof_status": rec.time_proof_status,
+            "available_at": rec.available_at.isoformat()
+            if rec.available_at else None}
         path = self._path(sha)
         if not path.exists():
-            return {**base, "status": "MISSING_ORIGINAL",
-                    "review_status": rec.review_status}
+            return {**base, **rec_fields,
+                    "status": "MISSING_ORIGINAL"}
         if hashlib.sha256(path.read_bytes()).hexdigest() != sha:
-            return {**base, "status": "TAMPERED",
-                    "review_status": rec.review_status}
+            return {**base, **rec_fields, "status": "TAMPERED"}
         problems = self._metadata_problems(rec)
         qualification = {
             "BYTES_INTACT": True,
             "METADATA_VALID": not problems,
+            "OFFICIAL_SOURCE_BOUND":
+                self._official_source_bound(rec),
             "REVIEW_RECORDED": rec.review_status in (
                 "VERIFIED", "REJECTED"),
             "AUTHORITY_ADMITTED": False,
@@ -1367,11 +1718,20 @@ class OriginalEvidenceStore:
                 "qualification": qualification,
                 "metadata_problems": problems,
                 "evidence_type": rec.evidence_type,
+                "source_class": rec.source_class,
+                "trust_level": rec.trust_level,
                 "review_status": rec.review_status,
                 "submitted_by": rec.submitted_by,
                 "reviewed_by": rec.reviewed_by,
                 "reviewed_at": cal._as_utc(rec.reviewed_at).isoformat()
                 if rec.reviewed_at else None,
+                "first_observed_at":
+                    cal._as_utc(rec.first_observed_at).isoformat(),
+                "claimed_first_observed_at":
+                    cal._as_utc(rec.claimed_first_observed_at)
+                    .isoformat()
+                    if rec.claimed_first_observed_at else None,
+                "time_proof_status": rec.time_proof_status,
                 "available_at": rec.available_at.isoformat()
                 if rec.available_at else None,
                 "reason": "store_layer_never_grants_authority_"

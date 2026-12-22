@@ -27,6 +27,8 @@ EVIDENCE_FILES = (
     "docs/quant/d02/evidence/bse-2026-notice-200027428.txt",
     "docs/quant/d02/evidence/nasdaq-2026-holiday-schedule.txt",
     "docs/quant/d02/evidence/nyse-hours-calendars-observed.txt",
+    "docs/quant/d02/D02-B-C02-R2A-R1-Business-DB-ReadOnly-Verify.ps1",
+    "docs/quant/d02/D02-B-C02-R2A-R1-P1-Business-DB-Verify-SelfTest.ps1",
 )
 
 

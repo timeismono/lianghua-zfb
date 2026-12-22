@@ -1,0 +1,419 @@
+"""D02-B-C02-R2a-R1-P2 counterexamples (six P1 remediation).
+
+P1-01 source classification; P1-02 trusted server time;
+P1-03 principal runtime types/normalisation; P1-04 replay
+semantic validation; P1-05 Windows-writable fsync boundary;
+P1-06 PS self-test contract. Formal research BLOCKED, store
+layer never admits, Docker/business-DB NOT_RUN."""
+import hashlib
+import json
+import os
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+
+from app.quant2.services import calendar_governance_service as gov
+from tests.test_quant2_d02bc02_r2a_calendar import (
+    REVIEWER, SUBMITTER, _pinned_server_time, _put, _review)
+
+UTC = timezone.utc
+T_PUT = datetime(2026, 12, 20, tzinfo=UTC)
+T_REVIEW = datetime(2026, 12, 21, tzinfo=UTC)
+
+
+def _principal(pid, role_tuple=(gov.REVIEWER_ROLE,), **kw):
+    base = dict(principal_id=pid, authenticated=True,
+                auth_method="session",
+                roles=frozenset(role_tuple))
+    base.update(kw)  # kw roles pass through unconverted
+    return gov.AuthenticatedPrincipal(**base)
+
+
+def test_c02r2ar1p2_source_class_four_types(tmp_path):
+    store = gov.OriginalEvidenceStore(tmp_path / "ctx")
+    # Official original + official dynamic snapshot: bound.
+    orig, _ = _put(store, b"orig")
+    v = store.verify(orig.sha256)
+    assert v["source_class"] == "OFFICIAL_ORIGINAL"
+    assert v["trust_level"] == "OFFICIAL"
+    assert v["qualification"]["OFFICIAL_SOURCE_BOUND"] is True
+    dyn, _ = _put(store, b"dyn", evidence_type="DYNAMIC_PAGE_SNAPSHOT",
+                  published_at=None)
+    v = store.verify(dyn.sha256)
+    assert v["source_class"] == "OFFICIAL_DYNAMIC_SNAPSHOT"
+    assert v["qualification"]["OFFICIAL_SOURCE_BOUND"] is True
+    # Official types on a non-official domain: refused at put.
+    for etype, kw in (("ORIGINAL_DOCUMENT", {}),
+                      ("DYNAMIC_PAGE_SNAPSHOT",
+                       {"published_at": None})):
+        with pytest.raises(ValueError):
+            _put(store, b"evil-" + etype.encode(),
+                 evidence_type=etype,
+                 source_url="https://evil.example.com/fake.pdf",
+                 **kw)
+    # Wrong institution binding refused for official types.
+    with pytest.raises(ValueError):
+        _put(store, b"evil-inst", institution="上海证券交易所")
+    # Transcription / third-party from non-official hosts may be
+    # stored, explicitly non-official; internal VERIFIED review
+    # never grants official qualification or admission.
+    for etype, trust in (
+            ("STRUCTURED_TRANSCRIPTION",
+             "NON_OFFICIAL_TRANSCRIPTION"),
+            ("THIRD_PARTY_REFERENCE", "THIRD_PARTY")):
+        rec, _ = _put(
+            store, b"bytes-" + etype.encode(), evidence_type=etype,
+            source_url="https://evil.example.com/fake.pdf")
+        _review(store, rec.sha256)
+        v = store.verify(rec.sha256)
+        assert v["source_class"] == etype
+        assert v["trust_level"] == trust
+        assert v["qualification"]["METADATA_VALID"] is True
+        assert v["qualification"]["OFFICIAL_SOURCE_BOUND"] is False
+        assert v["qualification"]["REVIEW_RECORDED"] is True
+        assert v["qualification"]["AUTHORITY_ADMITTED"] is False
+        assert v["qualification"][
+            "FORMAL_RESEARCH_ELIGIBLE"] is False
+        assert v["admissible"] is False
+    # Non-https / credentialed URLs refused for every class.
+    with pytest.raises(ValueError):
+        _put(store, b"http", evidence_type="THIRD_PARTY_REFERENCE",
+             source_url="http://example.com/x.pdf")
+
+
+def test_c02r2ar1p2_trusted_time_no_caller_backfill(tmp_path):
+    store = gov.OriginalEvidenceStore(tmp_path / "ctx")
+    # Caller claims a 2020 observation; trusted server time is
+    # 2026-12-20, so availability can never be backdated.
+    rec, _ = _put(
+        store, b"hist", _server_at=T_PUT,
+        claimed_first_observed_at=datetime(2020, 1, 1, tzinfo=UTC),
+        published_at=datetime(2019, 12, 1, tzinfo=UTC))
+    assert rec.first_observed_at == T_PUT
+    assert rec.claimed_first_observed_at == datetime(
+        2020, 1, 1, tzinfo=UTC)
+    assert rec.time_proof_status == "SERVER_OBSERVED"
+    _review(store, rec.sha256)
+    assert rec.available_at is None  # pre-review snapshot object
+    got = store.get(rec.sha256)
+    assert got.available_at == T_REVIEW
+    # Strict cutoff: equal is not visible, later cutoff is.
+    assert got.available_before(T_REVIEW) is False
+    assert got.available_before(
+        T_REVIEW + timedelta(seconds=1)) is True
+    # No caller clock / caller review time on the formal entry.
+    other, _ = _put(store, b"other")
+    with pytest.raises(ValueError):
+        store.review(other.sha256, decision="VERIFIED",
+                     reviewer_context=REVIEWER,
+                     clock=lambda: datetime(2020, 1, 2, tzinfo=UTC))
+    with pytest.raises(ValueError):
+        store.review(other.sha256, decision="VERIFIED",
+                     reviewer_context=REVIEWER,
+                     reviewed_at=datetime(2020, 1, 2, tzinfo=UTC))
+    # Future claim, naive claim, future publication, claim
+    # before publication: all refused.
+    with pytest.raises(ValueError):
+        _put(store, b"future-claim", _server_at=T_PUT,
+             claimed_first_observed_at=datetime(
+                 2027, 1, 1, tzinfo=UTC))
+    with pytest.raises(ValueError):
+        _put(store, b"naive-claim",
+             claimed_first_observed_at=datetime(2026, 12, 20))
+    with pytest.raises(ValueError):
+        _put(store, b"future-pub", _server_at=T_PUT,
+             published_at=datetime(2027, 1, 1, tzinfo=UTC))
+    with pytest.raises(ValueError):
+        _put(store, b"claim-before-pub",
+             claimed_first_observed_at=datetime(
+                 2025, 1, 1, tzinfo=UTC))
+    # Review pinned before trusted first observation refused.
+    with pytest.raises(ValueError):
+        _review(store, other.sha256,
+                at=datetime(2026, 1, 1, tzinfo=UTC))
+    # Restart preserves trusted/claimed split and availability.
+    again = gov.OriginalEvidenceStore(tmp_path / "ctx")
+    got2 = again.get(rec.sha256)
+    assert got2 == got and got2.available_at == T_REVIEW
+    v = again.verify(rec.sha256)
+    assert v["first_observed_at"] == T_PUT.isoformat()
+    assert v["claimed_first_observed_at"].startswith("2020-01-01")
+    assert v["time_proof_status"] == "SERVER_OBSERVED"
+
+
+def test_c02r2ar1p2_principal_runtime_types_normalization(tmp_path):
+    # Runtime type enforcement at construction.
+    for kw in (dict(principal_id=123),
+               dict(principal_id="   "),
+               dict(principal_id="two words"),
+               dict(authenticated="yes"),
+               dict(authenticated=1),
+               dict(roles="xxevidence_reviewerxx"),
+               dict(roles=["evidence_reviewer"]),
+               dict(roles=frozenset({123})),
+               dict(auth_method="")):
+        with pytest.raises(ValueError):
+            _principal("owner", **kw)
+    # Normalisation: stable id stripped + case-folded.
+    p = _principal("  Owner-1 ")
+    assert p.principal_id == "owner-1"
+    store = gov.OriginalEvidenceStore(tmp_path / "ctx")
+    rec, _ = _put(store)
+    assert rec.submitted_by == "collector-1"
+    # Trailing-space / case variants of the submitter cannot
+    # self-review; a genuinely different reviewer can.
+    for variant in ("collector-1 ", "COLLECTOR-1",
+                    " Collector-1"):
+        with pytest.raises(ValueError):
+            _review(store, rec.sha256,
+                    ctx=_principal(variant))
+    updated, created = _review(store, rec.sha256)
+    assert created and updated.reviewed_by == "owner"
+    # Untrusted auth method / missing role still refused.
+    rec2, _ = _put(store, b"second")
+    with pytest.raises(ValueError):
+        _review(store, rec2.sha256,
+                ctx=_principal("owner", auth_method="password"))
+    with pytest.raises(ValueError):
+        _review(store, rec2.sha256,
+                ctx=_principal("owner", role_tuple=()))
+    with pytest.raises(ValueError):
+        _review(store, rec2.sha256,
+                ctx=_principal("owner", authenticated=False))
+
+
+def _write_index(root, events):
+    root.mkdir(parents=True, exist_ok=True)
+    prev, lines = "", []
+    for ev in events:
+        payload = dict(ev)
+        payload["prev"] = prev
+        canonical = json.dumps(payload, sort_keys=True,
+                               ensure_ascii=False,
+                               separators=(",", ":"))
+        payload["record_hash"] = hashlib.sha256(
+            canonical.encode("utf-8")).hexdigest()
+        prev = payload["record_hash"]
+        lines.append(json.dumps(payload, sort_keys=True,
+                                ensure_ascii=False,
+                                separators=(",", ":")))
+    (root / gov.OriginalEvidenceStore.INDEX_NAME).write_text(
+        "\n".join(lines) + "\n", encoding="utf-8")
+
+
+def _put_event(sha, **over):
+    ev = {"event": "PUT", "sha256": sha,
+          "evidence_type": "ORIGINAL_DOCUMENT", "market": "BSE",
+          "institution": "北京证券交易所",
+          "source_url": "https://www.bse.cn/notice/2026.html",
+          "notice_no": "x", "coverage_start": "2026-01-01",
+          "coverage_end": "2026-12-31",
+          "published_at": "2025-12-22T00:00:00+00:00",
+          "first_observed_at": "2026-12-20T00:00:00+00:00",
+          "claimed_first_observed_at":
+              "2026-12-20T00:00:00+00:00",
+          "time_proof_status": "SERVER_OBSERVED",
+          "revision_of": None,
+          "parser_version": gov.PARSER_VERSION,
+          "license_scope": "test", "submitted_by": "collector-1"}
+    ev.update(over)
+    return ev
+
+
+def _review_event(sha, **over):
+    ev = {"event": "REVIEW", "sha256": sha,
+          "decision": "VERIFIED", "reviewed_by": "owner",
+          "reviewed_at": "2026-12-21T00:00:00+00:00",
+          "auth_method": "owner_console"}
+    ev.update(over)
+    return ev
+
+
+def test_c02r2ar1p2_replay_semantic_validation_quarantine(tmp_path):
+    sha = hashlib.sha256(b"crafted").hexdigest()
+    bad_cases = [
+        # Official type on arbitrary domain.
+        [_put_event(sha,
+                    source_url="https://evil.example.com/x.pdf")],
+        # Evidence type outside the whitelist.
+        [_put_event(sha, evidence_type="FAKE_TYPE")],
+        # Institution/market mismatch.
+        [_put_event(sha, institution="上海证券交易所")],
+        # Self-review (exact and normalised variant).
+        [_put_event(sha),
+         _review_event(sha, reviewed_by="collector-1")],
+        [_put_event(sha),
+         _review_event(sha, reviewed_by="COLLECTOR-1")],
+        # Decision outside the whitelist.
+        [_put_event(sha), _review_event(sha, decision="PENDING")],
+        # Review before trusted first observation / backfill.
+        [_put_event(sha), _review_event(
+            sha, reviewed_at="2020-01-02T00:00:00+00:00")],
+        # Naive review time.
+        [_put_event(sha), _review_event(
+            sha, reviewed_at="2026-12-21T00:00:00")],
+        # Revision predecessor missing.
+        [_put_event(sha, revision_of="f" * 64)],
+        # Claimed observation after trusted observation.
+        [_put_event(sha, claimed_first_observed_at=
+                    "2027-01-01T00:00:00+00:00")],
+        # Unnormalised submitter identity.
+        [_put_event(sha, submitted_by="Collector-1 ")],
+        # Conflicting second decision (illegal transition).
+        [_put_event(sha), _review_event(sha),
+         _review_event(sha, decision="REJECTED",
+                       reviewed_by="other-owner")],
+        # Review without submitter (separation unprovable).
+        [_put_event(sha, submitted_by=None), _review_event(sha)],
+    ]
+    for i, events in enumerate(bad_cases):
+        root = tmp_path / f"bad{i}"
+        _write_index(root, events)
+        with pytest.raises(ValueError):
+            gov.OriginalEvidenceStore(root)
+    # Duplicate identical PUT + duplicate identical REVIEW
+    # replay idempotently; semantics survive restart unchanged.
+    root = tmp_path / "good"
+    _write_index(root, [_put_event(sha), _review_event(sha),
+                        _put_event(sha), _review_event(sha)])
+    store = gov.OriginalEvidenceStore(root)
+    rec = store.get(sha)
+    assert rec.review_status == "VERIFIED"
+    assert rec.available_at == T_REVIEW
+    assert gov.OriginalEvidenceStore(root).get(sha) == rec
+
+
+def test_c02r2ar1p2_replay_legacy_unproven_and_restart(tmp_path):
+    sha = hashlib.sha256(b"legacy").hexdigest()
+    legacy_put = _put_event(sha)
+    del legacy_put["claimed_first_observed_at"]
+    del legacy_put["time_proof_status"]
+    root = tmp_path / "legacy"
+    _write_index(root, [legacy_put, _review_event(sha)])
+    store = gov.OriginalEvidenceStore(root)
+    rec = store.get(sha)
+    # Legacy record loads quarantined from PIT availability:
+    # never silently upgraded to trusted time proof.
+    assert rec.time_proof_status == "LEGACY_UNPROVEN"
+    assert rec.available_at is None
+    assert rec.available_before(
+        datetime(2030, 1, 1, tzinfo=UTC)) is False
+    v = store.verify(sha)
+    assert v["time_proof_status"] == "LEGACY_UNPROVEN"
+    assert v["available_at"] is None
+    assert v["admissible"] is False
+    # Restart semantics identical.
+    assert gov.OriginalEvidenceStore(root).get(sha) == rec
+    # Online store: verify() identical before/after restart.
+    root2 = tmp_path / "online"
+    online = gov.OriginalEvidenceStore(root2)
+    rec2, _ = _put(online, b"online")
+    _review(online, rec2.sha256)
+    before = online.verify(rec2.sha256)
+    after = gov.OriginalEvidenceStore(root2).verify(rec2.sha256)
+    assert before == after
+
+
+def test_c02r2ar1p2_windows_persistence_writable_fsync(tmp_path):
+    # Behaviour: put flushes on a writable handle, replaces
+    # atomically, leaves no tmp orphan, survives restart.
+    root = tmp_path / "ctx"
+    store = gov.OriginalEvidenceStore(root)
+    rec, _ = _put(store, b"durable")
+    assert not list(root.rglob("*.tmp"))
+    assert gov.OriginalEvidenceStore(root).get(
+        rec.sha256) == rec
+    # Static contract: no read-only-handle fsync anywhere in
+    # the store path; tmp opened "wb"; directory durability
+    # boundary explicit and never claimed verified on Windows.
+    src = Path(gov.__file__).read_text(encoding="utf-8")
+    assert 'open(tmp, "rb")' not in src
+    assert 'open(tmp, "wb")' in src
+    assert "WINDOWS_DIRECTORY_FSYNC_UNAVAILABLE_UNVERIFIED" in src
+    assert store.directory_durability in (
+        "DIRECTORY_FSYNCED",
+        "WINDOWS_DIRECTORY_FSYNC_UNAVAILABLE_UNVERIFIED")
+    if os.name == "nt":
+        assert store.directory_durability.startswith("WINDOWS_")
+    v = store.verify(rec.sha256)
+    assert v["directory_durability"] == store.directory_durability
+
+
+def _repo_file(rel):
+    env_dir = os.environ.get("D02BC02_EVIDENCE_DIR")
+    if env_dir and (Path(env_dir) / Path(rel).name).exists():
+        return Path(env_dir) / Path(rel).name
+    for base in Path(__file__).resolve().parents:
+        cand = base / rel
+        if cand.exists():
+            return cand
+    raise AssertionError("repo file not found: " + rel)
+
+
+def test_c02r2ar1p2_ps_selftest_thirteen_scenarios_contract():
+    main = _repo_file(
+        "docs/quant/d02/"
+        "D02-B-C02-R2A-R1-Business-DB-ReadOnly-Verify.ps1"
+    ).read_text(encoding="utf-8")
+    selftest = _repo_file(
+        "docs/quant/d02/"
+        "D02-B-C02-R2A-R1-P1-Business-DB-Verify-SelfTest.ps1"
+    ).read_text(encoding="utf-8")
+    scenarios = (
+        "unique_correct", "unique_wrong", "multiple_postgres",
+        "business_container_stopped", "working_dir_mismatch",
+        "labels_missing", "chinese_path", "space_path",
+        "chinese_space_path", "db_identity_mismatch",
+        "alembic_version_mismatch", "required_table_missing",
+        "sql_query_failed")
+    for name in scenarios:
+        assert f'"{name}"' in selftest, name
+    # Summary counts come from actual execution, never a
+    # hard-coded scenario total.
+    assert "scenarios=9" not in selftest
+    assert "scenarios=13" not in selftest
+    assert "$script:ScenarioCount" in selftest
+    # Shim records and the harness verifies the final exec
+    # target container; per-scenario fields are all emitted.
+    assert "exec_target" in selftest
+    assert "selected_container=" in selftest
+    for field in ("scenario=", "expected_status=",
+                  "actual_status=", "expected_exit_code=",
+                  "actual_exit_code=", "result="):
+        assert field in selftest, field
+    # PS5.1-compatible no-BOM UTF-8 for simulated JSON.
+    assert "UTF8Encoding($false)" in selftest
+    assert "-Encoding UTF8" not in selftest
+    # Automatic-variable collision scan is a separate static
+    # check, not a padded dynamic scenario.
+    assert "automatic_variable_static_check" in selftest
+    assert "$matches" not in main.lower()
+    # Main script keeps identity lock + explicit statuses.
+    for token in ("VERIFIED_READONLY", "IDENTITY_MISMATCH",
+                  "VERSION_MISMATCH", "SCHEMA_MISMATCH",
+                  "QUERY_FAILED", "BEGIN TRANSACTION READ ONLY",
+                  "ROLLBACK", "statement_timeout"):
+        assert token in main, token
+    assert "docker compose up" not in main.lower()
+
+
+def test_c02r2ar1p2_script_nodes_and_evidence_contract():
+    from tests.test_quant2_d02bc02_r1_calendar import _script_text
+    s = _script_text()
+    assert "test_quant2_d02bc02_r2ar1p2_calendar.py" in s
+    assert "exactly 205 required" in s
+    # All six controlled evidence files in whitelist + must +
+    # context (three occurrences each).
+    for rel in (
+            "docs/quant/d02/D02-B-C02-R1-EVIDENCE-INDEX.md",
+            "docs/quant/d02/evidence/bse-2026-notice-200027428.txt",
+            "docs/quant/d02/evidence/"
+            "nasdaq-2026-holiday-schedule.txt",
+            "docs/quant/d02/evidence/"
+            "nyse-hours-calendars-observed.txt",
+            "docs/quant/d02/"
+            "D02-B-C02-R2A-R1-Business-DB-ReadOnly-Verify.ps1",
+            "docs/quant/d02/D02-B-C02-R2A-R1-P1-"
+            "Business-DB-Verify-SelfTest.ps1"):
+        assert s.count(rel) >= 3, rel

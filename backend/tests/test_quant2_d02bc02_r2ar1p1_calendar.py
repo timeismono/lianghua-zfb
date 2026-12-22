@@ -153,6 +153,7 @@ def test_c02r2ar1p1_verify_five_states_never_admissible(tmp_path):
     assert v["integrity_level"] == "PARTIAL"
     assert v["qualification"] == {
         "BYTES_INTACT": True, "METADATA_VALID": True,
+        "OFFICIAL_SOURCE_BOUND": True,
         "REVIEW_RECORDED": True, "AUTHORITY_ADMITTED": False,
         "FORMAL_RESEARCH_ELIGIBLE": False}
     missing = store.verify("f" * 64)
@@ -308,11 +309,21 @@ def test_c02r2ar1p1_business_db_script_identity_contract():
     assert "BUSINESS_DB_READONLY_VERIFY_DONE" not in main
     assert "docker compose up" not in low
     assert "alembic upgrade" not in low
-    for scenario in ("unique_correct", "unique_wrong_no_fallback",
+    for scenario in ("unique_correct", "unique_wrong",
                      "multiple_postgres",
                      "business_container_stopped",
                      "working_dir_mismatch", "labels_missing",
-                     "chinese_path_with_spaces",
-                     "regex_candidate_array_intact",
-                     "automatic_variable_matches_absent"):
+                     "chinese_path", "space_path",
+                     "chinese_space_path",
+                     "db_identity_mismatch",
+                     "alembic_version_mismatch",
+                     "required_table_missing",
+                     "sql_query_failed",
+                     "automatic_variable_static_check"):
         assert scenario in selftest, scenario
+    # P2: counts from actual execution, exec target verified,
+    # no-BOM simulated JSON.
+    assert "scenarios=9" not in selftest
+    assert "exec_target" in selftest
+    assert "selected_container=" in selftest
+    assert "UTF8Encoding($false)" in selftest

@@ -1,5 +1,5 @@
 # D02-B-C02 Docker PostgreSQL acceptance (owner PC, PS 5.1)
-# Stage: D02-B-C02 + R1 + R1-P1 + R2a + R2a-R1 + R2a-R1-P1 (187 prior + 10 R2a-R1-P1 = 197 nodes)
+# Stage: D02-B-C02 + R1 + R1-P1 + R2a + R2a-R1 + R2a-R1-P1 + R2a-R1-P2 (197 prior + 8 R2a-R1-P2 = 205 nodes)
 # DOCKER_POSTGRESQL_GATE=BLOCKED / NOT_RUN until run on the owner PC
 # and the log is returned. Embedded pgserver does NOT substitute:
 # the test image deliberately does not install pgserver, so an
@@ -630,7 +630,15 @@ $script:RequiredNodes = @(
   "tests/test_quant2_d02bc02_r2ar1p1_calendar.py::test_c02r2ar1p1_second_writer_rejected_while_lock_held",
   "tests/test_quant2_d02bc02_r2ar1p1_calendar.py::test_c02r2ar1p1_multiprocess_concurrent_writers",
   "tests/test_quant2_d02bc02_r2ar1p1_calendar.py::test_c02r2ar1p1_writer_crash_lock_released_restart",
-  "tests/test_quant2_d02bc02_r2ar1p1_calendar.py::test_c02r2ar1p1_business_db_script_identity_contract"
+  "tests/test_quant2_d02bc02_r2ar1p1_calendar.py::test_c02r2ar1p1_business_db_script_identity_contract",
+  "tests/test_quant2_d02bc02_r2ar1p2_calendar.py::test_c02r2ar1p2_source_class_four_types",
+  "tests/test_quant2_d02bc02_r2ar1p2_calendar.py::test_c02r2ar1p2_trusted_time_no_caller_backfill",
+  "tests/test_quant2_d02bc02_r2ar1p2_calendar.py::test_c02r2ar1p2_principal_runtime_types_normalization",
+  "tests/test_quant2_d02bc02_r2ar1p2_calendar.py::test_c02r2ar1p2_replay_semantic_validation_quarantine",
+  "tests/test_quant2_d02bc02_r2ar1p2_calendar.py::test_c02r2ar1p2_replay_legacy_unproven_and_restart",
+  "tests/test_quant2_d02bc02_r2ar1p2_calendar.py::test_c02r2ar1p2_windows_persistence_writable_fsync",
+  "tests/test_quant2_d02bc02_r2ar1p2_calendar.py::test_c02r2ar1p2_ps_selftest_thirteen_scenarios_contract",
+  "tests/test_quant2_d02bc02_r2ar1p2_calendar.py::test_c02r2ar1p2_script_nodes_and_evidence_contract"
 )
 $script:NodesFile = Join-Path $script:HelperDir "required_nodes.txt"
 Set-Content -Path $script:NodesFile -Encoding ASCII `
@@ -788,6 +796,7 @@ function Build-Manifest {
                       "backend/tests/test_quant2_d02bc02_r2a_calendar.py",
                       "backend/tests/test_quant2_d02bc02_r2ar1_calendar.py",
                       "backend/tests/test_quant2_d02bc02_r2ar1p1_calendar.py",
+                      "backend/tests/test_quant2_d02bc02_r2ar1p2_calendar.py",
                       "docs/quant/d02/D02-B-C02-R2A-R1-Business-DB-ReadOnly-Verify.ps1",
                       "docs/quant/d02/D02-B-C02-R2A-R1-P1-Business-DB-Verify-SelfTest.ps1",
                       "docs/quant/d02/D02-B-C02-R1-EVIDENCE-INDEX.md",
@@ -1120,7 +1129,7 @@ try {
     -SimpleMatch "D02BC01_PG_TEST_URL"
   Assert-True ($null -ne $hitC01) `
     "C01 test file reads D02BC01_PG_TEST_URL"
-  Assert-True (@($script:RequiredNodes).Count -eq 197) "exactly 197 required D02-B-C02 nodes (187 prior + 10 R2a-R1-P1)"
+  Assert-True (@($script:RequiredNodes).Count -eq 205) "exactly 205 required D02-B-C02 nodes (197 prior + 8 R2a-R1-P2)"
   $dockerVer = Invoke-Native "docker version" "docker" @(
     "version", "--format", "{{.Server.Version}}")
   $script:DockerOk = $true
