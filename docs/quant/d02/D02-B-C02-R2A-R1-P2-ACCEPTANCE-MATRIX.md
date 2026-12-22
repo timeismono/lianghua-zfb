@@ -9,7 +9,7 @@
 | P1-05 可写句柄 fsync/Windows 边界 | 代码+静态 PASS；Windows 实测 NOT_RUN | 节点 6 |
 | P1-06 PS 13 场景/静态检查/exec 目标 | 合同 PASS；PS5.1 实跑 NOT_RUN | 节点 7 + 自测脚本 |
 | 文档合同六文件/旧表述删除 | PASS | 节点 8 + 架构文档 |
-| 原 763 测试保留 | 单轮全量 771 | JUnit |
+| 原 763 测试保留 | 单轮全量 769/771，2 项 B05 日期滚动既存失败（基线同败） | JUnit |
 | Docker 必测 197→205 | NOT_RUN | required-nodes 清单 |
 | 业务库审计 | NOT_RUN | 待所有者 PC |
 | 387,768 资产 | NOT_ACCESSIBLE | 不判丢失/恢复 |
