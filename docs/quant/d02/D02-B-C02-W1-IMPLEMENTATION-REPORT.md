@@ -1,6 +1,9 @@
 # D02-B-C02 W1 实施报告
 
-基线 `2b9c6e29fefde4ff64d071521182a351b2fcc411`，head
+基线 `2b9c6e29fefde4ff64d071521182a351b2fcc411`；
+RETURN_FOR_FIX 定向整改入口
+`e741b4c6b63cfbe752c7de707b8226bda8c16659`（保持 W1
+范围三项，见文末整改节）。head
 `0025_quant2_d02b06_quality` 不变，Docker 必测仍 217
 节点（W1 不新增、不删除、不弱化任何节点；仅加强既有
 脚本合同节点断言）。业务代码零改动。
@@ -40,11 +43,15 @@
 
 - 工作根目录本身含中文+空格，垫片/项目/日志路径
   每场景都走所有者 profile 形态。
-- 每场景执行前在同 PATH 的全新子 PowerShell 中验证：
-  `Get-Command docker` 首命中恰为本垫片且垫片应答
-  probe；垫片缺失/无效（无标记）/解析错位三场景
-  证明守卫 fail-closed 且主脚本根本不运行，真实
-  Docker 永不被误触。自测不碰真实容器/库/服务。
+- 每场景执行前在同 PATH 的全新子 PowerShell 中验证，
+  同一子进程内严格顺序：解析 docker（全命令类型）→
+  比较命令类型/扩展名/完整路径与预期垫片 → 一致才
+  调用已验证完整路径 probe。缺失/无效（无标记）/
+  解析错位/类型不符四守卫场景证明 fail-closed 且
+  不调用任何 Docker：替代命令只记录调用次数，
+  不匹配时次数须为 0（不凭 exec 记录为空），主脚本
+  根本不运行，真实 Docker 永不被误触。自测不碰
+  真实容器/库/服务。
 - 垫片严格断言 exec argv 形态（printenv 形与 psql
   形，含 ON_ERROR_STOP/-At/-U/-d 位置与无多余参数），
   记录每次 exec 目标、argv 行、user/db 参数对与完整
@@ -56,12 +63,15 @@
   为空、日志文件存在且状态行恰一行。
 - 子进程 stdout/stderr/退出码用 ProcessStartInfo
   分离捕获，不再 `2>&1` 合并。
-- 动态场景 13 → 25：原 13 全保留，新增多精确标签、
+- 动态场景 13 → 27：原 13 全保留，新增多精确标签、
   必需列缺失、容器 env 不一致、env 缺失、成功带
   stderr、SQL 超时、docker ps 失败、inspect JSON
-  无效、垫片缺失/无效/错位守卫、中文+空格 profile
-  路径。静态检查独立计数：自动变量碰撞 + W1 传输
-  合同 + 入口门禁标记。汇总计数来自实际执行。
+  无效、垫片缺失/无效/错位/类型守卫、中文+空格
+  profile 路径、日志 GUID 唯一（快速连续+并发四跑，
+  各含自身状态、旧日志不变）。静态检查独立计数：
+  自动变量碰撞 + W1 传输合同 + 入口门禁标记 +
+  字面量单引号执行检查（展开形负对照）+ 守卫顺序
+  索引比较 + 日志 GUID。汇总计数来自实际执行。
 
 ## 一键入口 W1-Acceptance-Entry（新增）
 
@@ -101,9 +111,48 @@ manifest 白名单+must+C02 证据上下文（6→7 文件，
 | 脚本 | LF SHA256 |
 |---|---|
 | D02-B-C02-Docker-PG-Acceptance.ps1 | `603c24766095e6038b7620aded6bf7dc2359a6239ed22dababb3c641522dbdf3` |
-| D02-B-C02-R2A-R1-Business-DB-ReadOnly-Verify.ps1 | `02c48a4d2103aeb714a3cf30ffe9215f73769f7079e5fad01062ef4eb31fdca0` |
-| D02-B-C02-R2A-R1-P1-Business-DB-Verify-SelfTest.ps1 | `e61872626302966be079609a7d087fbe63bd17736995347b7c405cc49445b2a5` |
+| D02-B-C02-R2A-R1-Business-DB-ReadOnly-Verify.ps1 | `4e135ff2481f346fba016a3b94b15035ee2a4a4e16c5817cf256794aca6cee88` |
+| D02-B-C02-R2A-R1-P1-Business-DB-Verify-SelfTest.ps1 | `f2ff4e6f649aa289b9db096cdc23ce1cfad33c126e6d93c7c5ff57c1db0df872` |
 | D02-B-C02-W1-Acceptance-Entry.ps1 | `db32e5a554abad8ccfa1e88f4367ab9e7e702c8084508560cd1f253cc82500d7` |
 
 四脚本纯 ASCII、LF、无 BOM。Windows 实测 NOT_RUN，
 停独立复审。
+
+## RETURN_FOR_FIX 三项整改（入口 e741b4c6）
+
+1. 字面量展开：SelfTest 静态检查
+   `Contains("UTF8Encoding($false)")` 与
+   `Contains("UseShellExecute = $false")` 双引号使
+   `$false` 展开为 `False` 永不命中，改单引号字面；
+   同类 `Contains("$")` 一并改单引号。四脚本全部
+   Contains/-match/-notmatch/-replace/-split 参数已
+   扫：无双引号含 `$` 的字面量参数残留（Docker 模板
+   反引号转义 `` `$k `` 为正确字面，非检查参数）。
+   验证执行检查表达式而非只查存在：静态检查以
+   单引号针执行命中、展开形 `UTF8Encoding(False)` /
+   `UseShellExecute = False` 作负对照须不命中，并
+   以正则扫描自身无双引号 `$` 的 Contains/-match；
+   Python 合同节点同扫。无 PowerShell 环境，
+   PS 动态执行如实 NOT_RUN，83 Python 不证 PS 动态。
+2. Assert-ShimHit 顺序：原为子进程先 `& docker
+   __shim_probe__`、父进程后比路径，错位时已调用
+   替代命令。改为同一子进程解析→比类型/扩展名/
+   完整路径→一致才调用已验证完整路径；预期路径
+   经环境变量传递不入引号参数。缺失/不匹配/类型
+   不符不调用任何 Docker。错误解析强化：替代命令
+   （错位 .cmd、类型 .ps1、无效 .cmd）只记录调用
+   次数作错误目标证明，不匹配时次数须为 0，另核
+   probe/docker 调用计数为 0，不凭
+   exec_targets_all.txt 为空。
+3. 业务核验日志：原秒级时间戳名 + AppendAllText，
+   同秒重跑共用一文件。日志名加 GUID
+   （`business-db-readonly-<秒>-<32位GUID>.log`），
+   仍只追加不清不覆盖；新场景快速连续两跑+并发
+   两跑（并发各用独立垫片目录、仅共享日志目录）
+   核四路径互异、各含恰一自身状态、旧日志逐字
+   不变。
+
+参数传递修复（安全 argv/stdin/printenv）保留；
+EvidenceStore、B05、迁移、main 未改；217 节点
+零增删（仅加强既有合同节点断言），manifest 七
+文件与证据上下文不变（无新增仓库文件）。

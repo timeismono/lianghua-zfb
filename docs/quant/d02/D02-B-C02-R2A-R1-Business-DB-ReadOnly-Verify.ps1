@@ -86,7 +86,12 @@ $LogBase = $env:LOCALAPPDATA
 if (-not $LogBase) { $LogBase = $env:TEMP }
 $LogDir = Join-Path $LogBase "lianghua-asset-verify"
 New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
-$Log = Join-Path $LogDir ("business-db-readonly-" + $Stamp + ".log")
+# GUID in the name: rapid or concurrent runs in the same second
+# never share a log file. Log-Line only appends, so an earlier
+# run's log is never cleared or overwritten by a later run.
+$LogGuid = [System.Guid]::NewGuid().ToString("N")
+$Log = Join-Path $LogDir ("business-db-readonly-" + $Stamp +
+  "-" + $LogGuid + ".log")
 $script:Finished = $false
 function Log-Line($Text) {
   $line = "[" + (Get-Date -Format "HH:mm:ss") + "] " + $Text

@@ -373,7 +373,9 @@ def test_c02r2ar1p2_ps_selftest_thirteen_scenarios_contract():
         "inspect_json_invalid", "shim_missing_fail_closed",
         "shim_invalid_fail_closed",
         "shim_wrong_resolution_fail_closed",
-        "chinese_space_user_profile_path")
+        "shim_type_mismatch_fail_closed",
+        "chinese_space_user_profile_path",
+        "log_unique_rapid_concurrent")
     for name in scenarios:
         assert f'"{name}"' in selftest, name
     # Summary counts come from actual execution, never a
@@ -426,6 +428,62 @@ def test_c02r2ar1p2_ps_selftest_thirteen_scenarios_contract():
                   "status_line_count", "child_stderr_not_empty"):
         assert token in selftest, token
     assert "2>" + "&1" not in selftest
+    # RETURN_FOR_FIX 1: literal needles are single-quoted so
+    # $false never expands to False; the double-quoted forms
+    # are gone, and the harness executes the checks with the
+    # expanded forms as negative controls. No Contains/-match
+    # argument in the selftest is a double-quoted string
+    # containing a dollar sign (same scan the harness runs).
+    assert "Contains('UTF8Encoding($false)')" in selftest
+    assert "Contains('UseShellExecute = $false')" in selftest
+    assert 'Contains("UTF8Encoding($false)")' not in selftest
+    assert 'Contains("UseShellExecute = $false")' not in selftest
+    for token in ("literal_needle_utf8_no_expansion",
+                  "literal_needle_useshell_no_expansion",
+                  "UTF8Encoding(False)",
+                  "UseShellExecute = False",
+                  "selftest_no_dq_dollar_contains",
+                  "selftest_no_dq_dollar_match"):
+        assert token in selftest, token
+    assert "UTF8Encoding(False)" not in main
+    assert "UseShellExecute = False" not in main
+    import re as _re
+    assert not _re.search(r'\.Contains\("[^"]*\$', selftest)
+    assert not _re.search(r'-match\s+"[^"]*\$', selftest)
+    # RETURN_FOR_FIX 2: guard resolves, compares type and full
+    # path, and only then invokes the verified full path in
+    # the same child; no bare docker probe remains. The
+    # alternative command only records its call count, which
+    # must stay zero on mismatch (not an empty exec record).
+    assert "& docker __shim_probe__" not in selftest
+    assert "& $expectedPath" in selftest
+    assert selftest.index("Get-Command docker -All") < \
+        selftest.index("shim_type_mismatch") < \
+        selftest.index("& $expectedPath")
+    assert selftest.index("shim_resolution_mismatch") < \
+        selftest.index("& $expectedPath")
+    for token in ("SHIM_EXPECTED_DOCKER_PATH",
+                  "shim_type_mismatch",
+                  "wrong_docker_calls.txt",
+                  "type_docker_calls.txt",
+                  "invalid_docker_calls.txt",
+                  "probe_calls_all.txt",
+                  "alternative_call_count=",
+                  "alternative_docker_call_count="):
+        assert token in selftest, token
+    # RETURN_FOR_FIX 3: business DB log name carries a GUID;
+    # the second-resolution-only name is gone, appends never
+    # clear an earlier log, and the harness verifies rapid
+    # sequential plus concurrent runs.
+    assert "[System.Guid]::NewGuid()" in main
+    assert '("business-db-readonly-" + $Stamp + ".log")' \
+        not in main
+    assert "AppendAllText" in main
+    for token in ("log_unique_rapid_concurrent",
+                  "log_paths_not_unique",
+                  "earlier_log_changed",
+                  "main_log_name_guid_unique"):
+        assert token in selftest, token
     # W1 one-click entry: gated PASS only after candidate,
     # three script hashes, selftest and preflight log gates.
     entry = _repo_file(

@@ -12,8 +12,8 @@ PS5.1 实测 NOT_RUN，不以 Linux/PS7 替代。
 |---|---|---|---|
 | 1 | argv 含管道/引号/美元符/空格 | 启动前拒绝 | 安全白名单 + 垫片 argv 形态断言 + harness 逐行核 |
 | 2 | docker 解析到 .ps1/函数/未知类型 | NOT_ACCESSIBLE | CommandType Application + 扩展名白名单 |
-| 3 | 垫片缺失/无标记/解析到别处 | 自测 fail-closed、主脚本不运行 | Assert-ShimHit 三守卫场景，exec 记录为空 |
-| 4 | 真实 Docker 被自测误触 | 永不 | PATH 首位垫片 + 执行前首命中证明 |
+| 3 | 垫片缺失/无标记/解析到别处/类型不符（.ps1） | 自测 fail-closed、不调用任何 Docker、主脚本不运行 | 同子进程解析→比类型/完整路径→一致才调用已验证路径；四守卫场景核替代命令调用次数=0（不凭 exec 记录空） |
+| 4 | 真实 Docker 被自测误触 | 永不 | 调用前先比对完整路径，裸 `docker` probe 已删（静态索引顺序+无裸调用断言） |
 | 5 | 容器 env 缺失/多行/含空格/超长 | SQL 前 QUERY_FAILED | printenv 单行+标识符正则+长度上限 |
 | 6 | env user/db 与期望不一致 | 用 env 值连接、回读后 IDENTITY_MISMATCH | container_env_mismatch 场景核 argv 参数对 |
 | 7 | 密码泄漏 | 从不读取 | 主脚本无 POSTGRES_PASSWORD 字面量（静态断言） |
@@ -34,6 +34,9 @@ PS5.1 实测 NOT_RUN，不以 Linux/PS7 替代。
 | 22 | Quote-Arg 尾反斜杠吞参数 | 已硬化 | 换行拒绝、尾反斜杠加倍、合同断言 |
 | 23 | 自动变量碰撞（$matches 等） | 静态判 FAIL | SelfTest 静态检查逐变量扫描主脚本 |
 | 24 | 单行输出 unrolling 误读 | 不发生 | 行集函数以逗号返回保数组，计数/遍历均按数组 |
+| 25 | 静态针双引号 `$false` 展开为 False 永不命中 | 静态判 FAIL | 单引号字面 + 展开形负对照执行检查 + 自身双引号 `$` 参数正则扫描 |
+| 26 | 守卫先调用替代 docker 后比路径 | 不调用 | 子进程内比对在调用前；替代命令只记调用次数，不匹配须 0 |
+| 27 | 同秒重跑/并发共用日志互相覆盖 | 路径互异、旧不变 | 日志名 GUID + 只追加；快速连续+并发四跑场景核 |
 
 ## 残余风险（诚实保留）
 

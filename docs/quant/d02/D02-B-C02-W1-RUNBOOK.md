@@ -20,13 +20,13 @@ fast-forward，打印 HEAD 与 status。HEAD 必须等于
 以锁定参数运行：ProjectDir、ExpectedGitSha、
 ExpectedHead=0025_quant2_d02b06_quality、三脚本
 Expected*Sha256。它顺序执行候选/status/三脚本
-哈希/SelfTest（25 场景，垫片假 Docker，不碰真实
+哈希/SelfTest（27 场景，垫片假 Docker，不碰真实
 容器与业务库）/Docker preflight（只建受控上下文
 并清理，不跑 217、不连业务库），首败即停。
 
 成功标志（全部同时出现才算过）：
 
-- `SELFTEST_RESULT=PASS scenarios=25 passed=25 failed=0`
+- `SELFTEST_RESULT=PASS scenarios=27 passed=27 failed=0`
 - `D02BC02_DOCKER_POSTGRESQL_PREFLIGHT_PASS`
 - `W1_ENTRY_PASS` 恰一行，退出码 0
 - 末行 `log=` 指向入口日志，日志内含 preflight

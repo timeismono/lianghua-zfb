@@ -14,9 +14,15 @@
 # - Before every scenario the harness proves, in a fresh child
 #   PowerShell with the scenario PATH, that Get-Command docker
 #   resolves FIRST to this shim and that the shim answers its
-#   probe. Missing, invalid or wrongly-resolved shim fails the
-#   scenario closed WITHOUT running the main script, so a real
-#   docker can never be reached by accident.
+#   probe. Inside that same child the order is strict: resolve
+#   the command, compare its full path and type against the
+#   expected shim, and only on an exact match invoke the
+#   verified full path. Missing, invalid, wrongly-resolved or
+#   wrong-type docker fails closed and NO docker command is
+#   invoked at all, so a real docker can never be reached by
+#   accident. Guard scenarios prove the non-invocation with a
+#   call-count record on the alternative command itself, never
+#   by an empty exec record alone.
 # - The shim asserts the exact exec argv shape (printenv form
 #   and psql form) and records every exec target, argv line,
 #   user/db argument pair and the full stdin SQL. The harness
@@ -68,6 +74,7 @@ $shimLines = @(
   "echo shim_unknown_command %~1 1>&2",
   "exit /b 9",
   ":dprobe",
+  "echo probe>>`"%SHIM_DIR%\probe_calls_all.txt`"",
   "echo SHIM_PROBE_OK",
   "exit /b 0",
   ":dps",
@@ -206,11 +213,10 @@ function Quote-NativeArg([string]$Arg) {
   }
   return $Arg
 }
-function Invoke-ChildProcess {
+function Start-ChildProcess {
   param(
     [string]$FilePath,
-    [string[]]$Arguments,
-    [int]$TimeoutSec = 180
+    [string[]]$Arguments
   )
   $psi = New-Object System.Diagnostics.ProcessStartInfo
   $psi.FileName = $FilePath
@@ -229,6 +235,16 @@ function Invoke-ChildProcess {
   $outTask = $proc.StandardOutput.BaseStream.CopyToAsync($outStream)
   $errTask = $proc.StandardError.BaseStream.CopyToAsync($errStream)
   try { $proc.StandardInput.Close() } catch { }
+  return [pscustomobject]@{
+    Proc = $proc; OutStream = $outStream; ErrStream = $errStream
+    OutTask = $outTask; ErrTask = $errTask }
+}
+function Wait-ChildProcess {
+  param(
+    $Handle,
+    [int]$TimeoutSec = 180
+  )
+  $proc = $Handle.Proc
   $timedOut = $false
   if (-not $proc.WaitForExit($TimeoutSec * 1000)) {
     $timedOut = $true
@@ -237,7 +253,7 @@ function Invoke-ChildProcess {
   }
   try {
     [void][System.Threading.Tasks.Task]::WaitAll(
-      @($outTask, $errTask), 5000)
+      @($Handle.OutTask, $Handle.ErrTask), 5000)
   } catch { }
   $exitCode = -1
   try { $exitCode = $proc.ExitCode } catch { $exitCode = -1 }
@@ -245,10 +261,20 @@ function Invoke-ChildProcess {
   $utf8 = [System.Text.Encoding]::UTF8
   $result = [pscustomobject]@{
     ExitCode = $exitCode; TimedOut = $timedOut
-    StdOut = $utf8.GetString($outStream.ToArray())
-    StdErr = $utf8.GetString($errStream.ToArray()) }
-  $outStream.Dispose(); $errStream.Dispose(); $proc.Dispose()
+    StdOut = $utf8.GetString($Handle.OutStream.ToArray())
+    StdErr = $utf8.GetString($Handle.ErrStream.ToArray()) }
+  $Handle.OutStream.Dispose(); $Handle.ErrStream.Dispose()
+  $proc.Dispose()
   return $result
+}
+function Invoke-ChildProcess {
+  param(
+    [string]$FilePath,
+    [string[]]$Arguments,
+    [int]$TimeoutSec = 180
+  )
+  $handle = Start-ChildProcess $FilePath $Arguments
+  return (Wait-ChildProcess $handle $TimeoutSec)
 }
 function Assert-ShimHit($ExpectedShimPath) {
   if (-not (Test-Path -LiteralPath $ExpectedShimPath)) {
@@ -258,18 +284,63 @@ function Assert-ShimHit($ExpectedShimPath) {
   if (-not $shimText.Contains("LIANGHUA_DOCKER_SHIM_W1")) {
     throw "shim_invalid marker_missing"
   }
-  $probeScript = '$found = @(Get-Command docker -All -CommandType Application ' +
-    '-ErrorAction SilentlyContinue); ' +
-    'if ($found.Count -eq 0) { exit 3 }; ' +
-    'Write-Output ([string]$found[0].Source); ' +
-    '& docker __shim_probe__; exit $LASTEXITCODE'
+  # The expected path travels via the environment, never as a
+  # quoted command-line argument (Chinese + space path shape).
+  # Inside the SAME child PowerShell, in strict order:
+  #   1. resolve docker (all command types, precedence order)
+  #   2. compare command type, extension and full path with
+  #      the expected shim
+  #   3. only on exact match, invoke the verified full path
+  # Missing, type-mismatched or path-mismatched resolution
+  # exits before any docker invocation.
+  $probeParts = @(
+    '$expectedPath = [string]$env:SHIM_EXPECTED_DOCKER_PATH',
+    'if (-not $expectedPath) { ' +
+      'Write-Output ''shim_expected_path_missing''; exit 6 }',
+    '$found = @(Get-Command docker -All ' +
+      '-ErrorAction SilentlyContinue)',
+    'if ($found.Count -eq 0) { ' +
+      'Write-Output ''shim_resolution_missing''; exit 3 }',
+    '$first = $found[0]',
+    '$resolved = [string]$first.Source',
+    'if (-not $resolved) { $resolved = [string]$first.Path }',
+    'Write-Output $resolved',
+    'if ([string]$first.CommandType -ne ''Application'') { ' +
+      'Write-Output (''shim_type_mismatch type='' + ' +
+      '[string]$first.CommandType); exit 5 }',
+    '$expectedExt = [System.IO.Path]::GetExtension(' +
+      '$expectedPath).ToLowerInvariant()',
+    '$resolvedExt = [System.IO.Path]::GetExtension(' +
+      '$resolved).ToLowerInvariant()',
+    'if ($resolvedExt -ne $expectedExt) { ' +
+      'Write-Output (''shim_type_mismatch ext='' + ' +
+      '$resolvedExt); exit 5 }',
+    'if ($resolved -ine $expectedPath) { ' +
+      'Write-Output ''shim_resolution_mismatch''; exit 4 }',
+    '& $expectedPath ''__shim_probe__''',
+    'exit $LASTEXITCODE')
+  $probeScript = $probeParts -join "; "
   $powershellExe = Join-Path $PSHOME "powershell.exe"
-  $probe = Invoke-ChildProcess $powershellExe @(
-    "-NoProfile", "-ExecutionPolicy", "Bypass",
-    "-Command", $probeScript) 30
+  $savedExpected = $env:SHIM_EXPECTED_DOCKER_PATH
+  $env:SHIM_EXPECTED_DOCKER_PATH = $ExpectedShimPath
+  try {
+    $probe = Invoke-ChildProcess $powershellExe @(
+      "-NoProfile", "-ExecutionPolicy", "Bypass",
+      "-Command", $probeScript) 30
+  } finally {
+    if ($null -eq $savedExpected) {
+      Remove-Item Env:SHIM_EXPECTED_DOCKER_PATH `
+        -ErrorAction SilentlyContinue
+    } else {
+      $env:SHIM_EXPECTED_DOCKER_PATH = $savedExpected
+    }
+  }
   if ($probe.ExitCode -ne 0) {
-    throw ("shim_probe_failed exit=" + $probe.ExitCode +
-      " stderr=" + $probe.StdErr.Trim())
+    $probeOut = ($probe.StdOut -replace "`r?`n", " ").Trim()
+    throw ("shim_guard_child_failed exit=" + $probe.ExitCode +
+      " output=" + $probeOut +
+      " stderr=" + $probe.StdErr.Trim() +
+      " expected=" + $ExpectedShimPath)
   }
   $probeLines = @($probe.StdOut -split "`r?`n" |
     Where-Object { $_.Trim() -ne "" })
@@ -290,7 +361,10 @@ function Reset-RecordFiles {
   foreach ($f in @("docker_calls_all.txt", "exec_target.txt",
                    "exec_targets_all.txt", "exec_args_all.txt",
                    "exec_env_args_all.txt", "stdin.txt",
-                   "stdin_all.txt")) {
+                   "stdin_all.txt", "probe_calls_all.txt",
+                   "wrong_docker_calls.txt",
+                   "type_docker_calls.txt",
+                   "invalid_docker_calls.txt")) {
     $fp = Join-Path $ShimDir $f
     if (Test-Path -LiteralPath $fp) {
       Remove-Item -LiteralPath $fp -Force
@@ -403,7 +477,7 @@ function Run-Scenario {
   $psqlCount = 0
   foreach ($argLine in $execArgs) {
     if ($argLine.Contains("|") -or $argLine.Contains('"') -or
-        $argLine.Contains("$") -or $argLine.Contains(" sh ")) {
+        $argLine.Contains('$') -or $argLine.Contains(" sh ")) {
       $reasons += ("exec_argv_not_safe: " + $argLine)
     }
     $wantPsql = "exec -i " + $ExpectedContainer +
@@ -498,16 +572,34 @@ function Run-Scenario {
   }
   return $stdout
 }
+function Write-RecordingCmdStub($StubPath, $CountFileName,
+                                $EchoText) {
+  # Alternative docker command for guard scenarios: it ONLY
+  # records how many times it was invoked (one line per call)
+  # so a mismatch can be proven by a zero call count on the
+  # wrong target itself, never by an empty exec record alone.
+  $stubLines = @(
+    "@echo off",
+    ("echo call>>`"%SHIM_DIR%\" + $CountFileName + "`""),
+    ("echo " + $EchoText),
+    "exit /b 9")
+  [System.IO.File]::WriteAllText(
+    $StubPath, (($stubLines -join "`r`n") + "`r`n"),
+    [System.Text.Encoding]::ASCII)
+}
 function Run-ShimGuardScenario($ScenarioName, $Mode) {
   $script:ScenarioCount += 1
   Reset-RecordFiles
   $env:SHIM_DIR = $ShimDir
   $savedPath = $env:PATH
-  $env:PATH = $ShimDir + ";" + $savedPath
   $guardThrew = $false
   $guardMessage = ""
+  $expectedFragment = ""
+  $altCountFile = ""
   try {
     if ($Mode -eq "missing") {
+      $env:PATH = $ShimDir + ";" + $savedPath
+      $expectedFragment = "shim_missing"
       [void](Assert-ShimHit (Join-Path $WorkRoot `
         "missing-shim\docker.cmd"))
     } elseif ($Mode -eq "invalid") {
@@ -515,25 +607,74 @@ function Run-ShimGuardScenario($ScenarioName, $Mode) {
       New-Item -ItemType Directory -Force -Path $invalidDir |
         Out-Null
       $invalidPath = Join-Path $invalidDir "docker.cmd"
-      [System.IO.File]::WriteAllText($invalidPath,
-        "@echo off`r`necho not_a_shim`r`n",
-        [System.Text.Encoding]::ASCII)
+      Write-RecordingCmdStub $invalidPath `
+        "invalid_docker_calls.txt" "not_a_shim"
+      $env:PATH = $invalidDir + ";" + $savedPath
+      $expectedFragment = "shim_invalid"
+      $altCountFile = "invalid_docker_calls.txt"
       [void](Assert-ShimHit $invalidPath)
+    } elseif ($Mode -eq "type") {
+      $typeDir = Join-Path $WorkRoot "type-shim"
+      New-Item -ItemType Directory -Force -Path $typeDir |
+        Out-Null
+      $typePath = Join-Path $typeDir "docker.ps1"
+      $typeLines = @(
+        "[System.IO.File]::AppendAllText(",
+        "  (Join-Path `$env:SHIM_DIR 'type_docker_calls.txt'),",
+        "  `"call`r`n`")",
+        "Write-Output 'TYPE_DOCKER_CALLED'",
+        "exit 9")
+      [System.IO.File]::WriteAllText(
+        $typePath, (($typeLines -join "`r`n") + "`r`n"),
+        [System.Text.Encoding]::ASCII)
+      $env:PATH = $typeDir + ";" + $ShimDir + ";" + $savedPath
+      $expectedFragment = "shim_type_mismatch"
+      $altCountFile = "type_docker_calls.txt"
+      [void](Assert-ShimHit $ShimPath)
     } else {
       $otherDir = Join-Path $WorkRoot "other-shim"
       New-Item -ItemType Directory -Force -Path $otherDir |
         Out-Null
       $otherPath = Join-Path $otherDir "docker.cmd"
-      Copy-Item -LiteralPath $ShimPath -Destination $otherPath `
-        -Force
-      [void](Assert-ShimHit $otherPath)
+      Write-RecordingCmdStub $otherPath `
+        "wrong_docker_calls.txt" "WRONG_DOCKER_CALLED"
+      $env:PATH = $otherDir + ";" + $savedPath
+      $expectedFragment = "shim_resolution_mismatch"
+      $altCountFile = "wrong_docker_calls.txt"
+      [void](Assert-ShimHit $ShimPath)
     }
   } catch {
     $guardThrew = $true
     $guardMessage = $_.Exception.Message
   } finally { $env:PATH = $savedPath }
   $targets = Read-RecordLines "exec_targets_all.txt"
-  $ok = $guardThrew -and ($targets.Count -eq 0)
+  $probeCalls = Read-RecordLines "probe_calls_all.txt"
+  $dockerCalls = Read-RecordLines "docker_calls_all.txt"
+  $altCalls = @()
+  if ($altCountFile) {
+    $altCalls = Read-RecordLines $altCountFile
+  }
+  $reasons = @()
+  if (-not $guardThrew) { $reasons += "guard_did_not_throw" }
+  if ($guardThrew -and
+      -not $guardMessage.Contains($expectedFragment)) {
+    $reasons += ("guard_fragment_missing expected=" +
+      $expectedFragment)
+  }
+  if ($altCalls.Count -ne 0) {
+    $reasons += ("alternative_docker_call_count=" +
+      $altCalls.Count)
+  }
+  if ($probeCalls.Count -ne 0) {
+    $reasons += ("shim_probe_call_count=" + $probeCalls.Count)
+  }
+  if ($dockerCalls.Count -ne 0) {
+    $reasons += ("docker_call_count=" + $dockerCalls.Count)
+  }
+  if ($targets.Count -ne 0) {
+    $reasons += ("exec_target_count=" + $targets.Count)
+  }
+  $ok = ($reasons.Count -eq 0)
   $result = "FAIL"
   if ($ok) { $result = "PASS"; $script:PassCount += 1 }
   else { $script:FailCount += 1 }
@@ -543,9 +684,160 @@ function Run-ShimGuardScenario($ScenarioName, $Mode) {
     $(if ($guardThrew) { "SHIM_GUARD_FAIL_CLOSED" } else { "NONE" }) +
     " expected_exit_code=none actual_exit_code=none" +
     " selected_container=none exec_count=" + $targets.Count +
-    " psql_count=0 result=" + $result)
+    " psql_count=0" +
+    " alternative_call_count=" + $altCalls.Count +
+    " probe_call_count=" + $probeCalls.Count +
+    " result=" + $result)
   if (-not $ok) {
+    foreach ($reason in $reasons) {
+      Write-Host ("  failure_reason=" + $reason)
+    }
     Write-Host ("  failure_reason=guard_message=" + $guardMessage)
+  }
+}
+function Get-LogPathFromStdout($StdoutText) {
+  $logMatches = [regex]::Matches($StdoutText, 'log=([^\r\n]+)')
+  if ($logMatches.Count -lt 1) { return "" }
+  return $logMatches[$logMatches.Count - 1].Groups[1].Value.Trim()
+}
+function Run-LogUniquenessScenario($ScenarioName,
+                                   $ProjectDirPath) {
+  # Rapid sequential runs plus two concurrent runs of the main
+  # script: every run must get a distinct GUID log path, each
+  # log must hold exactly its own status line, and earlier
+  # logs must stay byte-identical (never cleared/overwritten).
+  $script:ScenarioCount += 1
+  Reset-RecordFiles
+  $env:SHIM_DIR = $ShimDir
+  $savedPath = $env:PATH
+  $env:PATH = $ShimDir + ";" + $savedPath
+  $reasons = @()
+  $children = @()
+  try {
+    try {
+      [void](Assert-ShimHit $ShimPath)
+    } catch {
+      $reasons += ("shim_guard_failed: " + $_.Exception.Message)
+    }
+    if ($reasons.Count -eq 0) {
+      $powershellExe = Join-Path $PSHOME "powershell.exe"
+      $mainArgs = @("-NoProfile", "-ExecutionPolicy", "Bypass",
+        "-File", $MainScript, "-ProjectDir", $ProjectDirPath)
+      $children += Invoke-ChildProcess $powershellExe $mainArgs 180
+      $children += Invoke-ChildProcess $powershellExe $mainArgs 180
+      # Concurrent runs share only the log directory (the
+      # collision surface under test); each gets its own shim
+      # directory so shim stdin/record files cannot race.
+      $shimDirB = Join-Path $WorkRoot "shim-b"
+      New-Item -ItemType Directory -Force -Path $shimDirB |
+        Out-Null
+      foreach ($shimFile in @("docker.cmd", "inspect-idgood.json",
+          "env_user.txt", "env_db.txt", "identity.txt",
+          "discover.txt", "count.txt")) {
+        Copy-Item -LiteralPath (Join-Path $ShimDir $shimFile) `
+          -Destination (Join-Path $shimDirB $shimFile) -Force
+      }
+      $savedShimDir = $env:SHIM_DIR
+      try {
+        $env:SHIM_DIR = $shimDirB
+        $env:PATH = $shimDirB + ";" + $savedPath
+        [void](Assert-ShimHit (Join-Path $shimDirB "docker.cmd"))
+        $env:SHIM_DIR = $ShimDir
+        $env:PATH = $ShimDir + ";" + $savedPath
+        $handleA = Start-ChildProcess $powershellExe $mainArgs
+        $env:SHIM_DIR = $shimDirB
+        $env:PATH = $shimDirB + ";" + $savedPath
+        $handleB = Start-ChildProcess $powershellExe $mainArgs
+      } finally {
+        $env:SHIM_DIR = $savedShimDir
+        $env:PATH = $ShimDir + ";" + $savedPath
+      }
+      $children += Wait-ChildProcess $handleA 180
+      $children += Wait-ChildProcess $handleB 180
+    }
+  } catch {
+    $reasons += ("log_scenario_exception: " +
+      $_.Exception.Message)
+  } finally { $env:PATH = $savedPath }
+  $logPaths = @()
+  $logTexts = @()
+  foreach ($child in $children) {
+    if ($child.TimedOut) { $reasons += "child_timed_out" }
+    if ($child.ExitCode -ne 0) {
+      $reasons += ("exit_mismatch actual=" + $child.ExitCode)
+    }
+    if ($child.StdErr.Trim() -ne "") {
+      $reasons += "child_stderr_not_empty"
+    }
+    if ((Count-Occurrences $child.StdOut `
+        "BUSINESS_DB_AUDIT_STATUS=VERIFIED_READONLY") -ne 1) {
+      $reasons += "stdout_status_not_exactly_one_verified"
+    }
+    $logPath = Get-LogPathFromStdout $child.StdOut
+    if (-not $logPath) {
+      $reasons += "log_path_missing"
+      continue
+    }
+    if ([System.IO.Path]::GetFileName($logPath) -notmatch
+        '-[0-9a-f]{32}\.log$') {
+      $reasons += ("log_name_missing_guid path=" + $logPath)
+    }
+    if (-not (Test-Path -LiteralPath $logPath)) {
+      $reasons += "log_file_missing"
+      continue
+    }
+    $logText = [System.IO.File]::ReadAllText($logPath)
+    if ((Count-Occurrences $logText `
+        "BUSINESS_DB_AUDIT_STATUS=VERIFIED_READONLY") -ne 1) {
+      $reasons += "log_status_not_exactly_one_verified"
+    }
+    $logPaths += $logPath
+    $logTexts += $logText
+  }
+  if ($children.Count -ne 4) {
+    $reasons += ("child_count=" + $children.Count)
+  }
+  $uniquePaths = @($logPaths | Select-Object -Unique)
+  if ($uniquePaths.Count -ne $logPaths.Count -or
+      $logPaths.Count -ne 4) {
+    $reasons += ("log_paths_not_unique count=" + $logPaths.Count +
+      " unique=" + $uniquePaths.Count)
+  }
+  # Earlier logs unchanged after all later runs finished.
+  for ($i = 0; $i -lt $logPaths.Count; $i++) {
+    $nowText = [System.IO.File]::ReadAllText($logPaths[$i])
+    if ($nowText -ne $logTexts[$i]) {
+      $reasons += ("earlier_log_changed index=" + $i)
+    }
+  }
+  $ok = ($reasons.Count -eq 0)
+  $result = "FAIL"
+  if ($ok) { $result = "PASS"; $script:PassCount += 1 }
+  else { $script:FailCount += 1 }
+  Write-Host ("scenario=" + $ScenarioName +
+    " expected_status=VERIFIED_READONLY" +
+    " actual_status=" +
+    $(if ($ok) { "VERIFIED_READONLY" } else { "MISMATCH" }) +
+    " expected_exit_code=0 actual_exit_code=" +
+    $(if ($children.Count -gt 0) {
+        $children[$children.Count - 1].ExitCode } else { -99 }) +
+    " selected_container=" + $Good +
+    " exec_count=" +
+    (Read-RecordLines "exec_targets_all.txt").Count +
+    " psql_count=unasserted_shared_shim_records" +
+    " log_count=" + $logPaths.Count +
+    " unique_log_count=" + $uniquePaths.Count +
+    " result=" + $result)
+  if (-not $ok) {
+    foreach ($reason in $reasons) {
+      Write-Host ("  failure_reason=" + $reason)
+    }
+    foreach ($child in $children) {
+      Write-Host $child.StdOut
+      if ($child.StdErr.Trim() -ne "") {
+        Write-Host $child.StdErr
+      }
+    }
   }
 }
 
@@ -720,13 +1012,16 @@ Write-NoBom (Join-Path $ShimDir "inspect-idbad.json") `
   "{not-json`n"
 [void](Run-Scenario "inspect_json_invalid" $ProjDir `
   "NOT_ACCESSIBLE" 2 "" 0 "docker_inspect_json_unparseable")
-# 22-24 shim guard: missing / invalid / wrong resolution all
-# fail closed without running the main script
+# 22-25 shim guard: missing / invalid / wrong resolution /
+# wrong type all fail closed, invoke no docker command at
+# all (alternative call count stays zero) and never run the
+# main script
 Reset-Rows
 Run-ShimGuardScenario "shim_missing_fail_closed" "missing"
 Run-ShimGuardScenario "shim_invalid_fail_closed" "invalid"
 Run-ShimGuardScenario "shim_wrong_resolution_fail_closed" "wrong"
-# 25 owner-profile shape: Chinese + space parent, review leaf
+Run-ShimGuardScenario "shim_type_mismatch_fail_closed" "type"
+# 26 owner-profile shape: Chinese + space parent, review leaf
 Reset-Rows
 $ProfileDir = Join-Path $WorkRoot ($CnName + " profile")
 $ProfileProjDir = Join-Path $ProfileDir "lianghua-s023-review"
@@ -737,6 +1032,14 @@ Write-Inspect "idprofile" $Good "postgres:16" $true `
   "lianghua-s023" "db" $ProfileProjDir
 [void](Run-Scenario "chinese_space_user_profile_path" `
   $ProfileProjDir "VERIFIED_READONLY" 0 $Good 5)
+# 27 log uniqueness: rapid sequential + concurrent main runs
+# get distinct GUID log paths, each with its own status, and
+# earlier logs stay unchanged
+Reset-Rows
+$env:SHIM_ID_LIST = "idgood"
+Write-Inspect "idgood" $Good "postgres:16" $true `
+  "lianghua-s023" "db" $ProjDir
+Run-LogUniquenessScenario "log_unique_rapid_concurrent" $ProjDir
 Reset-Rows
 
 # Independent static checks (not dynamic scenarios): automatic
@@ -764,7 +1067,7 @@ foreach ($autoVar in $autoVars) {
     (-not ($mainText -match $pattern))
 }
 Add-StaticCheck "automatic_variable_matches_anywhere" `
-  (-not ($mainText -match "(?i)\`$matches\b"))
+  (-not ($mainText -match '(?i)\$matches\b'))
 Add-StaticCheck "main_no_container_shell" `
   (-not $mainText.Contains("sh -c"))
 Add-StaticCheck "main_no_native_pipeline" `
@@ -778,12 +1081,12 @@ Add-StaticCheck "main_printenv_user_db" `
    $mainText.Contains('Get-ContainerEnvValue "POSTGRES_USER"') -and
    $mainText.Contains('Get-ContainerEnvValue "POSTGRES_DB"'))
 Add-StaticCheck "main_utf8_stdin_bytes" `
-  ($mainText.Contains("UTF8Encoding($false)") -and
+  ($mainText.Contains('UTF8Encoding($false)') -and
    $mainText.Contains("RedirectStandardInput") -and
    $mainText.Contains("StandardInput.BaseStream.Write"))
 Add-StaticCheck "main_process_start_info" `
   ($mainText.Contains("System.Diagnostics.ProcessStartInfo") -and
-   $mainText.Contains("UseShellExecute = $false"))
+   $mainText.Contains('UseShellExecute = $false'))
 Add-StaticCheck "main_safe_argv_whitelist" `
   ($mainText.Contains("Test-SafeDockerArg") -and
    $mainText.Contains("unsafe_docker_argument_rejected"))
@@ -805,6 +1108,50 @@ Add-StaticCheck "selftest_shim_guard_probe" `
    $selfText.Contains("LIANGHUA_DOCKER_SHIM_W1"))
 Add-StaticCheck "selftest_no_merged_stderr" `
   (-not $selfText.Contains("2>" + "&1"))
+# Literal-needle checks are EXECUTED, not merely present in
+# source: single-quoted needles keep $false literal, and the
+# double-quoted expansion forms must NOT match the main text
+# (negative control), so an expansion regression fails here.
+Add-StaticCheck "literal_needle_utf8_no_expansion" `
+  ($mainText.Contains('UTF8Encoding($false)') -and
+   -not $mainText.Contains('UTF8Encoding(False)'))
+Add-StaticCheck "literal_needle_useshell_no_expansion" `
+  ($mainText.Contains('UseShellExecute = $false') -and
+   -not $mainText.Contains('UseShellExecute = False'))
+# No Contains or -match argument in this file may be a
+# double-quoted string containing a dollar sign, where a
+# variable would expand instead of matching literally.
+$dq = [string][char]34
+$containsDqPattern = '\.Contains\(' + $dq + '[^' + $dq +
+  ']*\$'
+$matchDqPattern = '-match\s+' + $dq + '[^' + $dq + ']*\$'
+Add-StaticCheck "selftest_no_dq_dollar_contains" `
+  (-not ($selfText -match $containsDqPattern))
+Add-StaticCheck "selftest_no_dq_dollar_match" `
+  (-not ($selfText -match $matchDqPattern))
+# Guard order, executed as index comparisons over the source:
+# resolve, then type/path comparison, then invocation of the
+# verified full path; no bare docker probe invocation remains.
+$resolveIdx = $selfText.IndexOf('Get-Command docker -All')
+$typeIdx = $selfText.IndexOf('shim_type_mismatch')
+$pathIdx = $selfText.IndexOf('shim_resolution_mismatch')
+$invokeIdx = $selfText.IndexOf('& $expectedPath')
+Add-StaticCheck "shim_guard_resolve_compare_invoke_order" `
+  ($resolveIdx -ge 0 -and $typeIdx -gt $resolveIdx -and
+   $pathIdx -gt $resolveIdx -and $invokeIdx -gt $typeIdx -and
+   $invokeIdx -gt $pathIdx)
+Add-StaticCheck "shim_guard_no_bare_docker_probe" `
+  (-not $selfText.Contains('& docker ' + '__shim_probe__'))
+Add-StaticCheck "shim_guard_alternative_call_count" `
+  ($selfText.Contains("wrong_docker_calls.txt") -and
+   $selfText.Contains("type_docker_calls.txt") -and
+   $selfText.Contains("alternative_call_count="))
+# Log name carries a GUID; the old second-resolution-only
+# name must be gone from the main script.
+Add-StaticCheck "main_log_name_guid_unique" `
+  ($mainText.Contains('[System.Guid]::NewGuid()') -and
+   -not $mainText.Contains(
+     '("business-db-readonly-" + $Stamp + ".log")'))
 $entryPath = Join-Path $PSScriptRoot `
   "D02-B-C02-W1-Acceptance-Entry.ps1"
 if (Test-Path -LiteralPath $entryPath) {
