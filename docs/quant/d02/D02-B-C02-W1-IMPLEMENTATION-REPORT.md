@@ -112,7 +112,7 @@ manifest 白名单+must+C02 证据上下文（6→7 文件，
 |---|---|
 | D02-B-C02-Docker-PG-Acceptance.ps1 | `603c24766095e6038b7620aded6bf7dc2359a6239ed22dababb3c641522dbdf3` |
 | D02-B-C02-R2A-R1-Business-DB-ReadOnly-Verify.ps1 | `4e135ff2481f346fba016a3b94b15035ee2a4a4e16c5817cf256794aca6cee88` |
-| D02-B-C02-R2A-R1-P1-Business-DB-Verify-SelfTest.ps1 | `f2ff4e6f649aa289b9db096cdc23ce1cfad33c126e6d93c7c5ff57c1db0df872` |
+| D02-B-C02-R2A-R1-P1-Business-DB-Verify-SelfTest.ps1 | `94270a251f811da1d361e0a8e2fe07985fb66cfcc3fa39326f257aa34670b597` |
 | D02-B-C02-W1-Acceptance-Entry.ps1 | `db32e5a554abad8ccfa1e88f4367ab9e7e702c8084508560cd1f253cc82500d7` |
 
 四脚本纯 ASCII、LF、无 BOM。Windows 实测 NOT_RUN，
@@ -156,3 +156,36 @@ manifest 白名单+must+C02 证据上下文（6→7 文件，
 EvidenceStore、B05、迁移、main 未改；217 节点
 零增删（仅加强既有合同节点断言），manifest 七
 文件与证据上下文不变（无新增仓库文件）。
+
+## 实机失败修复（入口 6de923e，探针分号）
+
+所有者 PS5.1 实测 `scenarios=27 passed=3 failed=24
+static_checks=40 static_failed=0`，子进程解析错误
+`GetExtension(; $expectedPath)`。根因：探针片段数组
+中逗号运算符优先级高于 `+`，25 片段全成独立元素，
+分号 join 把分号插入表达式内部（详见根因报告续节
+与证据包等价重构）。修复仅动 SelfTest 脚本：
+
+- 探针改为单一 here-string 字面量，解析→比类型/
+  扩展名/完整路径→一致才调用已验证完整路径的
+  顺序、退出码与环境变量传路径全部保留；经
+  `-EncodedCommand`（UTF-16LE Base64）传递，编码
+  无空格/引号/分号，参数引用无法拆分代码。
+- wrong/type 守卫新增期望子进程退出码片段
+  （exit=4/exit=5）核对，解析错误回显源码片段
+  不再误判守卫通过；替代命令调用计数 0 证明保留。
+- 新增 4 项静态检查（静态 40→44）：传输形态、
+  GetExtension 连续且无分号形、编码往返实执行
+  （含中文样本）、here-string 单字面量；缺席针与
+  连续针均拼接构造，防自匹配。
+- 同类扫描四脚本数组顶层逗号+加号陷阱：修复前
+  1 处、修复后 0；powershell.exe 调用盘点：
+  `-Command` 清零，探针唯一 EncodedCommand，其余
+  均为 `-File` 脚本路径。`child_count=0` 与
+  `log_paths_not_unique count=0` 判定为守卫首错
+  下游，非独立根因，日志 GUID 机制未改。
+- 其余三脚本字节不变（LF SHA256 见上表，仅
+  SelfTest 行更新）；业务代码/EvidenceStore/B05/
+  迁移/main 未改，217 节点零增删，manifest 七
+  文件不变，参数传递修复与前三项整改保留。
+  Win PS5.1 动态 NOT_RUN，停独立复审。

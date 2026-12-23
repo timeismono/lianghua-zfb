@@ -54,3 +54,27 @@ stdin SQL 完整只读、子 stderr 为空、日志状态恰一；
 SHA256SUMS，ZIP 另给 SHA256。开发 PASS 不替代所有者
 Windows/Docker 验收；结论 CONDITIONAL_PASS，停独立
 复审。
+
+## 实机失败修复轮（入口 6de923e）
+
+所有者实机（PS5.1）：`SELFTEST_RESULT=FAIL
+scenarios=27 passed=3 failed=24 static_checks=40
+static_failed=0`，子进程 `GetExtension(; ...)`
+解析错误。此为真实失败证据，不以开发结果覆盖。
+
+证据三列分列：
+
+| 项目 | 源码静态 | 开发运行 | Win PS5.1 动态 |
+|---|---|---|---|
+| 根因重构（锁定 blob 片段按逗号优先语义展开） | 25 片段全独立、分号插入与实机日志逐字吻合（static-audit.log） | Python 重构执行 PASS | 实机失败已证（6de923e） |
+| 探针 here-string + EncodedCommand | 无片段数组/分号 join/裸命令参数；GetExtension 连续；解析→比对→调用顺序 | Python 提取探针 UTF-16LE Base64 往返 + argv 安全字符 PASS（合同节点内） | **NOT_RUN** |
+| 同类陷阱扫描（四脚本数组顶层逗号+加号） | 修复前 1 处（探针）→修复后 0 | 静态审计 PASS | — |
+| powershell 调用盘点 | `-Command` 0、EncodedCommand 探针唯一、其余 `-File` | 静态审计 PASS | **NOT_RUN** |
+| 守卫退出码片段（exit=4/5） | 源码在位 | 合同节点断言 PASS | **NOT_RUN**（四守卫待实测） |
+| C02 专项 9 文件单轮 | — | **83 passed** / 0 failed（JUnit 见证据包；无新增节点） | — |
+| 场景/静态计数 | 27 场景唯一、静态 44（自动变量 17 + 命名 27） | 静态审计 PASS | **NOT_RUN**（期望 `scenarios=27 passed=27 failed=0 static_checks=44 static_failed=0`） |
+| 217 节点差集 | removed=∅、added=∅、217 唯一 | — | Docker 217 **NOT_RUN** |
+| child_count/log 唯一性 | 判定守卫首错下游（子进程未启动），非独立根因 | 场景逻辑静态推理 | **NOT_RUN**（修复后待实测） |
+
+开发 PASS 不替代所有者 Windows/Docker 验收；
+结论 CONDITIONAL_PASS（开发侧），停独立复审。

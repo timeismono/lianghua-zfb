@@ -23,6 +23,12 @@
 #   accident. Guard scenarios prove the non-invocation with a
 #   call-count record on the alternative command itself, never
 #   by an empty exec record alone.
+# - The guard probe is one here-string literal carried by
+#   EncodedCommand (Base64 UTF-16LE), never an array of
+#   code fragments joined with semicolons: the comma
+#   operator binds tighter than string concatenation, so
+#   fragment arrays flatten and corrupt the child script
+#   (owner-PC parse failure at 6de923e).
 # - The shim asserts the exact exec argv shape (printenv form
 #   and psql form) and records every exec target, argv line,
 #   user/db argument pair and the full stdin SQL. The harness
@@ -293,40 +299,52 @@ function Assert-ShimHit($ExpectedShimPath) {
   #   3. only on exact match, invoke the verified full path
   # Missing, type-mismatched or path-mismatched resolution
   # exits before any docker invocation.
-  $probeParts = @(
-    '$expectedPath = [string]$env:SHIM_EXPECTED_DOCKER_PATH',
-    'if (-not $expectedPath) { ' +
-      'Write-Output ''shim_expected_path_missing''; exit 6 }',
-    '$found = @(Get-Command docker -All ' +
-      '-ErrorAction SilentlyContinue)',
-    'if ($found.Count -eq 0) { ' +
-      'Write-Output ''shim_resolution_missing''; exit 3 }',
-    '$first = $found[0]',
-    '$resolved = [string]$first.Source',
-    'if (-not $resolved) { $resolved = [string]$first.Path }',
-    'Write-Output $resolved',
-    'if ([string]$first.CommandType -ne ''Application'') { ' +
-      'Write-Output (''shim_type_mismatch type='' + ' +
-      '[string]$first.CommandType); exit 5 }',
-    '$expectedExt = [System.IO.Path]::GetExtension(' +
-      '$expectedPath).ToLowerInvariant()',
-    '$resolvedExt = [System.IO.Path]::GetExtension(' +
-      '$resolved).ToLowerInvariant()',
-    'if ($resolvedExt -ne $expectedExt) { ' +
-      'Write-Output (''shim_type_mismatch ext='' + ' +
-      '$resolvedExt); exit 5 }',
-    'if ($resolved -ine $expectedPath) { ' +
-      'Write-Output ''shim_resolution_mismatch''; exit 4 }',
-    '& $expectedPath ''__shim_probe__''',
-    'exit $LASTEXITCODE')
-  $probeScript = $probeParts -join "; "
+  # The probe is ONE here-string literal, never an array of
+  # fragments joined later. Owner-PC failure at 6de923e: the
+  # fragment array mixed commas with string concatenation,
+  # and in PowerShell the comma operator binds TIGHTER than
+  # '+', so every fragment became its own array element and
+  # the semicolon join inserted a semicolon inside method
+  # calls and other expressions, so the child failed to
+  # parse before resolving anything. The
+  # here-string also keeps resolve/compare/invoke order
+  # readable exactly as the child executes it.
+  # Transport is EncodedCommand (Base64 of UTF-16LE, as
+  # powershell.exe requires): the encoded text has no
+  # spaces, quotes or semicolons, so ProcessStartInfo
+  # argument quoting cannot re-split or re-parse the code.
+  $probeScript = @'
+$expectedPath = [string]$env:SHIM_EXPECTED_DOCKER_PATH
+if (-not $expectedPath) {
+  Write-Output 'shim_expected_path_missing'; exit 6 }
+$found = @(Get-Command docker -All -ErrorAction SilentlyContinue)
+if ($found.Count -eq 0) {
+  Write-Output 'shim_resolution_missing'; exit 3 }
+$first = $found[0]
+$resolved = [string]$first.Source
+if (-not $resolved) { $resolved = [string]$first.Path }
+Write-Output $resolved
+if ([string]$first.CommandType -ne 'Application') {
+  Write-Output ('shim_type_mismatch type=' +
+    [string]$first.CommandType); exit 5 }
+$expectedExt = [System.IO.Path]::GetExtension($expectedPath).ToLowerInvariant()
+$resolvedExt = [System.IO.Path]::GetExtension($resolved).ToLowerInvariant()
+if ($resolvedExt -ne $expectedExt) {
+  Write-Output ('shim_type_mismatch ext=' + $resolvedExt); exit 5 }
+if ($resolved -ine $expectedPath) {
+  Write-Output 'shim_resolution_mismatch'; exit 4 }
+& $expectedPath '__shim_probe__'
+exit $LASTEXITCODE
+'@
+  $probeEncoded = [System.Convert]::ToBase64String(
+    [System.Text.Encoding]::Unicode.GetBytes($probeScript))
   $powershellExe = Join-Path $PSHOME "powershell.exe"
   $savedExpected = $env:SHIM_EXPECTED_DOCKER_PATH
   $env:SHIM_EXPECTED_DOCKER_PATH = $ExpectedShimPath
   try {
     $probe = Invoke-ChildProcess $powershellExe @(
       "-NoProfile", "-ExecutionPolicy", "Bypass",
-      "-Command", $probeScript) 30
+      "-EncodedCommand", $probeEncoded) 30
   } finally {
     if ($null -eq $savedExpected) {
       Remove-Item Env:SHIM_EXPECTED_DOCKER_PATH `
@@ -595,6 +613,7 @@ function Run-ShimGuardScenario($ScenarioName, $Mode) {
   $guardThrew = $false
   $guardMessage = ""
   $expectedFragment = ""
+  $expectedExitFragment = ""
   $altCountFile = ""
   try {
     if ($Mode -eq "missing") {
@@ -629,6 +648,7 @@ function Run-ShimGuardScenario($ScenarioName, $Mode) {
         [System.Text.Encoding]::ASCII)
       $env:PATH = $typeDir + ";" + $ShimDir + ";" + $savedPath
       $expectedFragment = "shim_type_mismatch"
+      $expectedExitFragment = "exit=5"
       $altCountFile = "type_docker_calls.txt"
       [void](Assert-ShimHit $ShimPath)
     } else {
@@ -640,6 +660,7 @@ function Run-ShimGuardScenario($ScenarioName, $Mode) {
         "wrong_docker_calls.txt" "WRONG_DOCKER_CALLED"
       $env:PATH = $otherDir + ";" + $savedPath
       $expectedFragment = "shim_resolution_mismatch"
+      $expectedExitFragment = "exit=4"
       $altCountFile = "wrong_docker_calls.txt"
       [void](Assert-ShimHit $ShimPath)
     }
@@ -660,6 +681,15 @@ function Run-ShimGuardScenario($ScenarioName, $Mode) {
       -not $guardMessage.Contains($expectedFragment)) {
     $reasons += ("guard_fragment_missing expected=" +
       $expectedFragment)
+  }
+  # The child must fail for the designed reason (probe exit
+  # 4/5), never merely mention the fragment: a child parse
+  # error echoes probe source text containing the fragment
+  # and must not pass as a guard success (6de923e lesson).
+  if ($expectedExitFragment -and
+      -not $guardMessage.Contains($expectedExitFragment)) {
+    $reasons += ("guard_exit_fragment_missing expected=" +
+      $expectedExitFragment)
   }
   if ($altCalls.Count -ne 0) {
     $reasons += ("alternative_docker_call_count=" +
@@ -1146,6 +1176,40 @@ Add-StaticCheck "shim_guard_alternative_call_count" `
   ($selfText.Contains("wrong_docker_calls.txt") -and
    $selfText.Contains("type_docker_calls.txt") -and
    $selfText.Contains("alternative_call_count="))
+# Probe transport regression (owner-PC 6de923e parse
+# failure): one here-string literal via EncodedCommand.
+# Needles that must be ABSENT are built by concatenation
+# so the check cannot match its own source text, and the
+# contiguous-call needles are built the same way so only
+# the probe literal itself can satisfy them.
+Add-StaticCheck "probe_encoded_command_transport" `
+  ($selfText.Contains(
+     ('"-EncodedCommand", ' + '$probeEncoded')) -and
+   $selfText.Contains(
+     ('[System.Text.Encoding]::Unicode.GetBytes' +
+      '($probeScript)')) -and
+   -not $selfText.Contains(('"' + '-Command' + '"')) -and
+   -not $selfText.Contains(('$probe' + 'Parts')) -and
+   -not $selfText.Contains(('-join ' + '"; "')))
+Add-StaticCheck "probe_getextension_contiguous" `
+  ($selfText.Contains(('GetExtension(' + '$expectedPath)')) -and
+   $selfText.Contains(('GetExtension(' + '$resolved)')) -and
+   -not $selfText.Contains(('GetExtension(' + ';')))
+$probeSample = ('$x = [System.IO.Path]::GetExtension($y); ' +
+  'Write-Output ''a b'' ' + $CnName)
+$probeSampleEncoded = [System.Convert]::ToBase64String(
+  [System.Text.Encoding]::Unicode.GetBytes($probeSample))
+$probeSampleDecoded = [System.Text.Encoding]::Unicode.GetString(
+  [System.Convert]::FromBase64String($probeSampleEncoded))
+Add-StaticCheck "probe_encoded_roundtrip_executed" `
+  ($probeSampleDecoded -eq $probeSample -and
+   $probeSampleEncoded -match '^[A-Za-z0-9+/=]+$' -and
+   -not $probeSampleEncoded.Contains(' ') -and
+   -not $probeSampleEncoded.Contains(';') -and
+   -not $probeSampleEncoded.Contains('"'))
+Add-StaticCheck "probe_here_string_single_literal" `
+  ($selfText.Contains('$probeScript = @''') -and
+   $selfText.Contains('& $expectedPath ''__shim_probe__'''))
 # Log name carries a GUID; the old second-resolution-only
 # name must be gone from the main script.
 Add-StaticCheck "main_log_name_guid_unique" `

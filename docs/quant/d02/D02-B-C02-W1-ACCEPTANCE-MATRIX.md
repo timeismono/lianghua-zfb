@@ -22,3 +22,18 @@ head `0025_quant2_d02b06_quality`，217 节点不变。
 
 结论：开发侧 CONDITIONAL_PASS，停独立复审；所有者
 Windows/Docker 验收 NOT_RUN，不以开发 PASS 替代。
+
+## 实机失败修复轮（入口 6de923e）
+
+| # | 验收项 | 证据 | 状态 |
+|---|---|---|---|
+| R2 | 根因：探针片段数组逗号优先于 `+`，分号插入表达式内部，子进程解析失败 | 根因报告续节 + 等价重构与实机日志逐字吻合 | 开发已证；实机失败已证 |
+| P1 | 探针单一 here-string + EncodedCommand（UTF-16LE Base64），解析→比对→调用顺序/退出码不变 | SelfTest + 静态审计 + Python 往返 | 开发 PASS / Win NOT_RUN |
+| P2 | 同类陷阱四脚本清零；`-Command` 清零、其余 `-File` | 静态审计扫描+盘点 | 开发 PASS |
+| P3 | 守卫 wrong/type 期望退出码 exit=4/5，解析错误不误判；替代调用计数 0 保留 | SelfTest 守卫场景（待 Win） | 开发 PASS / Win NOT_RUN |
+| P4 | 静态检查 40→44（传输/连续/往返实执行/单字面量），27 场景不变 | 静态审计计数 | 开发 PASS / Win NOT_RUN |
+| P5 | child_count=0、log_paths_not_unique=0 为首错下游，非独立根因 | 场景逻辑推理 | 待 Win 复测确认 |
+| W2 | 所有者 PS5.1 入口复测（期望 static_checks=44） | 待回传 | **NOT_RUN** |
+
+结论不变：开发侧 CONDITIONAL_PASS，停独立复审；
+Windows/Docker 验收 NOT_RUN。

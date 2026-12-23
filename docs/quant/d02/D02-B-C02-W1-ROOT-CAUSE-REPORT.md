@@ -65,3 +65,75 @@ $sqlOut = $Sql | & docker exec -i $DbContainer sh -c `
   PowerShell 5.1 上的真实运行。开发环境无 Windows，
   不以 Linux/PS7 结果替代；停独立复审后由所有者
   按 runbook 实测。
+
+## 续：所有者实机失败 6de923e（探针分号解析错误）
+
+实机 PS5.1 结果：`SELFTEST_RESULT=FAIL scenarios=27
+passed=3 failed=24 static_checks=40 static_failed=0`；
+子 PowerShell 日志出现
+`[System.IO.Path]::GetExtension(; $expectedPath)` 与
+`GetExtension(; $resolved)` 解析错误（源码变量为
+`$resolved`）。静态 40 全过说明旧静态检查未覆盖探针
+构造本身。
+
+### 根因链（定位到数组构造，非传输层）
+
+1. 旧 `Assert-ShimHit` 把探针写成片段数组：15 条预期
+   语句中 8 条由 `'...' + '...'` 跨行拼接，元素间以
+   逗号分隔，共 25 个字符串片段、10 个顶层 `+`、
+   14 个顶层逗号。
+2. PowerShell 运算符优先级中逗号 `,` 高于 `+`
+   （Microsoft about_Operator_Precedence：逗号在
+   `+ -` 之前）。因此逗号先成组：
+   `[s0,s1a] + [s1b,s2a] + ...`，数组加数组/字符串
+   逐段拼接，最终 25 个片段全部成为独立元素，
+   拼接从未在语句内发生。
+3. 随后 `$probeParts -join "; "` 在每个片段之间插入
+   分号，包括表达式内部，得到子进程实际收到的命令
+   文本（开发侧按逗号优先语义从锁定 blob
+   `6de923e` 等价重构，证据包 static-audit.log 全文）：
+   `...GetExtension(; $expectedPath).ToLowerInvariant();`
+   `...GetExtension(; $resolved)...`，与实机日志逐字
+   吻合。最小复现即两片段
+   `'$expectedExt = ...GetExtension(' + '$expectedPath)...'`
+   在逗号数组中被拆开后分号连接。
+4. 分号在数组构造 + join 步插入；ProcessStartInfo
+   参数引用与 powershell.exe 命令解析只是忠实传递了
+   已损坏的文本，不是插入点。子进程在解析期即失败，
+   从未执行 Get-Command 解析/比对/调用，故真实
+   Docker 未被触碰（fail-closed 方向正确，但全部
+   正常场景被误杀）。
+5. 下游连锁（非独立根因）：22 个正常场景在
+   Assert-ShimHit 处抛错、主脚本未运行；日志唯一性
+   场景同样在守卫处抛错，子进程从未启动，故
+   `child_count=0`、`log_paths_not_unique count=0`
+   是同一首错的下游计数，不另立根因。passed=3 与
+   代码一致：missing/invalid 两守卫在子进程前抛错
+   确定通过，第三个只能是 wrong/type 守卫之一——
+   解析错误文本回显探针源码片段、恰含期望片段且
+   替代调用计数为 0 而误判通过（具体哪个无完整
+   日志不臆断）。修复同时给 wrong/type 守卫加期望
+   子进程退出码片段（exit=4/exit=5），解析错误
+   （退出码非 4/5）不再能误判通过。
+
+### 修复
+
+探针改为单一 here-string 字面量（解析→比类型/
+扩展名/完整路径→一致才调用已验证路径，顺序与
+退出码 3/4/5/6 不变），经 `-EncodedCommand`
+（UTF-16LE Base64，powershell.exe 规定格式）传递：
+编码文本无空格/引号/分号，ProcessStartInfo 参数
+引用无法再拆分或二次解析代码。预期路径仍经环境
+变量传递（中文+空格不入引号参数），不匹配不调用
+任何 Docker、错误目标计数 0 证明保留。四脚本
+同类扫描（数组内顶层逗号+顶层加号）：修复前恰
+1 处（本探针），修复后 0 处；其他 powershell.exe
+调用均为 `-File` 脚本路径（SelfTest→主脚本、入口
+→SelfTest/预检），无代码文本拼接，`-Command`
+已清零。新增 4 项静态检查（传输形态、GetExtension
+连续、编码往返实执行、here-string 单字面量），
+静态总数 40→44，针以拼接构造防自匹配真空。
+
+证据边界：开发环境无 PS5.1，以上为源码静态 +
+等价逻辑重构 + Python 合同执行证据，Win PS5.1
+动态 NOT_RUN，不冒充实机通过。

@@ -471,6 +471,53 @@ def test_c02r2ar1p2_ps_selftest_thirteen_scenarios_contract():
                   "alternative_call_count=",
                   "alternative_docker_call_count="):
         assert token in selftest, token
+    # Owner-PC 6de923e probe parse failure: the guard probe
+    # was an array of code fragments joined with "; ", but
+    # the PowerShell comma operator binds tighter than '+',
+    # so every fragment became its own element and the join
+    # inserted ';' mid-expression (GetExtension(; ...)).
+    # The probe is now ONE here-string literal transported
+    # by EncodedCommand (Base64 UTF-16LE); no fragment array,
+    # no semicolon join and no plain command argument remain.
+    assert "$probeParts" not in selftest
+    assert '-join "; "' not in selftest
+    assert '"-Command"' not in selftest
+    assert "GetExtension(;" not in selftest
+    assert '"-EncodedCommand", $probeEncoded' in selftest
+    assert "[System.Text.Encoding]::Unicode.GetBytes" \
+        "($probeScript)" in selftest
+    # Guard scenarios must fail for the designed probe exit
+    # code, not merely mention the fragment in a parse error.
+    assert '"exit=4"' in selftest
+    assert '"exit=5"' in selftest
+    assert "guard_exit_fragment_missing" in selftest
+    assert "GetExtension($expectedPath)" in selftest
+    assert "GetExtension($resolved)" in selftest
+    for token in ("probe_encoded_command_transport",
+                  "probe_getextension_contiguous",
+                  "probe_encoded_roundtrip_executed",
+                  "probe_here_string_single_literal"):
+        assert token in selftest, token
+    # Extract the here-string probe and execute the transport
+    # contract in Python: UTF-16LE Base64 round-trips exactly,
+    # the encoded form is one argv-safe token, and inside the
+    # probe resolve -> type/path compare -> invoke order holds
+    # with no semicolon-corrupted call.
+    import base64 as _b64
+    _start = selftest.index("$probeScript = @'\n") + \
+        len("$probeScript = @'\n")
+    _end = selftest.index("\n'@", _start)
+    _probe = selftest[_start:_end]
+    _encoded = _b64.b64encode(
+        _probe.encode("utf-16-le")).decode("ascii")
+    assert _b64.b64decode(_encoded).decode("utf-16-le") == _probe
+    assert not any(c in _encoded for c in ' \t"\';')
+    assert "GetExtension(;" not in _probe
+    assert _probe.index("Get-Command docker -All") < \
+        _probe.index("shim_type_mismatch") < \
+        _probe.index("& $expectedPath")
+    assert _probe.index("shim_resolution_mismatch") < \
+        _probe.index("& $expectedPath")
     # RETURN_FOR_FIX 3: business DB log name carries a GUID;
     # the second-resolution-only name is gone, appends never
     # clear an earlier log, and the harness verifies rapid
