@@ -76,6 +76,9 @@ class Settings(BaseSettings):
     # S04 return scenario simulation: default off, joint bootstrap
     # over caller-supplied history, never a return promise.
     quant2_simulation_enabled: bool = False
+    # S07 conditional recommendations: default off, pure computation,
+    # requires user confirmation, no trading interface exists.
+    quant2_recommendation_enabled: bool = False
 
 
 settings = Settings()

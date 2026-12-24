@@ -118,7 +118,14 @@ CROSS_SOURCE_VERIFIED/FORMAL_RESEARCH/A03_ML/实盘=BLOCKED。
   波动/费后/情景表、确定性种子、样本不足 INSUFFICIENT_SAMPLE 不产出、
   D级整单拒绝、开关 quant2_simulation_enabled 默认关，未接 API/页面，
   非收益承诺）；S05/S06 分钟级（无合规源冻结）；
-  S07 操作建议（默认 NO_ACTION，用户确认）；S08 十页面集成；
+  S07 操作建议引擎已实施（2026-12-24，recommendation_service
+  纯计算：S03 配置+S04 模拟+带等级/available_at 候选信号+模拟持仓
+  → 条件式建议含触发/数据时间来源/净值依据/动作金额/风险提示/
+  有效期/失效条件/模型版本，无有效信号默认 NO_ACTION，D级/过期/
+  未来/无净值依据不产生建议，未验证模型权重0不得为依据，
+  requires_confirmation 恒 True 无自动交易路径，开关
+  quant2_recommendation_enabled 默认关，未接 API/页面）；
+  S08 十页面集成；
   S09 模拟账本已实施（2026-12-24，sim_ledger_service + 迁移 0028
   sim_accounts/sim_orders 与真实账本物理隔离，T+1 走 trading_rules
   统一规则层：15:00 截止、T+1 确认、未确认不入持仓、现金预留防
