@@ -23,9 +23,16 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     if (response.status === 503) throw new Error('服务暂时不可用，请检查主机连接后重试')
     if (response.status === 429) throw new Error('登录次数过多，请 15 分钟后重试')
     const detail = typeof payload.detail === 'object' && payload.detail
-      ? `${payload.detail.gate_status ?? 'BLOCKED'}: ${(payload.detail.reason_codes ?? []).join(', ')}`
+      ? payload.detail.status
+        ? `${payload.detail.status}: ${payload.detail.reason ?? ''}`
+        : `${payload.detail.gate_status ?? 'BLOCKED'}: ${(payload.detail.reason_codes ?? []).join(', ')}`
       : payload.detail
-    throw new Error(detail ?? `请求失败（${response.status}）`)
+    const err = new Error(detail ?? `请求失败（${response.status}）`) as Error & {
+      status?: number; detail?: unknown
+    }
+    err.status = response.status
+    err.detail = payload.detail
+    throw err
   }
   if (response.status === 204) return undefined as T
   return response.json() as Promise<T>

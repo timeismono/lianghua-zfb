@@ -24,6 +24,13 @@ export const navGroups = [
     { id: 'factors', label: '因子研究', icon: 'chart' },
     { id: 'newscenter', label: '新闻资讯中心', icon: 'layers' },
   ] },
+  { label: 'PRODUCT', items: [
+    { id: 'allocation', label: '智能组合配置', icon: 'layers' },
+    { id: 'simulation', label: '收益模拟', icon: 'chart' },
+    { id: 'minutemonitor', label: '分钟级市场监控', icon: 'clock' },
+    { id: 'recommendation', label: '操作计划', icon: 'check' },
+    { id: 'simledger', label: '模拟持仓', icon: 'shield' },
+  ] },
 ] as const
 
 export type QuantPage = typeof navGroups[number]['items'][number]['id']
@@ -40,6 +47,11 @@ export const pageMeta: Record<QuantPage, [string, string, string]> = {
   screener: ['基金筛选 2.0', 'FUND SCREENER', '全市场覆盖门禁、多因子评分与同类排名（S02，研究用途）。'],
   factors: ['因子研究', 'FACTOR RESEARCH', '单因子 IC、相关性、类别内研究、消融与市场环境（S02.2，真实持久化结果）。'],
   newscenter: ['金融数据与新闻资讯中心', 'NEWS INTELLIGENCE', '多源金融数据、财经新闻、情绪事件与行业基金关联（S02.3，研究层）。'],
+  allocation: ['智能组合配置', 'SMART ALLOCATION', '金额/期限/风险约束下的确定性配置，INFEASIBLE 不强行产出（S03）。'],
+  simulation: ['收益模拟', 'RETURN SIMULATION', '联合 Bootstrap 情景分布，样本不足不产出，非收益承诺（S04）。'],
+  minutemonitor: ['分钟级市场监控', 'MINUTE MONITOR', '无合规分钟源，S05/S06 冻结阻断，不冒充实时行情。'],
+  recommendation: ['操作计划', 'ACTION PLAN', '条件式建议，无有效信号默认 NO_ACTION，须用户确认（S07）。'],
+  simledger: ['模拟持仓', 'SIMULATED LEDGER', '与真实账本物理隔离的模拟账户，T+1 确认规则（S09）。'],
 }
 
 // Visual placeholder series (prototype), labelled 示意 wherever rendered.

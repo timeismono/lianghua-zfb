@@ -19,12 +19,17 @@ import DataCenterView from './views/DataCenterView.vue'
 import ScreenerView from './views/ScreenerView.vue'
 import FactorView from './views/FactorView.vue'
 import NewsCenterView from './views/NewsCenterView.vue'
+import AllocationView from './views/AllocationView.vue'
+import SimulationView from './views/SimulationView.vue'
+import MinuteMonitorView from './views/MinuteMonitorView.vue'
+import RecommendationView from './views/RecommendationView.vue'
+import SimLedgerView from './views/SimLedgerView.vue'
 import { archiveRunState, chartScaleValues, forecastChartSeries, ForecastGateSession, gatedForecastNums, gatedForecastRows, gatedMetric, isFormalBlocked, BLOCKED_EMPTY, BLOCKED_LABEL } from './gate'
 import './quant.css'
 
 const props = defineProps<{ funds: Fund[]; username?: string }>()
 
-const PAGES: QuantPage[] = ['overview', 'forecast', 'fund', 'risk', 'models', 'validation', 'history', 'datacenter', 'screener', 'factors', 'newscenter']
+const PAGES: QuantPage[] = ['overview', 'forecast', 'fund', 'risk', 'models', 'validation', 'history', 'datacenter', 'screener', 'factors', 'newscenter', 'allocation', 'simulation', 'minutemonitor', 'recommendation', 'simledger']
 function pageFromHash(): QuantPage {
   const m = location.hash.match(/^#\/quant\/(\w+)/)
   return m && PAGES.includes(m[1] as QuantPage) ? (m[1] as QuantPage) : 'overview'
@@ -446,7 +451,7 @@ const systemTitle = computed(() => quantEnabled.value ? '量化接口已启用' 
 const systemSub = computed(() => quantEnabled.value
   ? '只读接口已连接 · 不触发生产任务' : 'QUANT_ENABLED=false · 未连接生产任务调度')
 const apiState = computed(() => quantEnabled.value === null ? 'CHECKING' : quantEnabled.value ? 'CONNECTED' : 'OFFLINE')
-const isQuant2Page = computed(() => ['datacenter', 'screener', 'factors', 'newscenter'].includes(activePage.value))
+const isQuant2Page = computed(() => ['datacenter', 'screener', 'factors', 'newscenter', 'allocation', 'simulation', 'minutemonitor', 'recommendation', 'simledger'].includes(activePage.value))
 const demoPill = computed(() => isQuant2Page.value ? 'QUANT2 · REAL API'
   : quantEnabled.value ? (hasRealChart.value ? 'REAL API' : 'REAL API · NO NAV DATA') : (hasRealChart.value ? 'REAL NAV · QUANT OFF' : 'DEMO DATA'))
 const noticeText = computed(() => formalBlocked.value && !isQuant2Page.value
@@ -638,6 +643,11 @@ const ctx = reactive({
         <ScreenerView v-else-if="activePage === 'screener'" />
         <FactorView v-else-if="activePage === 'factors'" />
         <NewsCenterView v-else-if="activePage === 'newscenter'" />
+        <AllocationView v-else-if="activePage === 'allocation'" />
+        <SimulationView v-else-if="activePage === 'simulation'" />
+        <MinuteMonitorView v-else-if="activePage === 'minutemonitor'" />
+        <RecommendationView v-else-if="activePage === 'recommendation'" />
+        <SimLedgerView v-else-if="activePage === 'simledger'" />
         <HistoryView v-else :ctx="ctx" />
 
         <footer class="page-footer"><span>QUANT LAB <i>·</i> PRIVATE FUND MANAGEMENT</span><span>RESEARCH ENVIRONMENT <b>●</b> {{ ctx.quantFooterState }}</span></footer>

@@ -1,0 +1,29 @@
+/* S08 product pages shared layout (allocation/simulation/
+   recommendation/sim-ledger/minute-monitor). */
+.product-page { display: flex; flex-direction: column; gap: 12px; }
+.product-page .panel { padding: 16px; border: 1px solid var(--border, #334); border-radius: 12px; overflow-x: auto; }
+.product-page .panel h3 { margin: 0 0 10px; }
+.product-page .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin: 10px 0; }
+.product-page label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; opacity: .95; }
+.product-page input, .product-page select, .product-page textarea {
+  padding: 7px 9px; border-radius: 8px; border: 1px solid var(--border, #445);
+  background: rgba(255,255,255,.04); color: inherit; font: inherit; font-size: 13px;
+}
+.product-page textarea { width: 100%; min-height: 110px; font-family: ui-monospace, monospace; font-size: 12px; box-sizing: border-box; }
+.product-page .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 10px 0; }
+.product-page button { padding: 7px 14px; border-radius: 8px; cursor: pointer; }
+.product-page button:disabled { opacity: .45; cursor: not-allowed; }
+.product-page table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.product-page th, .product-page td { padding: 6px 8px; text-align: left; border-bottom: 1px solid var(--border, #2a3348); vertical-align: top; }
+.product-page .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin: 12px 0; }
+.product-page .kpis div { display: flex; flex-direction: column; gap: 4px; }
+.product-page .kpis span { opacity: .7; font-size: 12px; }
+.product-page .msg, .product-page .note { opacity: .88; font-size: 13px; line-height: 1.6; }
+.product-page .banner { padding: 12px 14px; border-radius: 10px; font-size: 13px; line-height: 1.6; border: 1px solid var(--border, #445); }
+.product-page .banner.disabled { border-color: #b58900; }
+.product-page .banner.error { border-color: #c0392b; }
+.product-page .banner.infeasible, .product-page .banner.noaction { border-color: #b58900; font-weight: 600; }
+.product-page .status-tag { font-weight: 700; letter-spacing: .04em; }
+.product-page .scroll { overflow-x: auto; max-width: 100%; }
+.product-page .scroll table { min-width: 560px; }
+@media (max-width: 640px) { .product-page table { font-size: 12px; } }

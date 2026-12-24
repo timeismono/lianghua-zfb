@@ -63,7 +63,11 @@ def product_status(user: User = Depends(get_current_user)):
             "recommendation": settings.quant2_recommendation_enabled,
             "sim_ledger": settings.quant2_sim_enabled,
         },
-        "pages": "NOT_IMPLEMENTED_THIS_ROUND",
+        "pages": {
+            "allocation": "IMPLEMENTED", "simulation": "IMPLEMENTED",
+            "recommendation": "IMPLEMENTED", "sim_ledger": "IMPLEMENTED",
+            "minute_monitor": "BLOCKED_NO_COMPLIANT_SOURCE",
+        },
         **_meta(),
     }
 

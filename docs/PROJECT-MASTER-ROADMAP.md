@@ -112,11 +112,11 @@ CROSS_SOURCE_VERIFIED/FORMAL_RESEARCH/A03_ML/实盘=BLOCKED。
 ### 产品层 S03–S10
 - S03 资金配置引擎已实施（2026-12-24，allocation_service：
   确定性贪心+约束投影、INFEASIBLE 不强行产出、D级/过期拒绝、
-  开关 quant2_allocation_enabled 默认关，API 已接、页面待做）；S04 收益情景模拟
+  开关 quant2_allocation_enabled 默认关，API+页面已接）；S04 收益情景模拟
   已实施（2026-12-24，simulation_service：按日期整行联合 Bootstrap 保留
   相关性、禁止逐基金独立采样与中位数相加、7/30/90/180/365 分位/回撤/
   波动/费后/情景表、确定性种子、样本不足 INSUFFICIENT_SAMPLE 不产出、
-  D级整单拒绝、开关 quant2_simulation_enabled 默认关，API 已接、页面待做，
+  D级整单拒绝、开关 quant2_simulation_enabled 默认关，API+页面已接，
   非收益承诺）；S05/S06 分钟级（无合规源冻结）；
   S07 操作建议引擎已实施（2026-12-24，recommendation_service
   纯计算：S03 配置+S04 模拟+带等级/available_at 候选信号+模拟持仓
@@ -124,7 +124,7 @@ CROSS_SOURCE_VERIFIED/FORMAL_RESEARCH/A03_ML/实盘=BLOCKED。
   有效期/失效条件/模型版本，无有效信号默认 NO_ACTION，D级/过期/
   未来/无净值依据不产生建议，未验证模型权重0不得为依据，
   requires_confirmation 恒 True 无自动交易路径，开关
-  quant2_recommendation_enabled 默认关，API 已接、页面待做）；
+  quant2_recommendation_enabled 默认关，API+页面已接）；
   S08 后端 API 层已实施（2026-12-24，product_routes：
   GET product/status、POST allocation/simulation/recommendation
   compute、sim 账户创建/状态/申购/赎回/确认/现金到账；主开关关
@@ -132,12 +132,18 @@ CROSS_SOURCE_VERIFIED/FORMAL_RESEARCH/A03_ML/实盘=BLOCKED。
   来源/接受等级/门禁/模型权重0、D级拒绝透传；sim 账户 owner
   隔离缺口已关闭（迁移 0029 owner_user_id 非空+索引+FK，创建绑定
   登录用户，GET/申购/赎回/确认/结算跨用户 404 不泄露存在性，
-  存量无 owner 行升级拒绝不伪造归属）；十页面待做）；
+  存量无 owner 行升级拒绝不伪造归属）；S08 前端十页面已实施
+  （2026-12-24：智能组合配置/收益模拟/操作计划/模拟持仓四页接
+  product_routes 真实 API，统一布局+数据时间/来源/等级/门禁显式
+  展示，loading/空/失败/DISABLED 完整状态，INFEASIBLE/NO_ACTION/
+  INSUFFICIENT_SAMPLE 如实呈现不预填演示数据；工作台/全市场扫描/
+  排行榜/模型中心/复盘沿用现有真实 API 页，分钟监控明确 BLOCKED
+  无合规源；npm build 通过）；
   S09 模拟账本已实施（2026-12-24，sim_ledger_service + 迁移 0028
   sim_accounts/sim_orders 与真实账本物理隔离，T+1 走 trading_rules
   统一规则层：15:00 截止、T+1 确认、未确认不入持仓、现金预留防
   重复使用、赎回冻结/到账分离、费用扣除、收益曲线/最大回撤/基准
-  对比，开关 quant2_sim_enabled 默认关，API 已接、页面待做，Docker 节点
+  对比，开关 quant2_sim_enabled 默认关，API+页面已接，Docker 节点
   248）；S10 系统级验收。
 
 ## 6. 每阶段验收标准
