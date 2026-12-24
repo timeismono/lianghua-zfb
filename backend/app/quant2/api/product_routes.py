@@ -270,9 +270,8 @@ def recommendation_compute(body: RecIn, session=Depends(require_csrf)):
 
 
 # --- S09 sim ledger ---------------------------------------------------
-# NOTE: sim_accounts has no owner column (0028); access is login+CSRF
-# gated and account ids are UUIDs. Per-user ownership isolation is a
-# recorded gap for a future migration, not silently assumed here.
+# sim_accounts.owner_user_id (0029) binds every account to its
+# creator; cross-user access returns 404 (existence never leaks).
 
 class SimAccountIn(BaseModel):
     name: str = Field(min_length=1, max_length=80)
@@ -312,6 +311,9 @@ class SimSettleIn(BaseModel):
 def _sim_guard(fn):
     try:
         return fn()
+    except sim.SimAccountNotFoundError:
+        raise HTTPException(status_code=404,
+                            detail="sim account not found") from None
     except sim.SimDisabledError:
         raise HTTPException(status_code=403, detail={
             "status": "DISABLED", "switch": "quant2_sim_enabled",
@@ -341,7 +343,8 @@ def sim_create_account(body: SimAccountIn, db: Session = Depends(get_db),
                        session=Depends(require_csrf)):
     _require_switch(settings.quant2_sim_enabled, "quant2_sim_enabled")
     acct = _sim_guard(lambda: sim.create_account(
-        db, name=body.name, initial_cash_cny=body.initial_cash_cny))
+        db, owner_user_id=session.user.id, name=body.name,
+        initial_cash_cny=body.initial_cash_cny))
     db.commit()
     return {"id": acct.id, "name": acct.name,
             "initial_cash_cny": str(acct.initial_cash_cny),
@@ -353,9 +356,12 @@ def sim_create_account(body: SimAccountIn, db: Session = Depends(get_db),
 def sim_account_state(account_id: str, db: Session = Depends(get_db),
                       user: User = Depends(get_current_user)):
     _require_switch(settings.quant2_sim_enabled, "quant2_sim_enabled")
-    cash = _sim_guard(lambda: sim.cash_state(db, account_id))
-    pos = _sim_guard(lambda: sim.positions(db, account_id))
-    hist = _sim_guard(lambda: sim.history(db, account_id))
+    cash = _sim_guard(lambda: sim.cash_state(
+        db, account_id, owner_user_id=user.id))
+    pos = _sim_guard(lambda: sim.positions(
+        db, account_id, owner_user_id=user.id))
+    hist = _sim_guard(lambda: sim.history(
+        db, account_id, owner_user_id=user.id))
     return {
         "account_id": account_id,
         "cash": {k: str(v) for k, v in cash.items()},
@@ -373,7 +379,8 @@ def sim_subscribe(account_id: str, body: SimSubscribeIn,
                   session=Depends(require_csrf)):
     _require_switch(settings.quant2_sim_enabled, "quant2_sim_enabled")
     order = _sim_guard(lambda: sim.submit_subscribe(
-        db, account_id, fund_code=body.fund_code,
+        db, account_id, owner_user_id=session.user.id,
+        fund_code=body.fund_code,
         amount_cny=body.amount_cny, submitted_at=body.submitted_at,
         fee_rate=body.fee_rate))
     db.commit()
@@ -386,7 +393,8 @@ def sim_redeem(account_id: str, body: SimRedeemIn,
                session=Depends(require_csrf)):
     _require_switch(settings.quant2_sim_enabled, "quant2_sim_enabled")
     order = _sim_guard(lambda: sim.submit_redeem(
-        db, account_id, fund_code=body.fund_code, shares=body.shares,
+        db, account_id, owner_user_id=session.user.id,
+        fund_code=body.fund_code, shares=body.shares,
         submitted_at=body.submitted_at, fee_rate=body.fee_rate,
         cash_lag_trading_days=body.cash_lag_trading_days))
     db.commit()
@@ -400,7 +408,8 @@ def sim_confirm(account_id: str, body: SimConfirmIn,
     _require_switch(settings.quant2_sim_enabled, "quant2_sim_enabled")
     nav_map = {(n.fund_code, n.nav_date): n.nav for n in body.navs}
     orders = _sim_guard(lambda: sim.confirm_due(
-        db, account_id, as_of=body.as_of, nav_by_fund_date=nav_map))
+        db, account_id, owner_user_id=session.user.id,
+        as_of=body.as_of, nav_by_fund_date=nav_map))
     db.commit()
     return {"confirmed": [_order_out(o) for o in orders],
             **_meta(str(body.as_of), "caller_supplied_nav")}
@@ -412,7 +421,8 @@ def sim_settle(account_id: str, body: SimSettleIn,
                session=Depends(require_csrf)):
     _require_switch(settings.quant2_sim_enabled, "quant2_sim_enabled")
     total = _sim_guard(lambda: sim.settle_cash_due(
-        db, account_id, as_of=body.as_of))
+        db, account_id, owner_user_id=session.user.id,
+        as_of=body.as_of))
     db.commit()
     return {"settled_cash_cny": str(total),
             **_meta(str(body.as_of), "sim_ledger")}

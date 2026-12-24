@@ -162,3 +162,37 @@ def test_sim_switch_off_403(client, monkeypatch):
                     headers=_csrf(client))
     assert r.status_code == 403
     assert r.json()["detail"]["status"] == "DISABLED"
+
+
+def test_sim_cross_user_access_404(client, on):
+    login(client)  # owner
+    r = client.post("/api/v1/quant2/sim/accounts",
+                    json={"name": "mine", "initial_cash_cny": "50000"},
+                    headers=_csrf(client))
+    assert r.status_code == 200
+    acct = r.json()["id"]
+    assert client.get(f"/api/v1/quant2/sim/accounts/{acct}").status_code == 200
+    client.post("/api/v1/auth/logout", headers=_csrf(client))
+    r = client.post("/api/v1/auth/login",
+                    json={"username": "other",
+                          "password": "OtherPassword!2026"})
+    assert r.status_code == 200
+    # other user: GET/subscribe/redeem/confirm/settle all 404,
+    # indistinguishable from a nonexistent account
+    assert client.get(
+        f"/api/v1/quant2/sim/accounts/{acct}").status_code == 404
+    assert client.get(
+        "/api/v1/quant2/sim/accounts/nonexistent").status_code == 404
+    for path, body in (
+        ("subscribe", {"fund_code": "110011", "amount_cny": "100",
+                       "submitted_at": "2026-12-21T10:00:00+08:00"}),
+        ("redeem", {"fund_code": "110011", "shares": "1",
+                    "submitted_at": "2026-12-21T10:00:00+08:00"}),
+        ("confirm", {"as_of": "2026-12-31",
+                     "navs": [{"fund_code": "110011",
+                               "nav_date": "2026-12-21", "nav": "2.0"}]}),
+        ("settle-cash", {"as_of": "2026-12-31"}),
+    ):
+        r = client.post(f"/api/v1/quant2/sim/accounts/{acct}/{path}",
+                        json=body, headers=_csrf(client))
+        assert r.status_code == 404, (path, r.status_code)

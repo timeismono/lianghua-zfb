@@ -7,7 +7,7 @@
 #   2. Candidate lock: git HEAD equals the externally supplied
 #      full SHA and no tracked file is modified.
 #   3. Alembic head expectation is exactly
-#      0028_quant2_s09_sim_ledger.
+#      0029_quant2_s09_sim_owner.
 #   4. LF-normalized SHA256 of the three acceptance scripts
 #      (Docker acceptance, business DB read-only verify,
 #      business DB verify selftest) equals the externally
@@ -39,7 +39,7 @@
 param(
   [string]$ProjectDir = "",
   [string]$ExpectedGitSha = "",
-  [string]$ExpectedHead = "0028_quant2_s09_sim_ledger",
+  [string]$ExpectedHead = "0029_quant2_s09_sim_owner",
   [string]$ExpectedDockerScriptSha256 = "",
   [string]$ExpectedReadOnlyScriptSha256 = "",
   [string]$ExpectedSelfTestScriptSha256 = ""
@@ -193,8 +193,8 @@ function Invoke-W1AcceptanceEntry {
   Assert-Entry ($ExpectedGitSha -match '^[0-9a-fA-F]{40}$') `
     "ExpectedGitSha is a full 40-hex commit SHA"
   Assert-Entry ($ExpectedHead -eq
-    "0028_quant2_s09_sim_ledger") `
-    "ExpectedHead is exactly 0028_quant2_s09_sim_ledger"
+    "0029_quant2_s09_sim_owner") `
+    "ExpectedHead is exactly 0029_quant2_s09_sim_owner"
   foreach ($pair in @(
       @("ExpectedDockerScriptSha256",
         $ExpectedDockerScriptSha256),

@@ -129,14 +129,16 @@ CROSS_SOURCE_VERIFIED/FORMAL_RESEARCH/A03_ML/实盘=BLOCKED。
   GET product/status、POST allocation/simulation/recommendation
   compute、sim 账户创建/状态/申购/赎回/确认/现金到账；主开关关
   404、功能开关关 403 DISABLED、POST 登录+CSRF、响应含数据时间/
-  来源/接受等级/门禁/模型权重0、D级拒绝透传；sim_accounts 无
-  owner 列为已登记缺口待迁移补齐；十页面待做）；
+  来源/接受等级/门禁/模型权重0、D级拒绝透传；sim 账户 owner
+  隔离缺口已关闭（迁移 0029 owner_user_id 非空+索引+FK，创建绑定
+  登录用户，GET/申购/赎回/确认/结算跨用户 404 不泄露存在性，
+  存量无 owner 行升级拒绝不伪造归属）；十页面待做）；
   S09 模拟账本已实施（2026-12-24，sim_ledger_service + 迁移 0028
   sim_accounts/sim_orders 与真实账本物理隔离，T+1 走 trading_rules
   统一规则层：15:00 截止、T+1 确认、未确认不入持仓、现金预留防
   重复使用、赎回冻结/到账分离、费用扣除、收益曲线/最大回撤/基准
   对比，开关 quant2_sim_enabled 默认关，API 已接、页面待做，Docker 节点
-  246）；S10 系统级验收。
+  248）；S10 系统级验收。
 
 ## 6. 每阶段验收标准
 

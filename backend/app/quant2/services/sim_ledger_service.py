@@ -33,6 +33,11 @@ class SimDisabledError(RuntimeError):
     status = "DISABLED"
 
 
+class SimAccountNotFoundError(LookupError):
+    """Account missing OR owned by another user: indistinguishable
+    by design so existence never leaks across users."""
+
+
 def _require_enabled(enabled: bool | None) -> None:
     if enabled is None:
         enabled = settings.quant2_sim_enabled
@@ -41,12 +46,16 @@ def _require_enabled(enabled: bool | None) -> None:
             "S09 simulated ledger disabled (quant2_sim_enabled=false)")
 
 
-def create_account(db: Session, *, name: str, initial_cash_cny: Decimal,
+def create_account(db: Session, *, owner_user_id: str, name: str,
+                   initial_cash_cny: Decimal,
                    enabled: bool | None = None) -> SimAccount:
     _require_enabled(enabled)
+    if not owner_user_id or not owner_user_id.strip():
+        raise ValueError("owner_user_id required")
     if not name.strip() or initial_cash_cny <= 0:
         raise ValueError("name non-empty and initial cash positive required")
-    acct = SimAccount(name=name.strip(),
+    acct = SimAccount(owner_user_id=owner_user_id.strip(),
+                      name=name.strip(),
                       initial_cash_cny=Decimal(initial_cash_cny))
     db.add(acct)
     db.flush()
@@ -58,17 +67,19 @@ def _orders(db: Session, account_id: str) -> list[SimOrder]:
         SimOrder.account_id == account_id).order_by(SimOrder.submitted_at)))
 
 
-def _account(db: Session, account_id: str) -> SimAccount:
+def _account(db: Session, account_id: str,
+             owner_user_id: str) -> SimAccount:
     acct = db.get(SimAccount, account_id)
-    if acct is None:
-        raise ValueError("sim account not found")
+    if acct is None or acct.owner_user_id != owner_user_id:
+        raise SimAccountNotFoundError("sim account not found")
     return acct
 
 
-def cash_state(db: Session, account_id: str) -> dict:
+def cash_state(db: Session, account_id: str, *,
+               owner_user_id: str) -> dict:
     """Cash derived from orders: confirmed subscriptions deduct,
     arrived redemption cash adds, pending subscriptions reserve."""
-    acct = _account(db, account_id)
+    acct = _account(db, account_id, owner_user_id)
     cash = Decimal(acct.initial_cash_cny)
     reserved = ZERO
     receivable = ZERO
@@ -90,8 +101,10 @@ def cash_state(db: Session, account_id: str) -> dict:
             "receivable_cny": receivable}
 
 
-def positions(db: Session, account_id: str) -> dict[str, Decimal]:
+def positions(db: Session, account_id: str, *,
+              owner_user_id: str) -> dict[str, Decimal]:
     """Formal simulated holdings: confirmed orders only."""
+    _account(db, account_id, owner_user_id)
     pos: dict[str, Decimal] = {}
     for o in _orders(db, account_id):
         if o.status == "pending":
@@ -103,25 +116,28 @@ def positions(db: Session, account_id: str) -> dict[str, Decimal]:
     return {k: v for k, v in pos.items() if v != 0}
 
 
-def frozen_shares(db: Session, account_id: str, fund_code: str) -> Decimal:
+def frozen_shares(db: Session, account_id: str, fund_code: str, *,
+                  owner_user_id: str) -> Decimal:
+    _account(db, account_id, owner_user_id)
     return sum((Decimal(o.shares) for o in _orders(db, account_id)
                 if o.status == "pending" and o.order_type == "redeem"
                 and o.fund_code == fund_code), ZERO)
 
 
-def submit_subscribe(db: Session, account_id: str, *, fund_code: str,
+def submit_subscribe(db: Session, account_id: str, *, owner_user_id: str,
+                     fund_code: str,
                      amount_cny: Decimal, submitted_at: datetime,
                      fee_rate: Decimal = ZERO,
                      calendar: TradingCalendar = DEFAULT_CALENDAR,
                      enabled: bool | None = None) -> SimOrder:
     _require_enabled(enabled)
-    _account(db, account_id)
+    _account(db, account_id, owner_user_id)
     amount_cny, fee_rate = Decimal(amount_cny), Decimal(fee_rate)
     if len(fund_code) != 6 or not fund_code.isdigit():
         raise ValueError("fund_code must be 6 digits")
     if amount_cny <= 0 or fee_rate < 0:
         raise ValueError("amount positive, fee_rate non-negative required")
-    if amount_cny > cash_state(db, account_id)["available_cny"]:
+    if amount_cny > cash_state(db, account_id, owner_user_id=owner_user_id)["available_cny"]:
         raise ValueError("insufficient available cash (pending orders "
                          "reserve cash; funds cannot be double-used)")
     t = timing_for_submission(submitted_at, "subscribe", calendar)
@@ -137,19 +153,20 @@ def submit_subscribe(db: Session, account_id: str, *, fund_code: str,
     return order
 
 
-def submit_redeem(db: Session, account_id: str, *, fund_code: str,
+def submit_redeem(db: Session, account_id: str, *, owner_user_id: str,
+                  fund_code: str,
                   shares: Decimal, submitted_at: datetime,
                   fee_rate: Decimal = ZERO,
                   cash_lag_trading_days: int | None = None,
                   calendar: TradingCalendar = DEFAULT_CALENDAR,
                   enabled: bool | None = None) -> SimOrder:
     _require_enabled(enabled)
-    _account(db, account_id)
+    _account(db, account_id, owner_user_id)
     shares, fee_rate = Decimal(shares), Decimal(fee_rate)
-    held = positions(db, account_id).get(fund_code, ZERO)
+    held = positions(db, account_id, owner_user_id=owner_user_id).get(fund_code, ZERO)
     if shares <= 0 or fee_rate < 0:
         raise ValueError("shares positive, fee_rate non-negative required")
-    if shares > held - frozen_shares(db, account_id, fund_code):
+    if shares > held - frozen_shares(db, account_id, fund_code, owner_user_id=owner_user_id):
         raise ValueError("redeem shares exceed formal (confirmed, "
                          "unfrozen) simulated holdings")
     t = timing_for_submission(
@@ -167,11 +184,13 @@ def submit_redeem(db: Session, account_id: str, *, fund_code: str,
     return order
 
 
-def confirm_due(db: Session, account_id: str, *, as_of: date,
+def confirm_due(db: Session, account_id: str, *, owner_user_id: str,
+                as_of: date,
                 nav_by_fund_date: dict[tuple[str, date], Decimal],
                 enabled: bool | None = None) -> list[SimOrder]:
     """Confirm pending orders due by as_of at nav_date NAV only."""
     _require_enabled(enabled)
+    _account(db, account_id, owner_user_id)
     done = []
     for o in _orders(db, account_id):
         if o.status != "pending" or o.confirm_date > as_of:
@@ -197,11 +216,13 @@ def confirm_due(db: Session, account_id: str, *, as_of: date,
     return done
 
 
-def settle_cash_due(db: Session, account_id: str, *, as_of: date,
+def settle_cash_due(db: Session, account_id: str, *, owner_user_id: str,
+                    as_of: date,
                     enabled: bool | None = None) -> Decimal:
     """Redemption cash arrival, separate from confirmation. Orders
     with unknown arrival (cash_arrival_date None) never settle."""
     _require_enabled(enabled)
+    _account(db, account_id, owner_user_id)
     total = ZERO
     for o in _orders(db, account_id):
         if (o.order_type == "redeem" and o.status == "confirmed"
@@ -213,7 +234,9 @@ def settle_cash_due(db: Session, account_id: str, *, as_of: date,
     return total
 
 
-def history(db: Session, account_id: str) -> list[dict]:
+def history(db: Session, account_id: str, *,
+            owner_user_id: str) -> list[dict]:
+    _account(db, account_id, owner_user_id)
     return [{"id": o.id, "fund_code": o.fund_code,
              "order_type": o.order_type, "status": o.status,
              "amount_cny": o.amount_cny, "shares": o.shares,
@@ -225,13 +248,13 @@ def history(db: Session, account_id: str) -> list[dict]:
             for o in _orders(db, account_id)]
 
 
-def equity_curve(db: Session, account_id: str, *,
+def equity_curve(db: Session, account_id: str, *, owner_user_id: str,
                  nav_series: dict[str, dict[date, Decimal]],
                  dates: list[date]) -> list[dict]:
     """Daily simulated equity = cash(as of date) + confirmed
     positions valued at that date's NAV. Dates missing any held
     fund's NAV are marked value=None (never forward-filled)."""
-    acct = _account(db, account_id)
+    acct = _account(db, account_id, owner_user_id)
     orders = _orders(db, account_id)
     curve = []
     for d in sorted(dates):

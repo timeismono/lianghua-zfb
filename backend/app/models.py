@@ -2276,10 +2276,13 @@ class SimAccount(Base):
     """Simulated account. Never references real holdings/ledger tables."""
     __tablename__ = "sim_accounts"
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    owner_user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="RESTRICT", name="fk_sim_accounts_owner_user"), nullable=False)
     name: Mapped[str] = mapped_column(String(80), nullable=False)
     initial_cash_cny: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
     __table_args__ = (
+        Index("ix_sim_accounts_owner", "owner_user_id"),
         CheckConstraint("initial_cash_cny > 0", name="ck_sim_account_cash"),
         CheckConstraint("length(trim(name)) > 0", name="ck_sim_account_name"),
     )
