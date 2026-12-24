@@ -111,10 +111,11 @@ Docker PostgreSQL 真实约束验收、真实数据小样本验收、证据包
 
 ## 7. 当前 P0 执行项
 
-R5 逐基金日历政策表迁移实施（设计已备
-`D02-B-C02-R1-R5-POLICY-MIGRATION-DESIGN.md`）：0026 迁移、
-append-only、服务层 PIT 选版接线、负面测试、隔离 Docker PG
-验收准备。业务库不升级、不回填、首批政策录入与 R6 联动待批准。
+R5 逐基金日历政策表迁移已实施并实机验收（2026-12-24）：
+0026 迁移 aaea176、验收同步 2ecff12、索引名修复 f6c8cb0；
+W1 entry PASS，Docker 全量 224 节点 PASS（JUnit 224/0/0/0，
+log SHA256 5673be7a…c514，manifest dfe4aaad…32c0）。
+业务库不升级、不回填、首批政策录入与 R6 联动待批准。
 
 ## 8. 最终交付标准
 
