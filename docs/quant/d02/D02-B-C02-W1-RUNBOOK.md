@@ -26,7 +26,7 @@ Expected*Sha256。它顺序执行候选/status/三脚本
 
 成功标志（全部同时出现才算过）：
 
-- `SELFTEST_RESULT=PASS scenarios=27 passed=27 failed=0 static_checks=44 static_failed=0`
+- `SELFTEST_RESULT=PASS scenarios=27 passed=27 failed=0 static_checks=51 static_failed=0`（入口同时锁 27 场景名集全等与 static_checks=51，删场景/静态检查即 FAIL；static_checks=44 为旧候选期望，已取代）
 - `D02BC02_DOCKER_POSTGRESQL_PREFLIGHT_PASS`
 - `W1_ENTRY_PASS` 恰一行，退出码 0
 - 末行 `log=` 指向入口日志，日志内含 preflight

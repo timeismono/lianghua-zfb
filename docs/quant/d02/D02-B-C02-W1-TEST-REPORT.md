@@ -78,3 +78,21 @@ static_failed=0`，子进程 `GetExtension(; ...)`
 
 开发 PASS 不替代所有者 Windows/Docker 验收；
 结论 CONDITIONAL_PASS（开发侧），停独立复审。
+
+## 探针修复轮（入口 6bfe8b2）
+
+证据三列分列，互不替代：
+
+| 项目 | 源码静态 | 开发运行 | Win PS5.1 动态 |
+|---|---|---|---|
+| 探针编码首设（UTF-8/65001/exit7/父 UTF-8 解码，中文+空格路径） | PASS（提取探针索引序 + 拼接针防自匹配） | 合同节点含于 C02 专项；UTF-8 字节往返执行 PASS（不称子进程实测） | **NOT_RUN** |
+| here-string 去自匹配（连续针恰一次；删探针/双引号负例执行失败） | PASS（正例真、两负例假，PS 静态与 Python 等价各执行） | 合同节点含于 C02 专项 | **NOT_RUN**（静态检查待 PS5.1 执行） |
+| 命令/join 单双引号+零一双空格变体（6+8） | PASS（检测器执行：变体全捕获、四脚本干净；仅静态枚举形态，不证动态、不覆盖运行时拼装） | 合同节点含于 C02 专项 | **NOT_RUN** |
+| 入口锁 27 名集 + static 51 | PASS（入口断言 + SelfTest 静态核入口 + Python 核 27 名全在入口） | 合同节点含于 C02 专项；遗漏模拟见证据包（26 名集/静态 50 均不等锁值） | **NOT_RUN** |
+| Docker 脚本编码首设（同类编码对） | PASS | 合同节点含于 C02 专项 | **NOT_RUN** |
+| C02 专项 9 文件单轮 | — | 见证据包日志/JUnit（无新增节点） | — |
+| 场景/静态计数 | 27 场景唯一、静态 51（自动变量 17 + 命名 34） | 静态审计 PASS | **NOT_RUN**（期望 `scenarios=27 passed=27 failed=0 static_checks=51 static_failed=0`，取代 44 期望） |
+| 217 节点差集 | removed=∅、added=∅、217 唯一 | — | Docker 217 **NOT_RUN** |
+
+开发 PASS 不替代所有者 Windows/Docker 验收；
+结论 CONDITIONAL_PASS（开发侧），停独立复审。

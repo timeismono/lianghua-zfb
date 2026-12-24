@@ -496,8 +496,25 @@ def test_c02r2ar1p2_ps_selftest_thirteen_scenarios_contract():
     for token in ("probe_encoded_command_transport",
                   "probe_getextension_contiguous",
                   "probe_encoded_roundtrip_executed",
-                  "probe_here_string_single_literal"):
+                  "probe_here_string_single_literal",
+                  "probe_command_quote_space_variants",
+                  "probe_join_quote_space_variants",
+                  "probe_here_string_deleted_negative",
+                  "probe_here_string_double_quoted_negative",
+                  "probe_output_encoding_utf8_first",
+                  "probe_utf8_chinese_space_path_roundtrip",
+                  "entry_scenario_static_lock_27_51",
+                  "Test-ForbiddenProbeTransport",
+                  "Test-ProbeHereStringLiteral"):
         assert token in selftest, token
+    # Static count lock: 17 automatic-variable iterations
+    # plus 34 named checks = 51 (36 source occurrences,
+    # entry checks duplicated in the missing-entry branch).
+    import re as _re2
+    _named = _re2.findall(r'Add-StaticCheck "([^"]+)"',
+                          selftest)
+    assert len(_named) == 36 and len(set(_named)) == 34
+    assert 17 + len(set(_named)) == 51
     # Extract the here-string probe and execute the transport
     # contract in Python: UTF-16LE Base64 round-trips exactly,
     # the encoded form is one argv-safe token, and inside the
@@ -518,6 +535,82 @@ def test_c02r2ar1p2_ps_selftest_thirteen_scenarios_contract():
         _probe.index("& $expectedPath")
     assert _probe.index("shim_resolution_mismatch") < \
         _probe.index("& $expectedPath")
+    # Probe encoding pair: UTF-8 console output encoding is
+    # the probe's first statement, verified as code page
+    # 65001 before any output or resolution, failure exits
+    # 7 with an explicit marker and invokes nothing; the
+    # parent decodes captured bytes as UTF-8 exactly, so a
+    # Chinese-plus-space shim path compares correctly.
+    assert _probe.startswith("try {")
+    _enc = "[Console]::OutputEncoding = " \
+        "[System.Text.Encoding]::UTF8"
+    assert _probe.index(_enc) < \
+        _probe.index("Get-Command docker -All")
+    assert _probe.index(_enc) < _probe.index("Write-Output")
+    assert "CodePage -ne 65001" in _probe
+    assert "shim_probe_output_encoding_utf8_failed" in _probe
+    assert _probe.index("exit 7") < \
+        _probe.index("Get-Command docker -All")
+    assert "shim_probe_output_encoding_utf8_failed exit=7" \
+        in selftest
+    assert "$utf8.GetString($Handle.OutStream.ToArray())" \
+        in selftest
+    # UTF-8 byte roundtrip of a Chinese-plus-space path
+    # (encoding evidence only, never a subprocess run).
+    _path_sample = "C:\\Users\\\u66f9\u5929\u8d6b" \
+        " profile\\shim\\docker.cmd"
+    assert _path_sample.encode("utf-8").decode(
+        "utf-8") == _path_sample
+    assert len(_path_sample.encode("utf-8")) > \
+        len(_path_sample)
+    # Here-string check cannot self-match: the contiguous
+    # needles occur exactly once (the real probe), the
+    # helper builds them by concatenation, and deleting
+    # the real probe or making it double-quoted fails the
+    # executed equivalent check.
+    _assign = "$probeScript = @'"
+    _invoke = "& $expectedPath '__shim_probe__'"
+    assert selftest.count(_assign) == 1
+    assert selftest.count(_invoke) == 1
+    assert "Contains('$probeScript = @''')" not in selftest
+    assert ("Contains('& $expectedPath "
+            "''__shim_probe__''')") not in selftest
+    def _here_ok(text):
+        return _assign in text and _invoke in text
+    assert _here_ok(selftest)
+    assert not _here_ok(selftest.replace(_assign, ""))
+    assert not _here_ok(
+        selftest.replace(_assign, '$probeScript = @"'))
+    # Forbidden-transport variants: single/double quotes
+    # and zero/one/two-space forms of a plain command
+    # argument and of a semicolon-separator join are all
+    # caught by the executed equivalent detector, while
+    # the shipped selftest stays clean. Static scan of
+    # the enumerated forms only, not dynamic proof.
+    _sq, _dq = "'", '"'
+    _variants = [
+        _sq + "-Command" + _sq, _dq + "-Command" + _dq,
+        _sq + " -Command " + _sq,
+        _dq + "  -Command  " + _dq, " -Command ",
+        "\t-Command\t",
+        "-join " + _sq + ";" + _sq,
+        "-join " + _dq + "; " + _dq,
+        "-join " + _sq + " ; " + _sq,
+        "-join  " + _dq + "  ;  " + _dq,
+        "-join" + _sq + "; " + _sq,
+        "-join " + _dq + " ;" + _dq,
+        "-join   " + _sq + "  ;" + _sq,
+        "-join " + _dq + ";  " + _dq]
+    _pat_q = r'(?i)[\'"]\s*-Command\s*[\'"]'
+    _pat_b = (r"(?i)(?<![A-Za-z0-9_-])-Command"
+              r"(?![A-Za-z0-9_-])")
+    _pat_j = r'(?i)-join\s*[\'"]\s*;\s*[\'"]'
+    def _forbidden(text):
+        return bool(_re2.search(_pat_q, text) or
+                    _re2.search(_pat_b, text) or
+                    _re2.search(_pat_j, text))
+    assert all(_forbidden(v) for v in _variants)
+    assert not _forbidden(selftest)
     # RETURN_FOR_FIX 3: business DB log name carries a GUID;
     # the second-resolution-only name is gone, appends never
     # clear an earlier log, and the harness verifies rapid
@@ -548,6 +641,26 @@ def test_c02r2ar1p2_ps_selftest_thirteen_scenarios_contract():
     assert entry.count("Finish-Entry $true") == 1
     assert entry.index("preflight log manifest SHA256") < \
         entry.index("Finish-Entry $true")
+    # Entry locks the denominator: exactly 27 scenarios,
+    # 27 passed, 51 static checks, and the scenario name
+    # set in child output exactly equals the locked set,
+    # so a deleted/renamed scenario or static check can
+    # never pass by shrinking the total.
+    for token in ("selftest scenarios exactly 27",
+                  "selftest passed exactly 27",
+                  "selftest static_checks exactly 51",
+                  "selftest scenario lines exactly 27",
+                  "selftest scenario names unique 27",
+                  "selftest scenario name set exactly "
+                  "locked 27",
+                  "selftest scenario result PASS lines "
+                  "exactly 27",
+                  "selftest_scenario_names_locked=27"):
+        assert token in entry, token
+    for name in scenarios:
+        assert f'"{name}"' in entry, name
+    assert entry.index("selftest scenarios exactly 27") < \
+        entry.index('$preflight = Invoke-EntryChild')
 
 
 def test_c02r2ar1p2_script_nodes_and_evidence_contract():
@@ -559,6 +672,12 @@ def test_c02r2ar1p2_script_nodes_and_evidence_contract():
     # newlines and doubles trailing backslashes when quoting.
     assert "argument contains a newline" in s
     assert "closing quote cannot be escaped" in s
+    # Encoding pair: Docker acceptance child sets UTF-8
+    # console output before any output, matching the W1
+    # entry parent UTF-8 decode of its Chinese-plus-space
+    # log path.
+    assert "[Console]::OutputEncoding = " \
+        "[System.Text.Encoding]::UTF8" in s
     # All seven controlled evidence files in whitelist + must +
     # context (three occurrences each).
     for rel in (

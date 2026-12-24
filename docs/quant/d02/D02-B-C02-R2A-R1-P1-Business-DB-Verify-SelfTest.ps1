@@ -29,6 +29,14 @@
 #   operator binds tighter than string concatenation, so
 #   fragment arrays flatten and corrupt the child script
 #   (owner-PC parse failure at 6de923e).
+# - The probe sets its console output encoding to UTF-8
+#   as its very first statement, before any output, and
+#   exits 7 with an explicit ASCII marker if that fails
+#   or does not take effect (code page 65001). The parent
+#   decodes the captured child bytes as UTF-8, so the
+#   resolved shim path under a Chinese-plus-space work
+#   root compares byte-for-byte instead of failing closed
+#   on legacy-code-page mojibake on the success path.
 # - The shim asserts the exact exec argv shape (printenv form
 #   and psql form) and records every exec target, argv line,
 #   user/db argument pair and the full stdin SQL. The harness
@@ -264,6 +272,11 @@ function Wait-ChildProcess {
   $exitCode = -1
   try { $exitCode = $proc.ExitCode } catch { $exitCode = -1 }
   if ($timedOut) { $exitCode = -1 }
+  # Parent side of the encoding pair: child bytes are
+  # decoded as UTF-8 exactly. Every child that can print
+  # a Chinese-plus-space path sets its console output
+  # encoding to UTF-8 before its first output (the guard
+  # probe below, the main script and this harness).
   $utf8 = [System.Text.Encoding]::UTF8
   $result = [pscustomobject]@{
     ExitCode = $exitCode; TimedOut = $timedOut
@@ -313,7 +326,22 @@ function Assert-ShimHit($ExpectedShimPath) {
   # powershell.exe requires): the encoded text has no
   # spaces, quotes or semicolons, so ProcessStartInfo
   # argument quoting cannot re-split or re-parse the code.
+  # Encoding pair: the probe's first statement sets the
+  # child console output encoding to UTF-8 and verifies
+  # code page 65001 before printing the resolved path;
+  # any failure exits 7 with an explicit ASCII marker and
+  # invokes nothing. The parent decodes UTF-8 (above), so
+  # a Chinese-plus-space shim path survives the pipe.
   $probeScript = @'
+try {
+  [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+  if ([Console]::OutputEncoding.CodePage -ne 65001) {
+    throw 'output_encoding_not_utf8' }
+} catch {
+  try { [Console]::WriteLine(
+    'shim_probe_output_encoding_utf8_failed') } catch { }
+  exit 7
+}
 $expectedPath = [string]$env:SHIM_EXPECTED_DOCKER_PATH
 if (-not $expectedPath) {
   Write-Output 'shim_expected_path_missing'; exit 6 }
@@ -352,6 +380,13 @@ exit $LASTEXITCODE
     } else {
       $env:SHIM_EXPECTED_DOCKER_PATH = $savedExpected
     }
+  }
+  if ($probe.ExitCode -eq 7) {
+    $probeOut7 = ($probe.StdOut -replace "`r?`n", " ").Trim()
+    throw ("shim_probe_output_encoding_utf8_failed exit=7" +
+      " output=" + $probeOut7 +
+      " stderr=" + $probe.StdErr.Trim() +
+      " expected=" + $ExpectedShimPath)
   }
   if ($probe.ExitCode -ne 0) {
     $probeOut = ($probe.StdOut -replace "`r?`n", " ").Trim()
@@ -1182,15 +1217,73 @@ Add-StaticCheck "shim_guard_alternative_call_count" `
 # so the check cannot match its own source text, and the
 # contiguous-call needles are built the same way so only
 # the probe literal itself can satisfy them.
+# Forbidden-transport detector, executed below on this
+# file (must be clean) and on assembled variant samples
+# (must all be caught): a plain command argument in
+# single or double quotes, with zero, one or two spaces
+# inside the quotes, or bare; and a semicolon separator
+# join in single or double quotes with zero, one or two
+# spaces around the semicolon or before the quote. This
+# is a static source scan of the enumerated quote/space
+# forms only: it does not prove PowerShell dynamics and
+# does not cover runtime-built separators or argument
+# strings assembled at run time. PS5.1 dynamic behaviour
+# stays NOT_RUN until the owner-PC run.
+function Test-ForbiddenProbeTransport($Text) {
+  $sqLocal = [string][char]39
+  $dqLocal = [string][char]34
+  $quoteClass = '[' + $sqLocal + $dqLocal + ']'
+  $commandQuoted = '(?i)' + $quoteClass +
+    '\s*-Comm' + 'and\s*' + $quoteClass
+  $commandBare = '(?i)(?<![A-Za-z0-9_-])-Comm' +
+    'and(?![A-Za-z0-9_-])'
+  $joinSemicolon = '(?i)-jo' + 'in\s*' + $quoteClass +
+    '\s*;\s*' + $quoteClass
+  return (($Text -match $commandQuoted) -or
+    ($Text -match $commandBare) -or
+    ($Text -match $joinSemicolon))
+}
+function Test-ProbeHereStringLiteral($Text) {
+  $assignNeedle = '$probeScript = ' + '@' + "'"
+  $invokeNeedle = '& $expectedPath ' + "'__shim_probe__'"
+  return ($Text.Contains($assignNeedle) -and
+    $Text.Contains($invokeNeedle))
+}
 Add-StaticCheck "probe_encoded_command_transport" `
   ($selfText.Contains(
      ('"-EncodedCommand", ' + '$probeEncoded')) -and
    $selfText.Contains(
      ('[System.Text.Encoding]::Unicode.GetBytes' +
       '($probeScript)')) -and
-   -not $selfText.Contains(('"' + '-Command' + '"')) -and
    -not $selfText.Contains(('$probe' + 'Parts')) -and
-   -not $selfText.Contains(('-join ' + '"; "')))
+   -not (Test-ForbiddenProbeTransport $selfText))
+$sq = [string][char]39
+$commandVariants = @(
+  ($sq + '-Comm' + 'and' + $sq),
+  ($dq + '-Comm' + 'and' + $dq),
+  ($sq + ' -Comm' + 'and ' + $sq),
+  ($dq + '  -Comm' + 'and  ' + $dq),
+  (' -Comm' + 'and '),
+  ("`t-Comm" + "and`t"))
+$commandVariantsCaught = @($commandVariants |
+  Where-Object { Test-ForbiddenProbeTransport $_ }).Count
+Add-StaticCheck "probe_command_quote_space_variants" `
+  ($commandVariants.Count -eq 6 -and
+   $commandVariantsCaught -eq 6)
+$joinVariants = @(
+  ('-jo' + 'in ' + $sq + ';' + $sq),
+  ('-jo' + 'in ' + $dq + '; ' + $dq),
+  ('-jo' + 'in ' + $sq + ' ; ' + $sq),
+  ('-jo' + 'in  ' + $dq + '  ;  ' + $dq),
+  ('-jo' + 'in' + $sq + '; ' + $sq),
+  ('-jo' + 'in ' + $dq + ' ;' + $dq),
+  ('-jo' + 'in   ' + $sq + '  ;' + $sq),
+  ('-jo' + 'in ' + $dq + ';  ' + $dq))
+$joinVariantsCaught = @($joinVariants |
+  Where-Object { Test-ForbiddenProbeTransport $_ }).Count
+Add-StaticCheck "probe_join_quote_space_variants" `
+  ($joinVariants.Count -eq 8 -and
+   $joinVariantsCaught -eq 8)
 Add-StaticCheck "probe_getextension_contiguous" `
   ($selfText.Contains(('GetExtension(' + '$expectedPath)')) -and
    $selfText.Contains(('GetExtension(' + '$resolved)')) -and
@@ -1207,9 +1300,67 @@ Add-StaticCheck "probe_encoded_roundtrip_executed" `
    -not $probeSampleEncoded.Contains(' ') -and
    -not $probeSampleEncoded.Contains(';') -and
    -not $probeSampleEncoded.Contains('"'))
+# Here-string needles are concatenated inside the helper
+# so this check cannot satisfy itself: deleting the real
+# probe assignment, or turning it into a double-quoted
+# here-string, must make the executed check fail. Both
+# negative controls are executed here on mutated copies.
+$probeAssignNeedle = '$probeScript = ' + '@' + "'"
 Add-StaticCheck "probe_here_string_single_literal" `
-  ($selfText.Contains('$probeScript = @''') -and
-   $selfText.Contains('& $expectedPath ''__shim_probe__'''))
+  (Test-ProbeHereStringLiteral $selfText)
+$probeDeletedText = $selfText.Replace($probeAssignNeedle, '')
+Add-StaticCheck "probe_here_string_deleted_negative" `
+  (-not (Test-ProbeHereStringLiteral $probeDeletedText))
+$probeDoubleQuotedText = $selfText.Replace(
+  $probeAssignNeedle, ('$probeScript = ' + '@' + $dq))
+Add-StaticCheck "probe_here_string_double_quoted_negative" `
+  (-not (Test-ProbeHereStringLiteral $probeDoubleQuotedText))
+# Encoding pair, executed as index order over the
+# extracted probe text: UTF-8 console output encoding is
+# set and verified (65001, exit 7, explicit marker)
+# before any output or resolution, and the parent decode
+# needle is present. Needles are concatenated so a
+# deleted probe encoding block cannot self-match.
+$probeStartIdx = $selfText.IndexOf($probeAssignNeedle)
+$probeText = ''
+if ($probeStartIdx -ge 0) {
+  $probeEndIdx = $selfText.IndexOf("`n'@", $probeStartIdx)
+  if ($probeEndIdx -gt $probeStartIdx) {
+    $probeText = $selfText.Substring(
+      $probeStartIdx, $probeEndIdx - $probeStartIdx)
+  }
+}
+$encodingNeedle = '[Console]::Output' +
+  'Encoding = [System.Text.Encoding]::UTF8'
+$encodingIdx = $probeText.IndexOf($encodingNeedle)
+$probeResolveIdx = $probeText.IndexOf(
+  'Get-Command docker -All')
+$probeOutputIdx = $probeText.IndexOf('Write-Output')
+Add-StaticCheck "probe_output_encoding_utf8_first" `
+  ($probeText -ne '' -and $encodingIdx -ge 0 -and
+   $encodingIdx -lt $probeResolveIdx -and
+   $encodingIdx -lt $probeOutputIdx -and
+   $probeText.Contains('CodePage -ne ' + '65001') -and
+   $probeText.Contains(
+     'shim_probe_output_encoding_' + 'utf8_failed') -and
+   $probeText.Contains('exit ' + '7') -and
+   $probeText.IndexOf('exit ' + '7') -lt $probeResolveIdx -and
+   $selfText.Contains(
+     '$utf8.GetString($Handle.OutStream' + '.ToArray())'))
+# Byte-level UTF-8 roundtrip of a Chinese-plus-space path
+# sample, executed here. This proves only the encoding
+# roundtrip, never a child-process run; the PS5.1 probe
+# success path stays NOT_RUN until the owner-PC run.
+$utf8PathSample = 'C:\Users\' + $CnName +
+  ' profile\shim\docker.cmd'
+$utf8PathBytes = [System.Text.Encoding]::UTF8.GetBytes(
+  $utf8PathSample)
+$utf8PathDecoded = [System.Text.Encoding]::UTF8.GetString(
+  $utf8PathBytes)
+Add-StaticCheck "probe_utf8_chinese_space_path_roundtrip" `
+  ($utf8PathDecoded -eq $utf8PathSample -and
+   $utf8PathSample.Contains(' ') -and
+   $utf8PathBytes.Length -gt $utf8PathSample.Length)
 # Log name carries a GUID; the old second-resolution-only
 # name must be gone from the main script.
 Add-StaticCheck "main_log_name_guid_unique" `
@@ -1225,8 +1376,17 @@ if (Test-Path -LiteralPath $entryPath) {
      $entryText.Contains("W1_ENTRY_FAIL") -and
      $entryText.Contains("SELFTEST_RESULT=PASS") -and
      $entryText.Contains("D02BC02_DOCKER_POSTGRESQL_PREFLIGHT_PASS"))
+  Add-StaticCheck "entry_scenario_static_lock_27_51" `
+    ($entryText.Contains("selftest scenarios exactly 27") -and
+     $entryText.Contains("selftest passed exactly 27") -and
+     $entryText.Contains("selftest static_checks exactly 51") -and
+     $entryText.Contains(
+       "selftest scenario name set exactly locked 27") -and
+     $entryText.Contains("unique_correct") -and
+     $entryText.Contains("log_unique_rapid_concurrent"))
 } else {
   Add-StaticCheck "entry_gated_pass_marker" $false
+  Add-StaticCheck "entry_scenario_static_lock_27_51" $false
 }
 Write-Host ("automatic_variable_static_check " +
   $(if ($script:StaticFailCount -eq 0) { "PASS" } else { "FAIL" }) +

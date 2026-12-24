@@ -37,3 +37,17 @@ Windows/Docker 验收 NOT_RUN，不以开发 PASS 替代。
 
 结论不变：开发侧 CONDITIONAL_PASS，停独立复审；
 Windows/Docker 验收 NOT_RUN。
+
+## 探针修复轮（入口 6bfe8b2）
+
+| # | 验收项 | 证据 | 状态 |
+|---|---|---|---|
+| P6 | 探针首设 UTF-8 输出编码、校验 65001、失败 exit7 显式标记不调用；父 UTF-8 解码一致，中文+空格路径 | SelfTest 探针 + 静态索引序 + 字节往返（不称子进程实测） | 开发 PASS / Win NOT_RUN |
+| P7 | here-string 检查去自匹配：拼接针、连续针恰一次、删探针/双引号负例执行失败 | SelfTest 静态负例 + Python 等价执行 | 开发 PASS / Win NOT_RUN |
+| P8 | 命令/join 单双引号+零一双空格变体回归（6+8 全捕获、四脚本干净） | 执行型检测器；静态枚举形态边界已声明，不证动态 | 开发 PASS / Win NOT_RUN |
+| P9 | 入口锁 scenarios/passed=27、static=51、27 名集全等，删场景/静态不假过 | 入口断言 + 合同节点 + 遗漏模拟 | 开发 PASS / Win NOT_RUN |
+| P10 | Docker 脚本编码首设补齐编码对（入口 UTF-8 解码日志路径） | Docker 脚本 + 合同节点 | 开发 PASS / Win NOT_RUN |
+| W3 | 所有者 PS5.1 入口复测（期望 static_checks=51，取代 W2 的 44） | 待回传 | **NOT_RUN** |
+
+结论不变：开发侧 CONDITIONAL_PASS，停独立复审；
+Windows/Docker 验收 NOT_RUN。

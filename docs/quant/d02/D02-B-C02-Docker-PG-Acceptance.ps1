@@ -49,6 +49,13 @@ param(
   [switch]$PreflightOnly
 )
 $ErrorActionPreference = "Stop"
+# Encoding pair: the W1 entry parent decodes this child's
+# captured bytes as UTF-8 and parses the log path, which
+# sits under a Chinese-plus-space user profile. Set the
+# console output encoding to UTF-8 before any output so
+# that path survives the pipe instead of legacy-code-page
+# mojibake failing the entry log check closed.
+try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
 $ProjectDir = $ProjectDir.TrimEnd('\')
 
 $Stamp = Get-Date -Format "yyyyMMddHHmmss"

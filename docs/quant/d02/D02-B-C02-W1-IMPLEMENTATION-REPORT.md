@@ -110,10 +110,10 @@ manifest 白名单+must+C02 证据上下文（6→7 文件，
 
 | 脚本 | LF SHA256 |
 |---|---|
-| D02-B-C02-Docker-PG-Acceptance.ps1 | `603c24766095e6038b7620aded6bf7dc2359a6239ed22dababb3c641522dbdf3` |
+| D02-B-C02-Docker-PG-Acceptance.ps1 | `43251e0c9580b78efa7eff2349571ce9e56cd4c64083345543c30abe938bf1ab` |
 | D02-B-C02-R2A-R1-Business-DB-ReadOnly-Verify.ps1 | `4e135ff2481f346fba016a3b94b15035ee2a4a4e16c5817cf256794aca6cee88` |
-| D02-B-C02-R2A-R1-P1-Business-DB-Verify-SelfTest.ps1 | `94270a251f811da1d361e0a8e2fe07985fb66cfcc3fa39326f257aa34670b597` |
-| D02-B-C02-W1-Acceptance-Entry.ps1 | `db32e5a554abad8ccfa1e88f4367ab9e7e702c8084508560cd1f253cc82500d7` |
+| D02-B-C02-R2A-R1-P1-Business-DB-Verify-SelfTest.ps1 | `e3618cb45f066004ac2630ac00cc60efb47c1166c91a3f6b39b24f0078b405ea` |
+| D02-B-C02-W1-Acceptance-Entry.ps1 | `0682965191ae7070b68a201ebf8bb272269c9d6f1ac4818ab29203a105576ff9` |
 
 四脚本纯 ASCII、LF、无 BOM。Windows 实测 NOT_RUN，
 停独立复审。
@@ -189,3 +189,56 @@ static_checks=40 static_failed=0`，子进程解析错误
   迁移/main 未改，217 节点零增删，manifest 七
   文件不变，参数传递修复与前三项整改保留。
   Win PS5.1 动态 NOT_RUN，停独立复审。
+
+## 探针修复轮（入口 6bfe8b2，预审 P1 + 静态自匹配）
+
+入口候选 `6bfe8b219d2393503d0a7a833d32b972de0b5c1b`
+预审自审 P1：Assert-ShimHit 子探针未设控制台输出
+编码，父进程按 UTF-8 解码，中文+空格垫片路径在
+从未通过的成功路径上可 fail-closed 误杀。本轮定向
+修复（业务代码/EvidenceStore/B05/迁移/main 未改，
+head 0025、217 节点零增删、manifest 七文件不变，
+仅加强既有合同节点断言）：
+
+1. 编码对：探针首句设 `[Console]::OutputEncoding`
+   为 UTF-8 并校验 CodePage=65001，失败或未生效
+   以 ASCII 标记 `shim_probe_output_encoding_utf8_failed`
+   退出 7 且不调用任何命令；父进程显式识别 exit=7
+   抛同名错误，捕获字节恒 UTF-8 解码。中文+空格
+   垫片路径成功路径与失败路径均明确。编码对全审：
+   主脚本/SelfTest/入口本已首设 UTF-8，Docker 验收
+   脚本此前未设而入口按 UTF-8 解码其中文+空格日志
+   路径，同类补首设（其 LF SHA256 已更新上表）。
+   字节往返只证编码往返，不称子进程实测；PS5.1
+   动态 NOT_RUN。
+2. here-string 静态自匹配：原
+   `probe_here_string_single_literal` 两针以连续字面
+   写在检查表达式内，删真实探针仍可自匹配假过。
+   改为 helper 内拼接构造针（连续针在全文件恰出现
+   一次，即真实探针），并执行两负例：删真实探针
+   赋值、改双引号 here-string，检查必须失败。
+3. 传输变体回归：原缺席针只覆盖双引号命令参数与
+   双引号分号空格 join，单引号/空格变体可绕过片段
+   数组回归。新增执行型检测器覆盖命令参数单/双
+   引号、引号内零/一/双空格与裸形（6 变体），及
+   分号 join 单/双引号、分号前后零/一/双空格与
+   引号前空格变体（8 变体），变体样本拼接组装防
+   自匹配，本文件须干净。静态覆盖边界诚实声明：
+   仅枚举的引号/空格形态的源码扫描，不证 PS 动态，
+   不覆盖运行时拼装的分隔符/参数字符串。
+4. 入口锁分母：入口此前只核 passed=scenarios>0，
+   删场景可 26/26 假过。现锁 scenarios=27、
+   passed=27、static_checks=51，且子输出场景名集
+   与锁定 27 名集全等（行数/唯一/集合/PASS 行各
+   恰 27），删/改名场景或删静态检查均首败停。
+   静态检查 44→51（新增 7：命令变体、join 变体、
+   here-string 删/双引号负例、编码首设、UTF-8
+   中文空格路径往返、入口 27/51 锁），27 场景不变；
+   期望汇总
+   `scenarios=27 passed=27 failed=0 static_checks=51 static_failed=0`，
+   取代此前 static_checks=44 期望。报告/runbook/
+   矩阵计数已同步。
+
+ReadOnly 脚本字节不变（LF SHA256 见上表）；其余
+三脚本新 LF SHA256 见上表。Win PS5.1/Docker 217/
+业务库 NOT_RUN，停独立复审。

@@ -14,8 +14,13 @@
 #      supplied values. This entry script's own LF SHA256 is
 #      logged and bound by the candidate lock above.
 #   5. SelfTest child: exit code 0, child stderr empty, and
-#      exactly one SELFTEST_RESULT=PASS summary whose passed
-#      count equals its scenario count with zero failures.
+#      exactly one SELFTEST_RESULT=PASS summary locked to
+#      exactly 27 scenarios, 27 passed, 51 static checks
+#      and zero failures, with the scenario name set in
+#      the child output exactly equal to the locked
+#      27-name set below. A deleted or renamed scenario
+#      or static check can never pass by shrinking the
+#      denominator.
 #   6. Docker acceptance -PreflightOnly child: exit code 0,
 #      child stderr empty, exactly one
 #      D02BC02_DOCKER_POSTGRESQL_PREFLIGHT_PASS, no FAIL
@@ -267,12 +272,49 @@ function Invoke-W1AcceptanceEntry {
     "selftest summary counts parse with zero failures"
   $scenarioTotal = [int]$summaryMatch.Groups[1].Value
   $scenarioPassed = [int]$summaryMatch.Groups[2].Value
-  Assert-Entry ($scenarioTotal -gt 0 -and
-    $scenarioPassed -eq $scenarioTotal) `
-    "selftest passed equals scenarios"
+  $staticTotal = [int]$summaryMatch.Groups[3].Value
+  Assert-Entry ($scenarioTotal -eq 27) `
+    "selftest scenarios exactly 27"
+  Assert-Entry ($scenarioPassed -eq 27) `
+    "selftest passed exactly 27"
+  Assert-Entry ($staticTotal -eq 51) `
+    "selftest static_checks exactly 51"
+  $expectedScenarioNames = @(
+    "unique_correct", "unique_wrong", "multiple_postgres",
+    "business_container_stopped", "working_dir_mismatch",
+    "labels_missing", "chinese_path", "space_path",
+    "chinese_space_path", "db_identity_mismatch",
+    "alembic_version_mismatch", "required_table_missing",
+    "sql_query_failed", "multiple_exact_labels",
+    "required_column_missing", "container_env_mismatch",
+    "container_env_missing", "sql_stderr_on_success",
+    "sql_timeout", "docker_ps_failed",
+    "inspect_json_invalid", "shim_missing_fail_closed",
+    "shim_invalid_fail_closed",
+    "shim_wrong_resolution_fail_closed",
+    "shim_type_mismatch_fail_closed",
+    "chinese_space_user_profile_path",
+    "log_unique_rapid_concurrent")
+  $scenarioNameMatches = [regex]::Matches($selfTest.StdOut,
+    '(?m)^scenario=([a-z0-9_]+) ')
+  $actualScenarioNames = @($scenarioNameMatches |
+    ForEach-Object { $_.Groups[1].Value })
+  Assert-Entry ($actualScenarioNames.Count -eq 27) `
+    "selftest scenario lines exactly 27"
+  Assert-Entry (@($actualScenarioNames |
+    Select-Object -Unique).Count -eq 27) `
+    "selftest scenario names unique 27"
+  Assert-Entry ((@($actualScenarioNames | Sort-Object) `
+      -join "`n") -eq
+    (@($expectedScenarioNames | Sort-Object) -join "`n")) `
+    "selftest scenario name set exactly locked 27"
+  Assert-Entry (([regex]::Matches($selfTest.StdOut,
+    '(?m)^scenario=[a-z0-9_]+ .* result=PASS\r?$')).Count `
+    -eq 27) "selftest scenario result PASS lines exactly 27"
   Log-Line ("selftest_scenarios=" + $scenarioTotal +
     " selftest_passed=" + $scenarioPassed +
-    " selftest_static_checks=" + $summaryMatch.Groups[3].Value)
+    " selftest_static_checks=" + $staticTotal +
+    " selftest_scenario_names_locked=27")
   $preflight = Invoke-EntryChild "preflight" $powershellExe @(
     "-NoProfile", "-ExecutionPolicy", "Bypass",
     "-File", $dockerScript,
