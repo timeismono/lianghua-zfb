@@ -976,6 +976,48 @@ class Quant2CalendarAnnouncementReview(Base):
     )
 
 
+class Quant2FundCalendarPolicy(Base):
+    """R5 per-fund calendar/disclosure policy, append-only versions.
+
+    available_at NULL = D-level, never PIT-visible. Rows are never
+    updated or deleted (service layer refuses; UNIQUE(fund_code,
+    version) makes re-submission a conflict, not an overwrite).
+    evidence_announcement_id, when set, must reference a VERIFIED
+    announcement before the policy may participate in a decision.
+    """
+    __tablename__ = "quant2_fund_calendar_policies"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    fund_code: Mapped[str] = mapped_column(String(6), nullable=False, index=True)
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    category: Mapped[str] = mapped_column(String(32), nullable=False)
+    exchanges_required: Mapped[list] = mapped_column(JSON, nullable=False)
+    effective_from: Mapped[date] = mapped_column(Date, nullable=False)
+    effective_to: Mapped[date | None] = mapped_column(Date, nullable=True)
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    available_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    contract_clause_ref: Mapped[str] = mapped_column(String(300), nullable=False)
+    disclosure_cycle: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    source: Mapped[str] = mapped_column(String(40), nullable=False)
+    pause_events: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    evidence_announcement_id: Mapped[str | None] = mapped_column(
+        ForeignKey("quant2_calendar_announcements.id", ondelete="RESTRICT"),
+        nullable=True, index=True)
+    raw_payload_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    __table_args__ = (
+        UniqueConstraint("fund_code", "version", name="uq_q2_fund_policy_version"),
+        Index("ix_q2_fund_policy_pit", "fund_code", "available_at"),
+        CheckConstraint("length(fund_code) = 6", name="ck_q2_fund_policy_code_len"),
+        CheckConstraint("version > 0", name="ck_q2_fund_policy_version_pos"),
+        CheckConstraint("category IN ('OTC','ETF','QDII','MULTI_MARKET','SPECIAL')", name="ck_q2_fund_policy_category"),
+        CheckConstraint("length(CAST(exchanges_required AS VARCHAR)) > 2", name="ck_q2_fund_policy_exchanges_nonempty"),
+        CheckConstraint("effective_to IS NULL OR effective_to >= effective_from", name="ck_q2_fund_policy_effective_range"),
+        CheckConstraint("length(trim(contract_clause_ref)) > 0", name="ck_q2_fund_policy_contract_ref"),
+        CheckConstraint("source IN ('fund_contract','manager_announcement','custodian_notice')", name="ck_q2_fund_policy_source"),
+        CheckConstraint("length(raw_payload_hash) = 64", name="ck_q2_fund_policy_hash"),
+    )
+
+
 # --- D02-A fund profile / NAV PIT foundation (additive, switches default off) ---
 class Quant2FundProfileVersion(Base):
     """SCD Type 2 profile history (A02 dictionary 3.1/3.1.1, D02-A A1/A2/A8).

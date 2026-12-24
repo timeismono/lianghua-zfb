@@ -436,7 +436,7 @@ def test_r1_0021_downgrade_blocked_nonempty():
     out = subprocess.run([sys.executable, "-m", "alembic", "current"],
                          cwd=backend, env=env, capture_output=True,
                          text=True)
-    assert "0025_quant2_d02b06_quality" in out.stdout
+    assert "0026_quant2_c02_r5_fund_policy" in out.stdout
     from sqlalchemy import create_engine
     eng = create_engine("sqlite:////tmp/b02r1_down.db")
     with eng.begin() as conn:

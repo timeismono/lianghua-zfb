@@ -19,7 +19,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import (Quant2CalendarAnnouncement,
-                        Quant2CalendarSnapshot, Quant2TradingCalendar)
+                        Quant2CalendarSnapshot, Quant2FundCalendarPolicy,
+                        Quant2TradingCalendar)
 from app.quant2.services import calendar_service as cal
 
 # US venues are distinct markets, never merged into a generic "US".
@@ -578,6 +579,129 @@ def select_fund_policy(policies, *, fund_code: str, on: date,
     if len({repr(sorted(p.__dict__.items())) for p in top}) > 1:
         return None
     return top[0]
+
+
+# --- R5: persisted per-fund policies (append-only table, 0026). ---
+def _policy_row_to_dataclass(row: Quant2FundCalendarPolicy) -> FundCalendarPolicy:
+    pauses = []
+    for ev in row.pause_events or []:
+        if not isinstance(ev, dict):
+            continue
+        try:
+            start = date.fromisoformat(str(ev["start"]))
+            end = date.fromisoformat(str(ev["end"]))
+            avail_raw = ev.get("announced_available_at")
+            avail = (datetime.fromisoformat(str(avail_raw))
+                     if avail_raw else None)
+        except (KeyError, ValueError):
+            continue
+        pauses.append((start, end, avail))
+    def _utc(dt):
+        # timestamptz columns store UTC; SQLite returns naive.
+        return dt.replace(tzinfo=timezone.utc) \
+            if dt is not None and dt.tzinfo is None else dt
+    return FundCalendarPolicy(
+        fund_code=row.fund_code, version=row.version,
+        category=row.category,
+        exchanges_required=tuple(row.exchanges_required or ()),
+        effective_from=row.effective_from,
+        effective_to=row.effective_to,
+        published_at=_utc(row.published_at),
+        available_at=_utc(row.available_at),
+        contract_clause_ref=row.contract_clause_ref,
+        disclosure_cycle=row.disclosure_cycle, source=row.source,
+        pause_events=tuple(pauses))
+
+
+def append_fund_policy(db: Session, policy: FundCalendarPolicy, *,
+                       evidence_announcement_id: str | None = None,
+                       raw_payload_hash: str) -> Quant2FundCalendarPolicy:
+    """Append one policy version. Structural validation only:
+    D-level rows (available_at NULL) may be stored but stay
+    PIT-invisible forever. Duplicate (fund_code, version) is a
+    conflict, never an overwrite."""
+    problems = []
+    if not is_valid_fund_code(policy.fund_code):
+        problems.append("policy_fund_code_invalid")
+    if isinstance(policy.version, bool) \
+            or not isinstance(policy.version, int) or policy.version <= 0:
+        problems.append("policy_version_invalid")
+    if policy.category not in POLICY_CATEGORIES:
+        problems.append("policy_category_invalid")
+    if not policy.exchanges_required:
+        problems.append("policy_required_markets_empty")
+    if any(m not in ALL_VENUES for m in policy.exchanges_required):
+        problems.append("policy_required_market_unknown")
+    if not policy.contract_clause_ref \
+            or not str(policy.contract_clause_ref).strip():
+        problems.append("policy_formal_evidence_missing")
+    if policy.source not in POLICY_EVIDENCED_SOURCES:
+        problems.append("policy_source_not_evidenced")
+    if policy.effective_to is not None \
+            and policy.effective_to < policy.effective_from:
+        problems.append("policy_effective_range_invalid")
+    if not _SHA256.fullmatch(raw_payload_hash or ""):
+        problems.append("policy_raw_payload_hash_invalid")
+    if problems:
+        raise ValueError(";".join(problems))
+    existing = db.scalar(select(Quant2FundCalendarPolicy).where(
+        Quant2FundCalendarPolicy.fund_code == policy.fund_code,
+        Quant2FundCalendarPolicy.version == policy.version))
+    if existing is not None:
+        raise ValueError("policy_version_conflict_append_only")
+    row = Quant2FundCalendarPolicy(
+        fund_code=policy.fund_code, version=policy.version,
+        category=policy.category,
+        exchanges_required=list(policy.exchanges_required),
+        effective_from=policy.effective_from,
+        effective_to=policy.effective_to,
+        published_at=policy.published_at,
+        available_at=policy.available_at,
+        contract_clause_ref=policy.contract_clause_ref,
+        disclosure_cycle=policy.disclosure_cycle, source=policy.source,
+        pause_events=[{"start": s.isoformat(), "end": e.isoformat(),
+                       "announced_available_at":
+                           a.isoformat() if a else None}
+                      for s, e, a in policy.pause_events],
+        evidence_announcement_id=evidence_announcement_id,
+        raw_payload_hash=raw_payload_hash)
+    db.add(row)
+    db.flush()
+    return row
+
+
+def update_fund_policy(*args, **kwargs):
+    raise RuntimeError("fund calendar policies are append-only")
+
+
+def delete_fund_policy(*args, **kwargs):
+    raise RuntimeError("fund calendar policies are append-only")
+
+
+def select_fund_policy_from_db(db: Session, *, fund_code: str,
+                               on: date, as_of_cutoff: datetime
+                               ) -> FundCalendarPolicy | None:
+    """Read-table PIT selection (R5): strict available_at < cutoff
+    in SQL, NULL never visible, effective window and full
+    policy_problems revalidation unchanged, and a set
+    evidence_announcement_id must be VERIFIED to participate."""
+    if not is_valid_fund_code(fund_code):
+        return None
+    cutoff = cal._aware(as_of_cutoff)
+    rows = db.scalars(select(Quant2FundCalendarPolicy).where(
+        Quant2FundCalendarPolicy.fund_code == fund_code,
+        Quant2FundCalendarPolicy.available_at.is_not(None),
+        Quant2FundCalendarPolicy.available_at < cutoff)).all()
+    policies = []
+    for row in rows:
+        if row.evidence_announcement_id:
+            ann = db.get(Quant2CalendarAnnouncement,
+                         row.evidence_announcement_id)
+            if ann is None or ann.verification_status != "VERIFIED":
+                continue
+        policies.append(_policy_row_to_dataclass(row))
+    return select_fund_policy(policies, fund_code=fund_code, on=on,
+                              as_of_cutoff=as_of_cutoff)
 
 
 def fund_open_decision(db: Session, *, policy: FundCalendarPolicy | None,

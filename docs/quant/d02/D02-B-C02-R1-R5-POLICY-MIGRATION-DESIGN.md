@@ -1,4 +1,4 @@
-# R5 逐基金日历政策迁移设计（仅设计，未实施，待负责人批准）
+# R5 逐基金日历政策迁移设计（已实施：迁移 0026 + ORM + 服务层读表选版）
 
 ## 目标
 将 FundCalendarPolicy 版本化记录落库，复用 D01 公告/快照/版本模式，
@@ -26,4 +26,14 @@
   fund_open_decision 强制复验不变。
 
 ## 待批准事项
-表结构、是否加 DB 触发器、首批政策录入范围（与 R6 抽样联动）。
+是否加 DB 触发器（当前服务层 append-only + UNIQUE）、
+首批政策录入范围（与 R6 抽样联动）、业务库迁移时点。
+
+## 实施记录（2026-12-24）
+迁移 `0026_quant2_c02_r5_fund_policy` 建表（CHECK/UNIQUE/FK
+按上文，downgrade 非空拒绝）；ORM
+`Quant2FundCalendarPolicy`；服务层 `append_fund_policy` /
+`select_fund_policy_from_db`（严格 available_at<cutoff、NULL
+永不可见、effective 区间、policy_problems 复验、
+evidence_announcement_id 有值须 VERIFIED）；
+update/delete 服务层拒绝。未回填、未动业务库、未合并 main。
