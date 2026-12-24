@@ -185,7 +185,7 @@ SELECT 'METRIC|B5-01|total=' || count(*)
  || '|dist_avail_gt_fetched=' || count(*) FILTER (WHERE available_at IS NOT NULL AND available_at > fetched_at)
  || '|anomaly_fetched_future=' || count(*) FILTER (WHERE fetched_at > now() + interval '5 minutes')
  FROM quant2_fund_nav;
-SELECT 'METRIC_DETAIL|B5-01|source=' || replace(source, '|', '/')
+SELECT 'METRIC_DETAIL|B5-01|source=' || replace(replace(replace(source, '|', '/'), chr(10), ' '), chr(13), ' ')
  || '|total=' || count(*)
  || '|avail_null=' || count(*) FILTER (WHERE available_at IS NULL)
  FROM quant2_fund_nav GROUP BY source ORDER BY source;
@@ -247,7 +247,7 @@ SELECT 'METRIC|B5-05|total=' || count(*)
  || '|anomaly_disclosed_after_fetched_date=' || count(*) FILTER (WHERE disclosed_on IS NOT NULL AND disclosed_on > (fetched_at AT TIME ZONE 'Asia/Shanghai')::date)
  || '|anomaly_fetched_future=' || count(*) FILTER (WHERE fetched_at > now() + interval '5 minutes')
  FROM quant2_fund_holdings;
-SELECT 'METRIC_DETAIL|B5-05|source=' || replace(source, '|', '/')
+SELECT 'METRIC_DETAIL|B5-05|source=' || replace(replace(replace(source, '|', '/'), chr(10), ' '), chr(13), ' ')
  || '|total=' || count(*)
  || '|disclosed_null=' || count(*) FILTER (WHERE disclosed_on IS NULL)
  FROM quant2_fund_holdings GROUP BY source ORDER BY source;
@@ -276,7 +276,7 @@ SELECT 'METRIC|B5-06|total=' || count(*)
  || '|dist_avail_future=' || count(*) FILTER (WHERE available_at IS NOT NULL AND available_at > now())
  || '|anomaly_fetched_future=' || count(*) FILTER (WHERE fetched_at > now() + interval '5 minutes')
  FROM quant2_news_items;
-SELECT 'METRIC_DETAIL|B5-06|source_id=' || replace(source_id, '|', '/')
+SELECT 'METRIC_DETAIL|B5-06|source_id=' || replace(replace(replace(source_id, '|', '/'), chr(10), ' '), chr(13), ' ')
  || '|total=' || count(*)
  || '|avail_null=' || count(*) FILTER (WHERE available_at IS NULL)
  FROM quant2_news_items GROUP BY source_id ORDER BY source_id;
@@ -309,8 +309,8 @@ SELECT 'METRIC|B5-07|total=' || count(*)
  || '|anomaly_valid_from_gt_valid_to=' || count(*) FILTER (WHERE l.valid_from IS NOT NULL AND l.valid_to IS NOT NULL AND l.valid_from > l.valid_to)
  FROM quant2_news_entity_links l
  LEFT JOIN quant2_news_items i ON i.id = l.news_id;
-SELECT 'METRIC_DETAIL|B5-07|entity_type=' || replace(entity_type, '|', '/')
- || '|relation_type=' || replace(relation_type, '|', '/')
+SELECT 'METRIC_DETAIL|B5-07|entity_type=' || replace(replace(replace(entity_type, '|', '/'), chr(10), ' '), chr(13), ' ')
+ || '|relation_type=' || replace(replace(replace(relation_type, '|', '/'), chr(10), ' '), chr(13), ' ')
  || '|total=' || count(*)
  || '|avail_null=' || count(*) FILTER (WHERE available_at IS NULL)
  FROM quant2_news_entity_links
@@ -358,7 +358,10 @@ $Log = Join-Path $LogDir ("b5b6-readonly-audit-" + $Stamp +
 $script:MetricStatus = [ordered]@{}
 $script:ExitProblem = $false
 function Log-Line($Text) {
-  $line = "[" + (Get-Date -Format "HH:mm:ss") + "] " + $Text
+  # One physical log line per call: embedded CR/LF from DB
+  # values or stderr must not forge status lines in the log.
+  $safeText = ([string]$Text) -replace "[`r`n]", " "
+  $line = "[" + (Get-Date -Format "HH:mm:ss") + "] " + $safeText
   Write-Host $line
   [System.IO.File]::AppendAllText($Log, $line + "`r`n",
     (New-Object System.Text.UTF8Encoding($false)))
@@ -735,7 +738,8 @@ $identityRows = Split-OutputLines $identityResult.StdOut
 foreach ($rowLine in $identityRows) {
   Log-Line $rowLine
   $fields = @($rowLine -split "\|")
-  if ($fields.Count -ge 3 -and $fields[0] -eq "IDENTITY") {
+  if (-not $actualDatabase -and $fields.Count -ge 3 -and
+      $fields[0] -eq "IDENTITY") {
     $actualDatabase = $fields[1]; $actualUser = $fields[2]
   }
 }
@@ -903,7 +907,8 @@ foreach ($metricId in $script:MetricSql.Keys) {
   $metricRows = Split-OutputLines $metricResult.StdOut
   foreach ($rowLine in $metricRows) {
     Log-Line $rowLine
-    if ($rowLine.StartsWith("METRIC|" + $metricId + "|")) {
+    if (-not $metricRow -and
+        $rowLine.StartsWith("METRIC|" + $metricId + "|")) {
       $metricRow = $rowLine
     }
   }

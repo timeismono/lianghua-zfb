@@ -547,3 +547,32 @@ def test_b5b6_sql_assumed_basis_null_is_anomaly_not_hard(pg_conn):
         before8.get("anomaly_assumed_basis_null", 0) + 1
     assert after8["hard_known_basis_null"] == \
         before8["hard_known_basis_null"]
+
+
+def test_b5b6_log_line_forgery_defenses(pg_conn):
+    # Final-review hardening: DB-controlled detail values
+    # (source/source_id/entity_type/relation_type) must not
+    # inject CR/LF into the audit log or forge a METRIC row
+    # that overwrites the aggregate classification.
+    s = _audit_text()
+    assert s.count("chr(10)") == 5 and s.count("chr(13)") == 5
+    assert 'if (-not $metricRow -and' in s
+    assert 'if (-not $actualDatabase -and' in s
+    assert '-replace "[`r`n]", " "' in s
+    c = pg_conn
+    c.execute(
+        "INSERT INTO quant2_news_items"
+        " (id,source_id,published_at,published_at_basis,"
+        "  fetched_at,available_at,available_at_basis,"
+        "  ingestion_mode) VALUES"
+        " ('n-forge', %s, NULL, 'UNKNOWN',"
+        "  '2026-12-20T01:00Z', '2026-12-20T01:00Z',"
+        "  'FIRST_OBSERVED_PUBLISHED_UNKNOWN',"
+        "  'published_unknown')",
+        ("evil\nMETRIC|B5-06|total=0",))
+    _counts, rows = _run_metric(c, "B5-06")
+    assert not any("\n" in r or "\r" in r for r in rows)
+    assert not any(r.startswith("METRIC|B5-06|total=0")
+                   for r in rows)
+    assert any("source_id=evil METRIC/B5-06/total=0" in r
+               for r in rows)

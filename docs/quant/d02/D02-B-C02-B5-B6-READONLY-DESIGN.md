@@ -5,14 +5,22 @@
   （W1/Docker/业务库实测证据只属于它）；
 - 上一候选 `8d7e0438e5bae457397821f0f8c4a59a6c2ee579`
   （B5/B6 合同核对 + 隔离实现首版）；
+- 上一候选 `74f98dbb0c92d8107ebb1162118a4d7fcb8e46c8`
+  （隔离边界修复；所有者 PS5.1 自测 18/18、静态 29/29、
+  退出码 0 实测通过，完整输出未入仓，证据等级为所有者
+  终端回报）；
 - 本轮候选为本文件所在提交（完整 SHA、父提交与文件 LF
-  SHA256 见证据包 `candidate.txt`），父提交即 8d7e043，
-  内容为 B5/B6 隔离边界修复（见 §5.1）。
+  SHA256 见证据包 `candidate.txt`），父提交即 74f98db，
+  内容为最终审查的日志防伪最小修复（见 §5.2）。脚本已
+  变更，74f98db 的自测证据不转移，本轮候选须重跑
+  PS5.1 自测 18/18 后才可讨论真实业务库运行。
 总体保持 **CONDITIONAL_PASS**；B5/B6 真实业务库
 **NOT_RUN**，本轮未对真实业务库执行任何查询、迁移、写入
 或回填，未合并 main，未停/重建任何容器。旧候选证据不转移
 到本轮新代码；新候选须经独立复审 + 所有者 PS5.1 自测后，
-才可讨论真实业务库运行。
+才可讨论真实业务库运行。d51fbe9 的 W1/Docker/业务库
+B1–B4 证据不属于 74f98db 或本轮候选；74f98db 自测证据
+不属于本轮候选。
 
 本轮交付实现（隔离可测）：
 `D02-B-C02-B5-B6-ReadOnly-Audit.ps1`（只读审计脚本）、
@@ -176,6 +184,59 @@ PATHEXT 顺序**（典型 `.COM;.EXE;.BAT;.CMD;...`），故同
   docker 路径 preflight 阻断且审计未启动、shim 未命中
   检测确实触发、中文空格路径全链路。
 
+### 5.2 最终审查（本轮，父提交 74f98db）
+
+审查范围：审计脚本全文逐段、逐指标 SQL 对 §3 矩阵、
+SelfTest 场景声明。所有者自测完整输出未入仓，审查基于
+代码 + 所有者终端回报（18/18、29/29、退出 0、preflight
+阻断场景 audit_not_started=true、中文空格与未命中场景
+通过），不假装已读完整日志。
+
+结论：无 P0；发现并修复 1 项日志完整性问题（P1）：
+detail 行的 DB 控制值（source/source_id/entity_type/
+relation_type）此前只替换 `|`，含换行的值可注入伪造
+`METRIC|...` 行，且指标行解析为后到覆盖，理论上可掩盖
+hard 计数。修复：detail SQL 对五处值替换 `|`/CR/LF；
+`Log-Line` 中央去除 CR/LF（一调用一物理行，stderr 同
+受约束）；指标行与 IDENTITY 行改为首行胜出。新增
+Python 回归（嵌入式真实 PG 种子含换行 source_id，detail
+单行且不伪造指标行）后 14 passed。SelfTest 场景 18、
+静态 29 不变；脚本 LF 哈希已变，须所有者重跑自测。
+
+逐项核对无变更：容器标签+working_dir 唯一性、DB/user
+回读、Alembic 仅 0011、固定 Docker 绝对路径（脚本不
+解析 PATH、每次调用前复核长度/mtime）、SQL 白名单
+（固定聚合 SELECT，表清单为脚本内常量拼接）、只读
+事务+30s statement_timeout+ROLLBACK、Docker 进程
+90s 超时、凭据不读不打印（仅 POSTGRES_USER/DB 名且
+校验后不回显）、派生 available_at 硬规则与 §3 一致
+（ASSUMED 空值 anomaly、FIRST 类不等 anomaly、holding
+晚于 fetched 只报分布）、NULL/basis 逐表规则、date 显式
+上海时区、空表 NO_DATA 不判 PIT 通过、B6 BLOCKED。
+
+自测不能证明的边界（残余风险，运行手册已缓解）：
+1. 脚本只校验 Docker 路径的盘符/文件名/扩展名-类型/
+   长度/mtime，不能证明该 exe 是 genuine Docker Desktop
+   而非同名程序；真实运行须所有者在父 shell 解析
+   `Get-Command docker` 并目视确认安装路径、记录哈希，
+   且只传 exe 类型（见 §6）。同长度同 mtime 的文件
+   替换（TOCTOU）不能被长度/mtime 复核发现。
+2. `docker inspect` 全量 JSON（含容器 env）在内存中
+   解析、只提取标签/name/running，永不入日志；但内存
+   中存在密码字段，日志脱敏不等于进程内存无凭据。
+3. stderr 原样入日志（已去 CR/LF）；psql/docker 错误
+   理论上可回显路径或值，回传前须目视确认无密码。
+4. Docker 进程超时杀的是客户端进程；容器内 psql 由
+   30s statement_timeout 约束，只读事务随连接断开
+   回滚，但不能证明 exec 会话即时消失。
+5. 发现阶段核对表/列/类型/SELECT 权限，不核对列
+   可空性、约束、索引与行级安全；basis 列若被改可空
+   且存在 NULL，`NOT IN` 计数不含 NULL 行（basis 分布
+   合计与 total 的差可人工发现），记 NOT_EVALUATED。
+6. 自测用 shim 证明分类与隔离边界，不证明真实 Docker
+   Desktop/容器/业务库行为；真实结果以业务库运行日志
+   为准，运行前 B5/B6 保持 NOT_RUN。
+
 ## 6. 所有者 PS5.1 自测手册与真实运行前审查条件
 
 硬性隔离规则：
@@ -227,32 +288,87 @@ audit_not_started=true`。任一不符即停，回传完整输出，
 过（.EXE 不在 .CMD 之前或缺 .CMD），阻断场景预期会变，
 同样停下回传，不要自行改 PATHEXT 凑通过。
 
-真实业务库运行前审查条件（全部满足才可运行，本轮均未
-满足到可运行程度）：
-1. 本轮候选经独立复审（合同矩阵、SQL 白名单、身份锁定、
-   隔离边界）；
-2. 所有者 PS5.1 SelfTest 18/18 + 静态全过并回传输出；
-3. 所有者明确批准对业务库执行 B5/B6 只读查询（本轮
-   未批准、未执行，真实 B5/B6 = NOT_RUN）；
-4. 运行命令锁定候选 SHA 与脚本 LF SHA256；在父 shell
-   先解析并人工核对真实 docker.exe 绝对路径
-   （`(Get-Command docker -CommandType Application).Source`
-   应为 Docker Desktop 的 docker.exe），再以
-   `-DockerCommandPath <该绝对路径> -DockerCommandType exe`
-   显式传入审计脚本（脚本自身不解析 PATH）；
-   `-ProjectDir` 填容器 working_dir 标签实测值，脚本
-   路径取独立 clone 内文件；
-5. 日志原件+SHA256 回传归档；结果只登记观测与状态，
-   不解除正式研究/模型权重/实盘门禁。
+真实业务库运行前审查条件（全部满足才可运行）：
+1. 本轮候选经独立复审（§5.2）；
+2. 所有者在本轮候选上重跑 PS5.1 SelfTest 18/18 + 静态
+   29/29 并回传输出（74f98db 自测不转移）；
+3. 所有者明确批准对业务库执行 B5/B6 只读查询（批准前
+   真实 B5/B6 = NOT_RUN）；
+4. 按下方锁定命令运行，日志原件+SHA256 回传归档；
+   结果只登记观测与状态，不解除正式研究/模型权重/
+   实盘门禁。
 
-停止条件：preflight 不匹配、身份不符、Alembic 非 0011、
-发现失败、任一写需求、凭据暴露风险、SelfTest 未过、
-脚本哈希不符——立即停，不改参数重试，不迁移/回填/
-启停容器，不在业务 Compose 目录 checkout/reset。
+### 6.1 已准备、尚未执行的真实业务库命令（批准后逐条）
+
+脚本目录与业务 Compose working_dir 严格分开：脚本在
+独立 clone `C:\Users\曹天赐\b5b6-review`，`-ProjectDir`
+填容器标签实测值，禁止在业务目录 checkout/reset/clean，
+禁止 compose up、启停/重建容器与卷。逐条等提示符，
+任一步不符即停、不改参数重试。
+
+```powershell
+Set-Location 'C:\Users\曹天赐\b5b6-review'
+git rev-parse HEAD
+git status --porcelain
+```
+HEAD 必须等于证据包 candidate.txt 本轮候选 SHA、status
+为空。核脚本 LF SHA256（函数归一化 CRLF 后哈希）：
+```powershell
+function Get-LfSha256($p){ $b=[IO.File]::ReadAllBytes($p); $ms=New-Object IO.MemoryStream; for($i=0;$i -lt $b.Length;$i++){ if($b[$i] -eq 13 -and $i+1 -lt $b.Length -and $b[$i+1] -eq 10){continue}; $ms.WriteByte($b[$i]) }; $sha=[Security.Cryptography.SHA256]::Create(); ([BitConverter]::ToString($sha.ComputeHash($ms.ToArray()))).Replace('-','').ToLower() }
+Get-LfSha256 'C:\Users\曹天赐\b5b6-review\docs\quant\d02\D02-B-C02-B5-B6-ReadOnly-Audit.ps1'
+Get-LfSha256 'C:\Users\曹天赐\b5b6-review\docs\quant\d02\D02-B-C02-B5-B6-ReadOnly-Audit-SelfTest.ps1'
+```
+两值必须与 candidate.txt 一致。先重跑自测（shim）：
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File 'C:\Users\曹天赐\b5b6-review\docs\quant\d02\D02-B-C02-B5-B6-ReadOnly-Audit-SelfTest.ps1'
+$LASTEXITCODE
+```
+期望 18/18、静态 29/29、退出 0；不符即停，不跑业务库。
+解析并核对真实 Docker（目视确认是 Docker Desktop 安装
+路径的 docker.exe，不是临时目录/shim/.cmd）：
+```powershell
+$docker=(Get-Command docker -CommandType Application).Source
+$docker
+Get-FileHash $docker -Algorithm SHA256
+& $docker ps -a --filter 'label=com.docker.compose.project=lianghua-s023' --filter 'label=com.docker.compose.service=db' --format '{{.ID}} {{.Names}} {{.State}}'
+```
+期望恰一行 running；零/多/非 running 即停。用实测 ID
+查标签，第三段即 -ProjectDir 实测值：
+```powershell
+& $docker inspect --format '{{index.Config.Labels "com.docker.compose.project"}}|{{index.Config.Labels "com.docker.compose.service"}}|{{index.Config.Labels "com.docker.compose.project.working_dir"}}' <容器ID>
+$projectDir='<上一步第三段原样粘贴>'
+```
+运行审计（脚本内再验标签唯一性/working_dir/DB/user/
+Alembic 0011；DB 应 private_fund_manager、user pfm）：
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File 'C:\Users\曹天赐\b5b6-review\docs\quant\d02\D02-B-C02-B5-B6-ReadOnly-Audit.ps1' -ProjectDir $projectDir -ComposeProject 'lianghua-s023' -ComposeService 'db' -ExpectedDatabase 'private_fund_manager' -ExpectedUser 'pfm' -ExpectedAlembic '0011_quant2_s023e' -DockerCommandPath $docker -DockerCommandType exe
+$code=$LASTEXITCODE; $code
+```
+退出码语义：0 = 审计干净跑完（无 hard/anomaly/schema/
+权限/查询失败），汇总仍 PARTIAL（B6 BLOCKED、空表
+NO_DATA 为已定义终态），**不是 B5/B6 通过**；2 = 身份/
+版本/发现失败或任一指标 hard/anomaly/schema/权限/
+超时/查询失败，已完成观测保留在日志；其他退出码 =
+脚本未按合同运行，停下回传。无论退出码都不改参数
+重跑、不迁移/回填/启停容器。
+
+归档：记下输出最后一行 `log=` 路径，目视确认日志无
+密码后回传原件与哈希，并附 HEAD、两脚本 LF 哈希、
+$docker 路径与哈希、退出码：
+```powershell
+Get-FileHash '<log= 路径原样粘贴>' -Algorithm SHA256
+Select-String -Path '<log= 路径原样粘贴>' -Pattern 'METRIC_STATUS|B5B6_AUDIT_SUMMARY|TABLE_VERDICT|CALENDAR_TABLE_DISCOVERY'
+```
+
+停止条件：preflight/自测不符、身份不符、Alembic 非
+0011、发现失败、任一写需求、凭据暴露风险、脚本哈希
+不符、Docker 路径非 genuine exe——立即停，不改参数
+重试，不迁移/回填/启停容器，不在业务 Compose 目录
+checkout/reset。
 
 ## 7. 未解决
 
 最小样本阈值、holding link 日期口径裁决、W1 入口/Docker
 acceptance 原件、B6 迁移与权威准入决策、R1–R6 裁决、
-PS5.1 SelfTest 18 场景实测（NOT_RUN）、真实业务库 B5/B6 执行批准（NOT_RUN）、本轮候选独立复审。
+本轮候选 PS5.1 SelfTest 重跑（脚本已变更，NOT_RUN）、真实业务库 B5/B6 执行批准（NOT_RUN）、本轮候选独立复审、列可空性/约束发现（NOT_EVALUATED）。
 总体 CONDITIONAL_PASS，B5/B6 NOT_RUN，门禁不变。
