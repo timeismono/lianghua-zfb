@@ -11,7 +11,12 @@ America/New_York DST instants and orphan rows.
 Windows PS5.1 execution of the script and its SelfTest is
 NOT_RUN in this environment (no PowerShell, no Docker); the
 SelfTest scenarios cover identity/permission/timeout/partial
-failure classification on the owner PC.
+failure classification plus the docker-resolution isolation
+boundary (preflight fail-closed, explicit shim path,
+PATHEXT same-directory shadowing, Chinese/space paths) on
+the owner PC. The PATH/PATHEXT resolution cases below are a
+Python SIMULATION of the documented Windows resolution
+rules, not PowerShell execution.
 """
 from __future__ import annotations
 
@@ -115,7 +120,12 @@ def test_b5b6_selftest_scenarios_declared():
                      "type_mismatch", "permission_denied",
                      "discovery_failed", "metric_timeout",
                      "partial_metric_failure",
-                     "identity_mismatch", "alembic_mismatch"):
+                     "identity_mismatch", "alembic_mismatch",
+                     "path_real_exe_after_shim",
+                     "chinese_space_path",
+                     "shim_not_hit_detected",
+                     "same_dir_exe_shadows_cmd_blocked",
+                     "unexpected_docker_path_blocked"):
         assert scenario in s, scenario
     assert "SELFTEST_RESULT=" in s
 
@@ -383,3 +393,157 @@ def test_b5b6_sql_market_daily_anomaly_only(pg_conn):
     # 23:00 Shanghai day before trade date -> before day.
     assert counts["anomaly_avail_before_trade_day"] == 1
     assert not any(k.startswith("hard_") for k in counts)
+
+
+# ---------- docker isolation boundary (static + simulation) ----------
+
+def test_b5b6_audit_explicit_docker_path_contract():
+    s = _audit_text()
+    # The audit script never resolves docker from PATH.
+    assert "Get-Command" not in s
+    for needle in ("DockerCommandPath", "DockerCommandType",
+                   "docker_command_path_required_explicit_absolute",
+                   "docker_command_type_required_exe_or_batch",
+                   "docker_command_path_not_absolute",
+                   "docker_command_path_unsafe_characters",
+                   "docker_command_path_unc_not_allowed",
+                   "docker_command_name_must_be_docker",
+                   "docker_command_type_mismatch_extension",
+                   "docker_command_changed_since_validation",
+                   "explicit_absolute_path_verified"):
+        assert needle in s, needle
+    # Drive-absolute only (drive-relative C:docker.exe rejected).
+    assert r"'^[A-Za-z]:[\\/]'" in s
+    # Batch invocation keeps space/non-ASCII paths quoted.
+    assert '\'/c ""\' + $script:DockerCommand.Path' in s
+    # Real-mode identity locking is retained.
+    for needle in ("com.docker.compose.project.working_dir",
+                   "current_database()", "current_user",
+                   "0011_quant2_s023e"):
+        assert needle in s, needle
+
+
+def test_b5b6_selftest_preflight_before_launch():
+    s = SELFTEST_PS1.read_text(encoding="utf-8")
+    for needle in ("Resolve-DockerFromPathEnv",
+                   "Test-DockerPreflight",
+                   "PATHEXT",
+                   "-DockerCommandPath $ExpectedShimPath",
+                   '-DockerCommandType "batch"',
+                   "audit_not_started=true",
+                   "audit_child_was_started",
+                   "shim_not_hit",
+                   "preflight=blocked",
+                   "preflight=ok"):
+        assert needle in s, needle
+    # Preflight is evaluated before the only child launch,
+    # and the launch marker is written inside that launcher.
+    assert s.index("Test-DockerPreflight") < s.index(
+        "function Invoke-AuditChild")
+    launch = s.index("$child = Invoke-AuditChild")
+    preflight_call = s.index("$preflight = Test-DockerPreflight")
+    assert preflight_call < launch
+    # Chinese/space fixture built from code points so the
+    # script itself stays ASCII for PS5.1 ANSI decoding.
+    assert "[char]0x4E2D" in s and "[char]0x7A7A" in s
+    assert all(ord(c) < 128 for c in s)
+    audit = _audit_text()
+    assert all(ord(c) < 128 for c in audit)
+
+
+def _simulate_resolution(path_dirs, pathext, existing):
+    """SIMULATION of Windows PATH/PATHEXT docker resolution.
+
+    Directories are walked in PATH order; within one
+    directory PATHEXT extensions are tried in order. This
+    mirrors the SelfTest preflight model; it is not
+    PowerShell execution (PS5.1 is NOT_RUN here).
+    """
+    for directory in path_dirs:
+        for ext in pathext:
+            candidate = f"{directory}/docker{ext}"
+            if candidate in existing:
+                kind = "exe" if ext in (".exe", ".com") else (
+                    "batch" if ext in (".cmd", ".bat") else "other")
+                return candidate, kind
+    return None
+
+
+def test_b5b6_resolution_simulation_pathext():
+    pathext = [".com", ".exe", ".bat", ".cmd", ".vbs"]
+    shim = "C:/Temp/shim/docker.cmd"
+    real = "C:/Program Files/Docker/docker.exe"
+    # Shim directory first: docker.cmd wins over a later
+    # real docker.exe (directory order is primary).
+    assert _simulate_resolution(
+        ["C:/Temp/shim", "C:/Program Files/Docker"],
+        pathext, {shim, real}) == (shim, "batch")
+    # Same directory: PATHEXT puts .EXE before .CMD, so a
+    # docker.exe beside the shim shadows it. This is the
+    # case PATH-prepending alone could not rule out.
+    both = {"C:/Temp/both/docker.cmd", "C:/Temp/both/docker.exe"}
+    assert _simulate_resolution(
+        ["C:/Temp/both"], pathext, both) == (
+            "C:/Temp/both/docker.exe", "exe")
+    # Unexpected docker.cmd earlier on PATH wins over shim.
+    assert _simulate_resolution(
+        ["C:/Temp/other", "C:/Temp/shim"], pathext,
+        {shim, "C:/Temp/other/docker.cmd"}) == (
+            "C:/Temp/other/docker.cmd", "batch")
+    # No docker anywhere resolves to nothing (fail closed).
+    assert _simulate_resolution(
+        ["C:/Temp/empty"], pathext, set()) is None
+
+
+def test_b5b6_design_manual_isolation_boundary():
+    d = DESIGN.read_text(encoding="utf-8")
+    for needle in ("业务 Compose 目录",
+                   "独立",
+                   "worktree",
+                   "-ProjectDir",
+                   "NOT_RUN",
+                   "scenarios=18",
+                   "PATHEXT",
+                   "d51fbe940f3798870f83c7d02e184caf4f312341",
+                   "8d7e0438e5bae457397821f0f8c4a59a6c2ee579"):
+        assert needle in d, needle
+    # The manual must not instruct checkout inside the
+    # business Compose working directory.
+    assert "lianghua-s023-review'\ngit fetch" not in d
+    assert "git checkout <新候选SHA>" not in d
+
+
+def test_b5b6_sql_assumed_basis_null_is_anomaly_not_hard(pg_conn):
+    # ASSUMED_AVAILABLE_AT on links/impacts is a legacy
+    # basis whose semantics are not provable from source:
+    # NULL available_at with that basis is an anomaly
+    # candidate, never a hard contract inconsistency.
+    c = pg_conn
+    before7, _ = _run_metric(c, "B5-07")
+    before8, _ = _run_metric(c, "B5-08")
+    c.execute("""
+    INSERT INTO quant2_news_entity_links
+      (id,news_id,entity_type,entity_id,relation_type,data_as_of,
+       valid_from,valid_to,available_at,available_at_basis) VALUES
+     ('l-assumed-null','n1','fund','110011',
+      'holds_mentioned_company','2026-10-31',NULL,NULL,NULL,
+      'ASSUMED_AVAILABLE_AT')
+    """)
+    c.execute("""
+    INSERT INTO quant2_news_fund_impacts
+      (id,news_id,fund_code,security_id,signal_eligible,
+       signal_created_at,available_at,available_at_basis,
+       execution_date,confirm_date) VALUES
+     ('p-assumed-null','n1','110011',NULL,false,NULL,NULL,
+      'ASSUMED_AVAILABLE_AT',NULL,NULL)
+    """)
+    after7, _ = _run_metric(c, "B5-07")
+    after8, _ = _run_metric(c, "B5-08")
+    assert after7["anomaly_assumed_basis_null"] == \
+        before7.get("anomaly_assumed_basis_null", 0) + 1
+    assert after7["hard_known_basis_null"] == \
+        before7["hard_known_basis_null"]
+    assert after8["anomaly_assumed_basis_null"] == \
+        before8.get("anomaly_assumed_basis_null", 0) + 1
+    assert after8["hard_known_basis_null"] == \
+        before8["hard_known_basis_null"]

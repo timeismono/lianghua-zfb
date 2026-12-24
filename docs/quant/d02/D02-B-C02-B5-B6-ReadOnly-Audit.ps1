@@ -14,6 +14,20 @@
 #   service + working_dir), a unique running container, and
 #   current_database()/current_user read-back. No image-name
 #   identity, no single-container fallback.
+# - The docker executable is NEVER resolved from PATH by
+#   this script (no bare-name lookup at all). The caller
+#   must pass -DockerCommandPath (absolute, file name
+#   docker.exe / docker.cmd / docker.bat) and
+#   -DockerCommandType (exe / batch) after verifying that
+#   exact path; this script re-validates root, name,
+#   extension/type agreement and existence before the
+#   first invocation, re-checks length/mtime before every
+#   invocation, and only ever executes that one path.
+#   Missing or mismatched values fail closed before any
+#   docker process starts. This removes PATH/PATHEXT
+#   resolution ambiguity (within one directory PATHEXT
+#   normally puts .EXE before .CMD, so a same-directory
+#   docker.exe would shadow a docker.cmd shim).
 # - Discovery first: table presence, column names, column
 #   TYPES and SELECT privilege are read from the catalogs
 #   before any metric query. A missing table/column or a
@@ -54,7 +68,9 @@ param(
   [string]$ExpectedDatabase = "private_fund_manager",
   [string]$ExpectedUser = "pfm",
   [string]$ExpectedAlembic = "0011_quant2_s023e",
-  [int]$DockerTimeoutSec = 90
+  [int]$DockerTimeoutSec = 90,
+  [string]$DockerCommandPath = "",
+  [string]$DockerCommandType = ""
 )
 $ErrorActionPreference = "Stop"
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
@@ -280,7 +296,8 @@ SELECT 'METRIC|B5-07|total=' || count(*)
  || '|basis_unknown=' || count(*) FILTER (WHERE l.available_at_basis = 'UNKNOWN')
  || '|basis_assumed_legacy=' || count(*) FILTER (WHERE l.available_at_basis = 'ASSUMED_AVAILABLE_AT')
  || '|hard_d_basis_nonnull=' || count(*) FILTER (WHERE l.available_at_basis IN ('UNKNOWN','UNKNOWN_DISCLOSED_ON') AND l.available_at IS NOT NULL)
- || '|hard_known_basis_null=' || count(*) FILTER (WHERE l.available_at_basis IN ('FIRST_OBSERVED','BACKFILL_FIRST_OBSERVED','FIRST_OBSERVED_PUBLISHED_UNKNOWN','disclosed_on','ASSUMED_AVAILABLE_AT','DISCLOSED_AT','DISCLOSED_DATE_ONLY','MARKET_CLOSE','ASSUMED_T_PLUS_N','DERIVED') AND l.available_at IS NULL)
+ || '|hard_known_basis_null=' || count(*) FILTER (WHERE l.available_at_basis IN ('FIRST_OBSERVED','BACKFILL_FIRST_OBSERVED','FIRST_OBSERVED_PUBLISHED_UNKNOWN','disclosed_on','DISCLOSED_AT','DISCLOSED_DATE_ONLY','MARKET_CLOSE','ASSUMED_T_PLUS_N','DERIVED') AND l.available_at IS NULL)
+ || '|anomaly_assumed_basis_null=' || count(*) FILTER (WHERE l.available_at_basis = 'ASSUMED_AVAILABLE_AT' AND l.available_at IS NULL)
  || '|anomaly_unknown_basis_value=' || count(*) FILTER (WHERE l.available_at_basis NOT IN ('FIRST_OBSERVED','BACKFILL_FIRST_OBSERVED','FIRST_OBSERVED_PUBLISHED_UNKNOWN','disclosed_on','UNKNOWN_DISCLOSED_ON','UNKNOWN','ASSUMED_AVAILABLE_AT','DISCLOSED_AT','DISCLOSED_DATE_ONLY','MARKET_CLOSE','ASSUMED_T_PLUS_N','DERIVED'))
  || '|hard_orphan_news=' || count(*) FILTER (WHERE i.id IS NULL)
  || '|anomaly_first_basis_avail_ne_item_fetched=' || count(*) FILTER (WHERE l.available_at_basis IN ('FIRST_OBSERVED','BACKFILL_FIRST_OBSERVED','FIRST_OBSERVED_PUBLISHED_UNKNOWN') AND l.available_at IS NOT NULL AND i.id IS NOT NULL AND l.available_at <> i.fetched_at)
@@ -312,7 +329,8 @@ SELECT 'METRIC|B5-08|total=' || count(*)
  || '|basis_unknown_disclosed_on=' || count(*) FILTER (WHERE p.available_at_basis = 'UNKNOWN_DISCLOSED_ON')
  || '|basis_unknown=' || count(*) FILTER (WHERE p.available_at_basis = 'UNKNOWN')
  || '|hard_d_basis_nonnull=' || count(*) FILTER (WHERE p.available_at_basis IN ('UNKNOWN','UNKNOWN_DISCLOSED_ON') AND p.available_at IS NOT NULL)
- || '|hard_known_basis_null=' || count(*) FILTER (WHERE p.available_at_basis IN ('FIRST_OBSERVED','BACKFILL_FIRST_OBSERVED','FIRST_OBSERVED_PUBLISHED_UNKNOWN','disclosed_on','ASSUMED_AVAILABLE_AT','DISCLOSED_AT','DISCLOSED_DATE_ONLY','MARKET_CLOSE','ASSUMED_T_PLUS_N','DERIVED') AND p.available_at IS NULL)
+ || '|hard_known_basis_null=' || count(*) FILTER (WHERE p.available_at_basis IN ('FIRST_OBSERVED','BACKFILL_FIRST_OBSERVED','FIRST_OBSERVED_PUBLISHED_UNKNOWN','disclosed_on','DISCLOSED_AT','DISCLOSED_DATE_ONLY','MARKET_CLOSE','ASSUMED_T_PLUS_N','DERIVED') AND p.available_at IS NULL)
+ || '|anomaly_assumed_basis_null=' || count(*) FILTER (WHERE p.available_at_basis = 'ASSUMED_AVAILABLE_AT' AND p.available_at IS NULL)
  || '|anomaly_unknown_basis_value=' || count(*) FILTER (WHERE p.available_at_basis NOT IN ('FIRST_OBSERVED','BACKFILL_FIRST_OBSERVED','FIRST_OBSERVED_PUBLISHED_UNKNOWN','disclosed_on','UNKNOWN_DISCLOSED_ON','UNKNOWN','ASSUMED_AVAILABLE_AT','DISCLOSED_AT','DISCLOSED_DATE_ONLY','MARKET_CLOSE','ASSUMED_T_PLUS_N','DERIVED'))
  || '|hard_orphan_news=' || count(*) FILTER (WHERE i.id IS NULL)
  || '|hard_eligible_signal_mismatch=' || count(*) FILTER (WHERE p.signal_eligible AND (p.available_at IS NULL OR p.signal_created_at IS NULL OR p.signal_created_at <> p.available_at OR p.execution_date IS NULL OR p.confirm_date IS NULL))
@@ -375,22 +393,70 @@ function Test-SafeDockerArg($Arg) {
   if ($text -match '^-[A-Za-z]+$') { return $true }
   return ($text -match '^[A-Za-z0-9_][A-Za-z0-9_.\-:/=+@]*$')
 }
-function Resolve-DockerCommand {
-  $found = @(Get-Command docker -All -CommandType Application `
-    -ErrorAction SilentlyContinue)
-  if ($found.Count -eq 0) { return $null }
-  $src = [string]$found[0].Source
-  if (-not $src) { $src = [string]$found[0].Path }
-  if (-not $src) { return $null }
-  $ext = [System.IO.Path]::GetExtension($src).ToLowerInvariant()
-  if ($ext -eq ".exe") {
-    return [pscustomobject]@{ Path = $src; Type = "exe" }
+function Resolve-ExplicitDockerCommand {
+  # Validate the caller-supplied docker path. No PATH or
+  # PATHEXT lookup happens here or anywhere in this
+  # script: the returned absolute path is the only docker
+  # executable that will ever be started.
+  param(
+    [string]$PathText,
+    [string]$TypeText
+  )
+  if (-not $PathText) {
+    return [pscustomobject]@{
+      Error = "docker_command_path_required_explicit_absolute" }
   }
-  if ($ext -eq ".cmd" -or $ext -eq ".bat") {
-    if ($src.Contains("%") -or $src.Contains('"')) { return $null }
-    return [pscustomobject]@{ Path = $src; Type = "batch" }
+  $typeLower = ([string]$TypeText).ToLowerInvariant()
+  if ($typeLower -ne "exe" -and $typeLower -ne "batch") {
+    return [pscustomobject]@{
+      Error = "docker_command_type_required_exe_or_batch" }
   }
-  return $null
+  # Percent would be expanded by cmd.exe even inside
+  # quotes; a quote would break the batch quoting below.
+  if ($PathText.Contains("%") -or $PathText.Contains('"') -or
+      $PathText.Contains("`r") -or $PathText.Contains("`n")) {
+    return [pscustomobject]@{
+      Error = "docker_command_path_unsafe_characters" }
+  }
+  if ($PathText.StartsWith("\\")) {
+    return [pscustomobject]@{
+      Error = "docker_command_path_unc_not_allowed" }
+  }
+  # Drive-absolute only: IsPathRooted alone also accepts
+  # drive-relative forms such as C:docker.exe, which
+  # would silently resolve against the current directory.
+  if ($PathText -notmatch '^[A-Za-z]:[\\/]') {
+    return [pscustomobject]@{
+      Error = "docker_command_path_not_absolute" }
+  }
+  $full = [System.IO.Path]::GetFullPath($PathText)
+  if (-not (Test-Path -LiteralPath $full -PathType Leaf)) {
+    return [pscustomobject]@{ Error = "docker_command_not_found" }
+  }
+  $fileName = [System.IO.Path]::GetFileName($full)
+  if ($fileName -ine "docker.exe" -and
+      $fileName -ine "docker.cmd" -and
+      $fileName -ine "docker.bat") {
+    return [pscustomobject]@{
+      Error = "docker_command_name_must_be_docker" }
+  }
+  $ext = [System.IO.Path]::GetExtension($full).ToLowerInvariant()
+  $derived = ""
+  if ($ext -eq ".exe") { $derived = "exe" }
+  if ($ext -eq ".cmd" -or $ext -eq ".bat") { $derived = "batch" }
+  if (-not $derived) {
+    return [pscustomobject]@{
+      Error = "docker_command_unsupported_extension" }
+  }
+  if ($derived -ne $typeLower) {
+    return [pscustomobject]@{
+      Error = "docker_command_type_mismatch_extension" }
+  }
+  $item = Get-Item -LiteralPath $full
+  return [pscustomobject]@{
+    Error = ""; Path = $full; Type = $derived
+    Length = $item.Length
+    LastWriteUtc = $item.LastWriteTimeUtc }
 }
 $script:DockerCommand = $null
 function Invoke-DockerProcess {
@@ -406,6 +472,19 @@ function Invoke-DockerProcess {
         StdErr = "unsafe_docker_argument_rejected" }
     }
   }
+  # Re-verify the validated file before every invocation:
+  # a swapped or edited executable at the same path fails
+  # closed instead of running unverified code.
+  $dockerItem = Get-Item -LiteralPath $script:DockerCommand.Path `
+    -ErrorAction SilentlyContinue
+  if (-not $dockerItem -or
+      $dockerItem.Length -ne $script:DockerCommand.Length -or
+      $dockerItem.LastWriteTimeUtc -ne
+        $script:DockerCommand.LastWriteUtc) {
+    return [pscustomobject]@{
+      ExitCode = -4; StdOut = ""; TimedOut = $false
+      StdErr = "docker_command_changed_since_validation" }
+  }
   $psi = New-Object System.Diagnostics.ProcessStartInfo
   $joinedArgs = ($Arguments -join " ")
   if ($script:DockerCommand.Type -eq "exe") {
@@ -417,6 +496,12 @@ function Invoke-DockerProcess {
       $cmdExe = Join-Path $env:SystemRoot "System32\cmd.exe"
     }
     $psi.FileName = $cmdExe
+    # cmd /c ""<path>" <args>" is the quoting form that
+    # keeps a batch path containing spaces or non-ASCII
+    # (e.g. Chinese) characters intact. Percent and quote
+    # characters in the path were rejected during
+    # validation, so no expansion or quote breakout is
+    # possible; arguments are whitelist-safe tokens only.
     $psi.Arguments = '/c ""' + $script:DockerCommand.Path +
       '" ' + $joinedArgs + '"'
   }
@@ -523,14 +608,16 @@ Log-Line ("project_dir=" + $ProjectDir)
 if (-not (Test-Path -LiteralPath $ProjectDir)) {
   Finish-Early "NOT_ACCESSIBLE" "project_dir_not_found"
 }
-$script:DockerCommand = Resolve-DockerCommand
-if ($null -eq $script:DockerCommand) {
-  Finish-Early "NOT_ACCESSIBLE" `
-    "docker_command_not_found_or_unsupported_type"
+$script:DockerCommand = Resolve-ExplicitDockerCommand `
+  -PathText $DockerCommandPath -TypeText $DockerCommandType
+if ($script:DockerCommand.Error) {
+  Finish-Early "NOT_ACCESSIBLE" $script:DockerCommand.Error
 }
 Log-Line ("docker_command_type=" + $script:DockerCommand.Type +
   " docker_command_name=" +
-  [System.IO.Path]::GetFileName($script:DockerCommand.Path))
+  [System.IO.Path]::GetFileName($script:DockerCommand.Path) +
+  " docker_command_source=explicit_absolute_path_verified" +
+  " path_resolution=none")
 Log-Line "sql_transport=utf8_stdin_safe_argv_no_shell"
 
 # ---- 1. Container identity (exact labels + working_dir) ----

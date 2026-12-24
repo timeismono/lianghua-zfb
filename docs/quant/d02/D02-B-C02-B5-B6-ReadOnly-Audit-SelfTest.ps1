@@ -2,14 +2,38 @@
 # PowerShell 5.1, ASCII only. A docker.cmd shim (backed by a
 # generated PowerShell shim) stands in for Docker; the real
 # business container is never touched. The shim fails closed
-# on any SQL it does not recognise, and every scenario
-# asserts the shim was actually hit before trusting output.
+# on any SQL it does not recognise, and every launched
+# scenario asserts the shim was actually hit before
+# trusting output.
 #
-# Scenarios: clean_no_data_blocked, legal_avail_gt_fetched,
-# hard_inconsistency, anomaly_candidate, missing_table,
-# missing_column, type_mismatch, permission_denied,
-# discovery_failed, metric_timeout, partial_metric_failure,
-# identity_mismatch, alembic_mismatch.
+# Isolation boundary (fail-closed BEFORE launch):
+# Prepending the shim directory to PATH is NOT sufficient
+# proof: command resolution walks PATH directories in
+# order, but WITHIN one directory PATHEXT order applies
+# (typically .COM;.EXE;.BAT;.CMD;...), so a docker.exe in
+# the same directory as the docker.cmd shim would win, and
+# any earlier PATH directory containing a docker.* would
+# win over the shim. Therefore, before EVERY audit child
+# launch this SelfTest simulates that resolution against
+# the exact PATH/PATHEXT the child will inherit and
+# requires the result to be exactly the expected temporary
+# shim path with type batch; on any mismatch the audit
+# child is NOT started at all. The verified absolute shim
+# path and type are then passed explicitly to the audit
+# script (-DockerCommandPath / -DockerCommandType), and
+# the audit script itself performs no PATH resolution.
+# Blocked scenarios prove non-launch via an absent launch
+# marker, absent shim call log and absent audit log.
+#
+# Scenarios (18): the original 13 (clean_no_data_blocked,
+# legal_avail_gt_fetched, hard_inconsistency,
+# anomaly_candidate, missing_table, missing_column,
+# type_mismatch, permission_denied, discovery_failed,
+# metric_timeout, partial_metric_failure,
+# identity_mismatch, alembic_mismatch) plus
+# path_real_exe_after_shim, chinese_space_path,
+# shim_not_hit_detected, same_dir_exe_shadows_cmd_blocked,
+# unexpected_docker_path_blocked.
 param(
   [string]$AuditScript = ""
 )
@@ -65,6 +89,24 @@ foreach ($banned in @("INSERT INTO", "UPDATE ", "DELETE FROM",
   Static-Check ("banned_absent_" + $banned) `
     (-not $auditText.Contains($banned))
 }
+# Explicit docker path contract: the audit script must
+# never resolve docker from PATH/PATHEXT itself.
+Static-Check "audit_no_path_resolution" `
+  (-not $auditText.Contains("Get-Command"))
+Static-Check "audit_explicit_path_param" `
+  ($auditText.Contains("DockerCommandPath"))
+Static-Check "audit_explicit_type_param" `
+  ($auditText.Contains("DockerCommandType"))
+Static-Check "audit_drive_absolute_only" `
+  ($auditText.Contains("docker_command_path_not_absolute"))
+Static-Check "audit_name_must_be_docker" `
+  ($auditText.Contains("docker_command_name_must_be_docker"))
+Static-Check "audit_type_mismatch_token" `
+  ($auditText.Contains("docker_command_type_mismatch_extension"))
+Static-Check "audit_changed_since_validation" `
+  ($auditText.Contains("docker_command_changed_since_validation"))
+Static-Check "audit_assumed_anomaly_not_hard" `
+  ($auditText.Contains("anomaly_assumed_basis_null"))
 
 # ---- shim generation ----
 $root = Join-Path $env:TEMP ("b5b6-selftest-" +
@@ -78,6 +120,7 @@ New-Item -ItemType Directory -Force -Path $logBase | Out-Null
 
 $shimPs1 = @'
 $ErrorActionPreference = "Stop"
+try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
 $scenario = $env:B5B6_SHIM_SCENARIO
 $callLog = $env:B5B6_SHIM_LOG
 $workDir = $env:B5B6_SHIM_WORKDIR
@@ -301,47 +344,373 @@ $scenarios = [ordered]@{
     Ban = @("METRIC|B5-01|") }
 }
 
-$oldPath = $env:PATH
-$oldLocalAppData = $env:LOCALAPPDATA
-$passed = 0; $failed = 0
-foreach ($name in $scenarios.Keys) {
-  $spec = $scenarios[$name]
-  $callLog = Join-Path $root ("calls-" + $name + ".log")
-  $env:B5B6_SHIM_SCENARIO = $name
-  $env:B5B6_SHIM_LOG = $callLog
-  $env:B5B6_SHIM_WORKDIR = $projDir
-  $env:PATH = $shimDir + ";" + $oldPath
-  $env:LOCALAPPDATA = $logBase
+# ---- preflight: simulate PATH/PATHEXT docker resolution ----
+# Resolution model (PowerShell 5.1 Get-Command -CommandType
+# Application and cmd.exe agree on this core): PATH
+# directories are walked in order; within one directory the
+# PATHEXT extensions are tried in order, so docker.exe
+# beats docker.cmd in the SAME directory, while a
+# docker.cmd in an EARLIER directory beats a docker.exe in
+# a later one. PowerShell does not search the current
+# directory for bare names; cmd.exe does, which is one
+# more reason the audit script never uses a bare name.
+# An empty PATH entry is treated as the current directory
+# here (conservative, cmd-compatible).
+function Normalize-FullPath($PathText) {
+  try {
+    $full = [System.IO.Path]::GetFullPath([string]$PathText)
+  } catch {
+    return [string]$PathText
+  }
+  return $full.TrimEnd("\", "/")
+}
+function Get-DockerTypeFromExtension($Ext) {
+  if ($Ext -eq ".exe" -or $Ext -eq ".com") { return "exe" }
+  if ($Ext -eq ".cmd" -or $Ext -eq ".bat") { return "batch" }
+  return "other"
+}
+function Resolve-DockerFromPathEnv {
+  param(
+    [string]$PathValue,
+    [string]$PathExtValue
+  )
+  $exts = @()
+  foreach ($e in @($PathExtValue -split ";")) {
+    $t = $e.Trim().ToLowerInvariant()
+    if ($t) {
+      if (-not $t.StartsWith(".")) { $t = "." + $t }
+      $exts += $t
+    }
+  }
+  foreach ($dirRaw in @($PathValue -split ";")) {
+    $dir = $dirRaw.Trim().Trim('"')
+    if (-not $dir) { $dir = (Get-Location).Path }
+    $dir = [System.Environment]::ExpandEnvironmentVariables($dir)
+    foreach ($ext in $exts) {
+      $candidate = Join-Path $dir ("docker" + $ext)
+      if (Test-Path -LiteralPath $candidate -PathType Leaf) {
+        return [pscustomobject]@{
+          Path = (Normalize-FullPath $candidate)
+          Type = (Get-DockerTypeFromExtension $ext)
+          Name = ("docker" + $ext) }
+      }
+    }
+  }
+  return $null
+}
+function Test-DockerPreflight {
+  # Fail-closed gate run BEFORE every audit child launch.
+  param(
+    [string]$ExpectedPath,
+    [string]$ExpectedType,
+    [string]$PathValue,
+    [string]$PathExtValue
+  )
+  $expectedFull = Normalize-FullPath $ExpectedPath
+  $resolved = Resolve-DockerFromPathEnv `
+    -PathValue $PathValue -PathExtValue $PathExtValue
+  if ($null -eq $resolved) {
+    return [pscustomobject]@{
+      Ok = $false; Reason = "docker_not_resolved_from_path"
+      ResolvedPath = ""; ResolvedType = ""; ResolvedName = "" }
+  }
+  $ok = ($resolved.Path -ieq $expectedFull) -and
+    ($resolved.Type -eq $ExpectedType) -and
+    (Test-Path -LiteralPath $expectedFull -PathType Leaf)
+  $reason = "resolved_matches_expected_shim"
+  if (-not $ok) {
+    $reason = "resolved_docker_is_not_expected_shim"
+  }
+  return [pscustomobject]@{
+    Ok = $ok; Reason = $reason
+    ResolvedPath = $resolved.Path
+    ResolvedType = $resolved.Type
+    ResolvedName = $resolved.Name }
+}
+function Get-AuditLogCount($BaseDir) {
+  if (-not (Test-Path -LiteralPath $BaseDir)) { return 0 }
+  $found = @(Get-ChildItem -LiteralPath $BaseDir -Recurse `
+    -Filter "b5b6-readonly-audit-*.log" `
+    -ErrorAction SilentlyContinue)
+  return $found.Count
+}
+function Invoke-AuditChild {
+  # The ONLY place an audit child process is started. The
+  # launch marker is written first so blocked scenarios can
+  # prove this function was never reached. The verified
+  # absolute shim path/type are passed explicitly; the
+  # audit script performs no PATH resolution of its own.
+  param(
+    [string]$AuditPath,
+    [string]$ProjectPath,
+    [int]$TimeoutSec,
+    [string]$ExpectedShimPath,
+    [string]$LaunchMarker
+  )
+  [System.IO.File]::WriteAllText($LaunchMarker,
+    "audit_launch_attempted`r`n",
+    (New-Object System.Text.UTF8Encoding($false)))
   $ErrorActionPreference = "Continue"
   $output = & powershell -NoProfile -ExecutionPolicy Bypass `
-    -File $AuditScript -ProjectDir $projDir `
-    -DockerTimeoutSec $spec.Timeout 2>&1 | Out-String
+    -File $AuditPath -ProjectDir $ProjectPath `
+    -DockerTimeoutSec $TimeoutSec `
+    -DockerCommandPath $ExpectedShimPath `
+    -DockerCommandType "batch" 2>&1 | Out-String
   $code = $LASTEXITCODE
   $ErrorActionPreference = "Stop"
+  return [pscustomobject]@{ Output = $output; ExitCode = $code }
+}
+
+# ---- extra isolation fixtures ----
+$expectedShimPath = Join-Path $shimDir "docker.cmd"
+# A dummy docker.exe that must never execute (not a real
+# binary; if anything ran it, the scenario would fail).
+$realExeDir = Join-Path $root "real-exe"
+New-Item -ItemType Directory -Force -Path $realExeDir | Out-Null
+[System.IO.File]::WriteAllText(
+  (Join-Path $realExeDir "docker.exe"),
+  "dummy-not-a-real-executable-must-never-run",
+  (New-Object System.Text.ASCIIEncoding))
+# Same directory holding BOTH docker.exe and docker.cmd:
+# PATHEXT order makes the .exe win resolution there.
+$bothDir = Join-Path $root "both-exe-and-cmd"
+New-Item -ItemType Directory -Force -Path $bothDir | Out-Null
+Copy-Item -LiteralPath (Join-Path $shimDir "docker.cmd") `
+  -Destination (Join-Path $bothDir "docker.cmd")
+Copy-Item -LiteralPath $shimPs1Path `
+  -Destination (Join-Path $bothDir "docker-shim.ps1")
+[System.IO.File]::WriteAllText(
+  (Join-Path $bothDir "docker.exe"),
+  "dummy-not-a-real-executable-must-never-run",
+  (New-Object System.Text.ASCIIEncoding))
+# A different, unexpected docker.cmd earlier on PATH.
+$otherDir = Join-Path $root "unexpected-shim"
+New-Item -ItemType Directory -Force -Path $otherDir | Out-Null
+Copy-Item -LiteralPath (Join-Path $shimDir "docker.cmd") `
+  -Destination (Join-Path $otherDir "docker.cmd")
+Copy-Item -LiteralPath $shimPs1Path `
+  -Destination (Join-Path $otherDir "docker-shim.ps1")
+# A silent docker.cmd that never logs a call: used to
+# prove shim_not_hit detection actually fires.
+$silentDir = Join-Path $root "silent-shim"
+New-Item -ItemType Directory -Force -Path $silentDir | Out-Null
+[System.IO.File]::WriteAllText(
+  (Join-Path $silentDir "docker.cmd"),
+  "@echo off`r`nexit /b 9`r`n",
+  (New-Object System.Text.ASCIIEncoding))
+# Chinese + space paths. This file stays ASCII-only (PS5.1
+# decodes BOM-less scripts as ANSI), so the characters are
+# built from code points: U+4E2D U+6587 = zhong wen,
+# U+7A7A U+683C = kong ge.
+$zhWen = [string][char]0x4E2D + [char]0x6587
+$zhKongGe = [string][char]0x7A7A + [char]0x683C
+$zhName = $zhWen + " " + $zhKongGe
+$zhRoot = Join-Path $root $zhName
+$zhShimDir = Join-Path $zhRoot $zhName
+$zhProjDir = Join-Path $zhRoot ("project " + $zhName)
+New-Item -ItemType Directory -Force -Path $zhShimDir | Out-Null
+New-Item -ItemType Directory -Force -Path $zhProjDir | Out-Null
+Copy-Item -LiteralPath (Join-Path $shimDir "docker.cmd") `
+  -Destination (Join-Path $zhShimDir "docker.cmd")
+Copy-Item -LiteralPath $shimPs1Path `
+  -Destination (Join-Path $zhShimDir "docker-shim.ps1")
+$zhAuditPath = Join-Path $zhRoot ($zhName + "-audit.ps1")
+Copy-Item -LiteralPath $AuditScript -Destination $zhAuditPath
+$zhShimPath = Join-Path $zhShimDir "docker.cmd"
+
+$cleanNeed = @("METRIC_STATUS|B5-01|NO_DATA",
+               "METRIC_STATUS|B5-08|NO_DATA",
+               "METRIC_STATUS|B6-02|BLOCKED",
+               "B5B6_AUDIT_SUMMARY=PARTIAL")
+$cleanBan = @("CONTRACT_INCONSISTENCY_FOUND")
+
+# Unified run list: original 13 launch scenarios with
+# unchanged assertions, plus the isolation scenarios.
+$runSpecs = @()
+foreach ($name in $scenarios.Keys) {
+  $spec = $scenarios[$name]
+  $runSpecs += @{
+    Name = $name; Mode = "launch"; ShimScenario = $name
+    Exit = $spec.Exit; Timeout = $spec.Timeout
+    Need = @($spec.Need); Ban = @($spec.Ban) }
+}
+$runSpecs += @{
+  Name = "path_real_exe_after_shim"; Mode = "launch_real_exe_after"
+  ShimScenario = "clean_no_data_blocked"
+  Exit = 0; Timeout = 30; Need = $cleanNeed; Ban = $cleanBan }
+$runSpecs += @{
+  Name = "chinese_space_path"; Mode = "launch_chinese"
+  ShimScenario = "clean_no_data_blocked"
+  Exit = 0; Timeout = 30
+  Need = $cleanNeed + @("docker_command_name=docker.cmd")
+  Ban = $cleanBan }
+$runSpecs += @{
+  Name = "shim_not_hit_detected"; Mode = "meta_shim_not_hit"
+  ShimScenario = "clean_no_data_blocked"
+  Exit = 2; Timeout = 30; Need = @(); Ban = @() }
+$runSpecs += @{
+  Name = "same_dir_exe_shadows_cmd_blocked"
+  Mode = "blocked_same_dir_exe"
+  ShimScenario = "clean_no_data_blocked"
+  Exit = 0; Timeout = 30; Need = @(); Ban = @() }
+$runSpecs += @{
+  Name = "unexpected_docker_path_blocked"
+  Mode = "blocked_unexpected"
+  ShimScenario = "clean_no_data_blocked"
+  Exit = 0; Timeout = 30; Need = @(); Ban = @() }
+
+$oldPath = $env:PATH
+$oldLocalAppData = $env:LOCALAPPDATA
+$oldPathExt = $env:PATHEXT
+$pathExtValue = $env:PATHEXT
+if (-not $pathExtValue) {
+  $pathExtValue = ".COM;.EXE;.BAT;.CMD;.VBS;.VBE;.JS;.JSE;.WSF;.WSH;.MSC"
+}
+$passed = 0; $failed = 0
+foreach ($run in $runSpecs) {
+  $name = $run.Name
+  $mode = $run.Mode
+  # Per-mode fixture selection.
+  $expectedPath = $expectedShimPath
+  $pathPrefix = @($shimDir)
+  $projPath = $projDir
+  $auditPath = $AuditScript
+  if ($mode -eq "launch_real_exe_after") {
+    # Real docker.exe later on PATH: directory order means
+    # the earlier shim directory must still win resolution.
+    $pathPrefix = @($shimDir, $realExeDir)
+  }
+  if ($mode -eq "launch_chinese") {
+    $expectedPath = $zhShimPath
+    $pathPrefix = @($zhShimDir)
+    $projPath = $zhProjDir
+    $auditPath = $zhAuditPath
+  }
+  if ($mode -eq "meta_shim_not_hit") {
+    $expectedPath = Join-Path $silentDir "docker.cmd"
+    $pathPrefix = @($silentDir)
+  }
+  if ($mode -eq "blocked_same_dir_exe") {
+    $expectedPath = Join-Path $bothDir "docker.cmd"
+    $pathPrefix = @($bothDir)
+  }
+  if ($mode -eq "blocked_unexpected") {
+    $expectedPath = $expectedShimPath
+    $pathPrefix = @($otherDir, $shimDir)
+  }
+  $callLog = Join-Path $root ("calls-" + $name + ".log")
+  $launchMarker = Join-Path $root ("launch-" + $name + ".marker")
+  $logBaseScenario = Join-Path $root ("localappdata-" + $name)
+  New-Item -ItemType Directory -Force `
+    -Path $logBaseScenario | Out-Null
+  $childPath = (($pathPrefix -join ";") + ";" + $oldPath)
+  $env:B5B6_SHIM_SCENARIO = $run.ShimScenario
+  $env:B5B6_SHIM_LOG = $callLog
+  $env:B5B6_SHIM_WORKDIR = $projPath
+  $env:PATH = $childPath
+  $env:PATHEXT = $pathExtValue
+  $env:LOCALAPPDATA = $logBaseScenario
+
+  # Fail-closed preflight BEFORE any audit child starts,
+  # against the exact PATH/PATHEXT the child would inherit.
+  $preflight = Test-DockerPreflight `
+    -ExpectedPath $expectedPath -ExpectedType "batch" `
+    -PathValue $childPath -PathExtValue $pathExtValue
   $problems = @()
-  if (-not (Test-Path -LiteralPath $callLog)) {
-    $problems += "shim_not_hit"
+  $output = ""
+  $code = 0
+  if ($mode -like "blocked_*") {
+    # Expected outcome: preflight mismatch and NO launch.
+    if ($preflight.Ok) {
+      $problems += "preflight_unexpectedly_ok"
+    }
+    if ($mode -eq "blocked_same_dir_exe" -and
+        $preflight.ResolvedName -ne "docker.exe") {
+      $problems += ("resolved_name=" + $preflight.ResolvedName +
+        "_expected=docker.exe")
+    }
+    if ($mode -eq "blocked_unexpected" -and
+        ($preflight.ResolvedPath -ieq
+          (Normalize-FullPath $expectedPath))) {
+      $problems += "resolved_path_unexpectedly_expected_shim"
+    }
+    if (Test-Path -LiteralPath $launchMarker) {
+      $problems += "audit_child_was_started"
+    }
+    if (Test-Path -LiteralPath $callLog) {
+      $problems += "shim_call_log_present"
+    }
+    if ((Get-AuditLogCount $logBaseScenario) -ne 0) {
+      $problems += "audit_log_created"
+    }
+    if ($problems.Count -eq 0) {
+      Write-Host ("preflight=blocked reason=" +
+        $preflight.Reason + " resolved_name=" +
+        $preflight.ResolvedName +
+        " resolved_type=" + $preflight.ResolvedType +
+        " audit_not_started=true")
+    }
+  } elseif (-not $preflight.Ok) {
+    # Launch was expected but resolution is not the shim:
+    # fail closed, do not start the audit child.
+    $problems += ("preflight_blocked reason=" +
+      $preflight.Reason + " resolved_name=" +
+      $preflight.ResolvedName)
+    if (Test-Path -LiteralPath $launchMarker) {
+      $problems += "audit_child_was_started"
+    }
   } else {
-    $calls = [System.IO.File]::ReadAllText($callLog)
-    if (-not $calls.Contains("ps -aq")) {
-      $problems += "shim_first_call_not_ps"
+    Write-Host ("preflight=ok resolved_name=" +
+      $preflight.ResolvedName + " resolved_type=" +
+      $preflight.ResolvedType +
+      " explicit_path_passed=true")
+    $child = Invoke-AuditChild -AuditPath $auditPath `
+      -ProjectPath $projPath -TimeoutSec $run.Timeout `
+      -ExpectedShimPath $expectedPath `
+      -LaunchMarker $launchMarker
+    $output = $child.Output
+    $code = $child.ExitCode
+    if ($mode -eq "meta_shim_not_hit") {
+      # Meta-scenario: passes only if the shim_not_hit
+      # detection condition truly holds (no call log) and
+      # the audit failed instead of trusting empty output.
+      if (Test-Path -LiteralPath $callLog) {
+        $problems += "shim_call_log_unexpectedly_present"
+      }
+      if ($code -eq 0) {
+        $problems += "audit_exit_0_without_shim_hit"
+      }
+      if ($problems.Count -eq 0) {
+        Write-Host ("shim_not_hit_detection=triggered" +
+          " audit_exit=" + $code)
+      }
+    } else {
+      if (-not (Test-Path -LiteralPath $callLog)) {
+        $problems += "shim_not_hit"
+      } else {
+        $calls = [System.IO.File]::ReadAllText($callLog)
+        if (-not $calls.Contains("ps -aq")) {
+          $problems += "shim_first_call_not_ps"
+        }
+      }
+      if ($code -ne $run.Exit) {
+        $problems += ("exit=" + $code +
+          "_expected=" + $run.Exit)
+      }
+      foreach ($need in @($run.Need)) {
+        if (-not $output.Contains($need)) {
+          $problems += ("missing:" + $need)
+        }
+      }
+      foreach ($ban in @($run.Ban)) {
+        if ($output.Contains($ban)) {
+          $problems += ("banned_present:" + $ban)
+        }
+      }
+      if ($output.Contains("PASS")) {
+        $problems += "global_pass_token_present"
+      }
     }
-  }
-  if ($code -ne $spec.Exit) {
-    $problems += ("exit=" + $code + "_expected=" + $spec.Exit)
-  }
-  foreach ($need in @($spec.Need)) {
-    if (-not $output.Contains($need)) {
-      $problems += ("missing:" + $need)
-    }
-  }
-  foreach ($ban in @($spec.Ban)) {
-    if ($output.Contains($ban)) {
-      $problems += ("banned_present:" + $ban)
-    }
-  }
-  if ($output.Contains("PASS")) {
-    $problems += "global_pass_token_present"
   }
   if ($problems.Count -eq 0) {
     $passed += 1
@@ -350,11 +719,16 @@ foreach ($name in $scenarios.Keys) {
     $failed += 1
     Write-Host ("scenario=" + $name + " result=FAIL " +
       ($problems -join ","))
-    Write-Host $output
+    if ($output) { Write-Host $output }
   }
 }
 $env:PATH = $oldPath
 $env:LOCALAPPDATA = $oldLocalAppData
+if ($null -eq $oldPathExt) {
+  Remove-Item Env:PATHEXT -ErrorAction SilentlyContinue
+} else {
+  $env:PATHEXT = $oldPathExt
+}
 Remove-Item Env:B5B6_SHIM_SCENARIO -ErrorAction SilentlyContinue
 Remove-Item Env:B5B6_SHIM_LOG -ErrorAction SilentlyContinue
 Remove-Item Env:B5B6_SHIM_WORKDIR -ErrorAction SilentlyContinue

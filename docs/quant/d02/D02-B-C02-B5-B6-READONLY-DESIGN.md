@@ -1,18 +1,23 @@
 # D02-B-C02 B5/B6 只读核验：最终合同核对与隔离实现
 
-日期：2026-12-24（最后一轮合同核对）。工程验收候选
-`d51fbe940f3798870f83c7d02e184caf4f312341`，上一文档提交
-`3a1d2a31d131832a35d8ca5d8562f349d2f2588f`。总体保持
-**CONDITIONAL_PASS**；B5/B6 真实业务库 **NOT_RUN**，本轮未对
-真实业务库执行任何新查询、迁移、写入或回填，未合并 main。
-d51fbe9 的 W1/Docker/业务库实测证据不转移到本轮新代码提交；
-新候选须经独立复审 + 所有者 PS5.1 自测后，才可讨论真实
-业务库运行。
+日期：2026-12-24。候选区分（不得混用证据）：
+- 原工程验收候选 `d51fbe940f3798870f83c7d02e184caf4f312341`
+  （W1/Docker/业务库实测证据只属于它）；
+- 上一候选 `8d7e0438e5bae457397821f0f8c4a59a6c2ee579`
+  （B5/B6 合同核对 + 隔离实现首版）；
+- 本轮候选为本文件所在提交（完整 SHA、父提交与文件 LF
+  SHA256 见证据包 `candidate.txt`），父提交即 8d7e043，
+  内容为 B5/B6 隔离边界修复（见 §5.1）。
+总体保持 **CONDITIONAL_PASS**；B5/B6 真实业务库
+**NOT_RUN**，本轮未对真实业务库执行任何查询、迁移、写入
+或回填，未合并 main，未停/重建任何容器。旧候选证据不转移
+到本轮新代码；新候选须经独立复审 + 所有者 PS5.1 自测后，
+才可讨论真实业务库运行。
 
 本轮交付实现（隔离可测）：
 `D02-B-C02-B5-B6-ReadOnly-Audit.ps1`（只读审计脚本）、
 `D02-B-C02-B5-B6-ReadOnly-Audit-SelfTest.ps1`（docker 垫片
-13 场景自测）、`backend/tests/test_quant2_d02bc02_b5b6_readonly.py`
+18 场景自测）、`backend/tests/test_quant2_d02bc02_b5b6_readonly.py`
 （抽取脚本 SQL 原文在嵌入式真实 PostgreSQL 执行）。
 
 ## 1. 证据等级（不变）
@@ -69,8 +74,8 @@ SCHEMA_MISSING 并停止该表指标。
 | B5-02/03/04 | legacy 行情表无 basis 列：available 非空、available<trade 日、available<当日 16:00 上海均为 anomaly | sync_service.py:227-253 etf/index 写 available=NULL（默认）；news_routes stock 同理；A02 §2.2 MARKET_CLOSE=16:00 是治理目标非存量合同 | etf/index/stock daily | 15:30 上海实时收盘价 available 可合法早于 16:00；美股指数 trade_date 的 available 在次日上海清晨；无 basis 不可判级 | NO_DATA / OBSERVED / ANOMALY_CANDIDATES（无 hard） |
 | B5-05 | disclosed_on 空值率逐 source 分布；disclosed_on 晚于 fetched 上海日期 = anomaly | models holdings disclosed_on NULL=披露未知；holding_quality_status（sync_service） | holdings | 预告/口径差可使 disclosed_on 晚于抓取日期，无合同禁止 | OBSERVED / ANOMALY_CANDIDATES |
 | B5-06 | D basis 非空 / 已知 basis 空 = hard；FIRST_OBSERVED 类 available≠fetched = **anomaly（本轮降级）**；available<published、fetched<published = anomaly；published 标签、mode/basis 不一致 = anomaly | time_engine.classify_availability（73-97）新摄入 available=fetched；news_service.py:205-214；0011 迁移回填 `available=COALESCE(available,fetched)` 且覆盖 basis | news_items | **0011 回填保留 0011 前已存在的 available 并改标 FIRST 类 basis，存量行 available≠fetched 可合法存在**，故不能硬判；源时钟超前（lag<0）time_engine 已处理降可信度 | OBSERVED / ANOMALY_CANDIDATES / CONTRACT_INCONSISTENCY_FOUND |
-| B5-07 | D basis 非空 / 已知 basis 空 / 孤儿 news_id = hard；FIRST 类 link available≠item.fetched、非持仓 link available≠COALESCE(item.available,item.fetched)、holding link available<disclosed 日零点或 <item.available、valid_from>valid_to = anomaly；holding available>item.fetched 只报分布 | news_service._link（293-318）非持仓继承 item；holding_link_availability（time_engine 151-161）max(新闻,disclosed 上海零点)；_holding_time_validity（340-365）；backfill_legacy_link_availability（195-226）；0009 FK | links join items | link 修复（backfill）后 available=fetched 而 item.available 可能不同；既存 link 重跑不更新（_link exists 返回）；ASSUMED_AVAILABLE_AT 为 E 阶段前 holding link 旧 basis（行业映射报告），语义不可证只计数；valid_from/to 0011 代码从不写，无合同 | OBSERVED / ANOMALY_CANDIDATES / CONTRACT_INCONSISTENCY_FOUND |
-| B5-08 | D basis 非空 / 已知 basis 空 / 孤儿 = hard；eligible 且（signal 空或 ≠available 或 execution/confirm 空）= hard；ineligible 且 signal/execution/confirm 任一非空 = hard；无匹配 fund link、execution 早于 available 上海日期、confirm<execution = anomaly；available>item.fetched 只报分布 | news_impact.compute_fund_impacts（86-157）：eligible 才写 signal=available+execution/confirm，ineligible 全 NULL；available/basis 继承 link；signal_timing（time_engine 117-148） | impacts（0011 新表，唯一写入者为 compute_fund_impacts） | impacts 无 link_id，link 后续被修复而 impact 不更新（existing 直接返回）→ 无匹配 link 可合法；execution 经 weekday-only 日历，日期关系只作 anomaly | NO_DATA（当前 0 行预期）/ OBSERVED / ANOMALY_CANDIDATES / CONTRACT_INCONSISTENCY_FOUND |
+| B5-07 | D basis 非空 / 已知 basis 空 / 孤儿 news_id = hard；FIRST 类 link available≠item.fetched、非持仓 link available≠COALESCE(item.available,item.fetched)、holding link available<disclosed 日零点或 <item.available、valid_from>valid_to = anomaly；holding available>item.fetched 只报分布 | news_service._link（293-318）非持仓继承 item；holding_link_availability（time_engine 151-161）max(新闻,disclosed 上海零点)；_holding_time_validity（340-365）；backfill_legacy_link_availability（195-226）；0009 FK | links join items | link 修复（backfill）后 available=fetched 而 item.available 可能不同；既存 link 重跑不更新（_link exists 返回）；ASSUMED_AVAILABLE_AT 为 E 阶段前 holding link 旧 basis（行业映射报告），语义不可证只计数；其 available 为 NULL 记 `anomaly_assumed_basis_null` 异常候选，**不记 hard**（本轮复核修正：旧版误入 hard_known_basis_null 名单）；valid_from/to 0011 代码从不写，无合同 | OBSERVED / ANOMALY_CANDIDATES / CONTRACT_INCONSISTENCY_FOUND |
+| B5-08 | D basis 非空 / 已知 basis 空（ASSUMED_AVAILABLE_AT 空除外，记 anomaly，语义不可证）/ 孤儿 = hard；eligible 且（signal 空或 ≠available 或 execution/confirm 空）= hard；ineligible 且 signal/execution/confirm 任一非空 = hard；无匹配 fund link、execution 早于 available 上海日期、confirm<execution = anomaly；available>item.fetched 只报分布 | news_impact.compute_fund_impacts（86-157）：eligible 才写 signal=available+execution/confirm，ineligible 全 NULL；available/basis 继承 link；signal_timing（time_engine 117-148） | impacts（0011 新表，唯一写入者为 compute_fund_impacts） | impacts 无 link_id，link 后续被修复而 impact 不更新（existing 直接返回）→ 无匹配 link 可合法；execution 经 weekday-only 日历，日期关系只作 anomaly | NO_DATA（当前 0 行预期）/ OBSERVED / ANOMALY_CANDIDATES / CONTRACT_INCONSISTENCY_FOUND |
 | B6-01 | 日历两表发现事实（存在/缺失、权限） | 0012 迁移建表；2026-12-24 业务库只读日志 public 表清单未显示两表 | 发现查询实测并记录时间 | 当次未发现 ≠ 当前保证；表存在 ≠ 覆盖/权威证明 | OBSERVED（发现事实）/ DISCOVERY_FAILED |
 | B6-02 | 日历覆盖/policy/独立性/特殊交易日 | 无表、无权威准入、R5 未实施、R1–R6 未裁决 | — | — | **BLOCKED**（不因 0011 无表记总体 NOT_APPLICABLE） |
 
@@ -110,53 +115,144 @@ schema/权限/查询失败），NO_DATA 与 BLOCKED 是已定义终态，
 只读事务+30s 超时+ROLLBACK，UTF-8 stdin 安全 argv；
 逐指标状态与 GUID 日志；不读密码、不启停容器。
 
+### 5.1 隔离边界修复（本轮，父提交 8d7e043）
+
+已确认问题：旧 SelfTest 仅把 shim 目录前置 PATH，审计子
+进程自行按 PATH/PATHEXT 解析 `docker`，shim 未命中只能
+事后判定。解析规则：PATH 目录按序走，**同一目录内按
+PATHEXT 顺序**（典型 `.COM;.EXE;.BAT;.CMD;...`），故同
+目录 `docker.exe` 先于 `docker.cmd`；更靠前目录的任意
+`docker.*` 也先于 shim。仅前置 PATH 不能事前证明将执行
+的是 shim。
+
+修复（事前 fail-closed）：
+1. SelfTest 每次启动审计子进程**之前**，用子进程将继承
+   的确切 PATH/PATHEXT 模拟解析，验证结果恰为预期临时
+   shim 绝对路径且类型 batch；不匹配**不启动**审计子
+   进程（以 launch marker 缺失 + shim 调用日志缺失 +
+   审计日志缺失证明未启动）。
+2. 已验证绝对路径经 `-DockerCommandPath` /
+   `-DockerCommandType` 显式传给审计脚本；审计脚本**不做
+   任何 PATH 解析**（无裸名查找），只执行该路径，并复核
+   盘符绝对路径、文件名必须 docker.exe/.cmd/.bat、扩展名
+   与类型一致、拒绝 `%`/引号/UNC/盘符相对路径；每次调用
+   前复核文件长度/mtime 未变，变化即 fail-closed。真实
+   模式的容器标签/working_dir/DB/user/Alembic 0011 身份
+   锁定不变。
+3. 中文/空格路径：batch 调用用 `cmd /c ""<路径>" <参数>"`
+   引号形式，`%`/引号已在校验层拒绝（防 cmd 展开/破
+   引号）；exe 路径经 ProcessStartInfo.FileName 绝对路径
+   启动，参数为白名单安全 token；shim 设 UTF-8 控制台
+   输出，中文 working_dir 标签经 JSON 往返不乱码。
+   SelfTest 文件保持纯 ASCII（PS5.1 无 BOM 按 ANSI 解
+   码），中文目录名由 Unicode 码点构造。
+4. 派生 available_at 硬规则复核：`ASSUMED_AVAILABLE_AT`
+   语义不可证，link/impact 其 available 为 NULL 由 hard
+   降为 `anomaly_assumed_basis_null`；其余 hard 规则与
+   日期/时刻类型逐字段复核无变化（date 与 timestamptz
+   仍显式上海时区转换，无合同关系保持 anomaly /
+   NOT_EVALUATED）。
+
 真实执行（开发环境）：
-- Python 合同/SQL 测试 8 项：静态合同、白名单只读、
-  设计矩阵、SelfTest 场景声明 + 嵌入式真实 PostgreSQL
-  （pgserver，非 Docker、非业务库）种子验证——空表
-  NO_DATA 前提、合法 available>fetched（holding link/
-  impact）、派生 link、UNKNOWN/NULL、上海零点临界、
+- Python 合同/SQL 测试：静态合同、白名单只读、设计矩阵、
+  SelfTest 场景声明、显式路径合同、preflight 顺序、
+  PATH/PATHEXT 解析**模拟**（Python 镜像 Windows 规则，
+  非 PS 执行）+ 嵌入式真实 PostgreSQL（pgserver，非
+  Docker、非业务库）种子验证——空表 NO_DATA 前提、合法
+  available>fetched（holding link/impact）、派生 link、
+  UNKNOWN/NULL、ASSUMED 空值 anomaly、上海零点临界、
   DST 同一时刻、孤儿、eligible/ineligible signal 合同、
-  行情表 anomaly-only。结果见证据包。
+  行情表 anomaly-only。结果与 JUnit 见证据包。
 - 未运行（环境限制，如实标记）：Windows PS5.1 SelfTest
-  13 场景（无 PowerShell）、Docker 验收（无 Docker）、
-  真实业务库 B5/B6（未授权运行）。SelfTest 覆盖合法
-  晚于 fetched、硬不一致、异常候选、缺表、缺列、类型
-  不符、权限不足、发现失败、单指标超时、部分失败保留
-  已观测、容器身份不符、Alembic 不符、空表 NO_DATA +
-  B6 BLOCKED 汇总 PARTIAL。
+  18 场景（无 PowerShell，**NOT_RUN**）、Docker 验收
+  （无 Docker）、真实业务库 B5/B6（未授权运行，
+  **NOT_RUN**）。SelfTest 18 场景 = 原 13（合法晚于
+  fetched、硬不一致、异常候选、缺表、缺列、类型不符、
+  权限不足、发现失败、单指标超时、部分失败保留已观测、
+  容器身份不符、Alembic 不符、空表 NO_DATA + B6 BLOCKED
+  汇总 PARTIAL，断言不降）+ 新增 5：PATH 中真实
+  docker.exe 在 shim 之后仍解析 shim 并只跑 shim、同目录
+  exe 遮蔽 cmd 时 preflight 阻断且审计未启动、非预期
+  docker 路径 preflight 阻断且审计未启动、shim 未命中
+  检测确实触发、中文空格路径全链路。
 
-## 6. 所有者 PS5.1 自测方案与真实运行前审查条件
+## 6. 所有者 PS5.1 自测手册与真实运行前审查条件
 
-自测（不连业务库，垫片模拟；逐条等提示符）：
+硬性隔离规则：
+- **禁止在业务 Compose 目录**（容器
+  `com.docker.compose.project.working_dir` 标签所指目录）
+  内执行 `git checkout` / `reset` / `clean` 或任何改动
+  工作树的操作；该目录只作为 `-ProjectDir` 的**值**
+  传入，脚本文件不得从该目录取、不得在该目录运行 git。
+- 脚本仓库路径与 `-ProjectDir` 必须分开：脚本来自独立
+  clone/worktree，`-ProjectDir` 是容器标签实测值，两者
+  不得混同、不得互相替代。
+- 本手册只做 shim 自测；真实 B5/B6 保持 **NOT_RUN**，
+  自测通过不等于获准跑业务库。
+
+自测步骤（独立 clone，逐条等提示符；路径可换但必须在
+业务 Compose 目录之外；也可用任一非业务 clone 的
+`git worktree add` 建独立 worktree，原则相同）：
 ```powershell
-Set-Location 'C:\Users\曹天赐\lianghua-s023-review'
+Set-Location 'C:\Users\曹天赐'
+git clone <仓库地址> b5b6-review
+Set-Location 'C:\Users\曹天赐\b5b6-review'
 git fetch origin feature/d02-b-c02-authoritative-calendar
-git checkout <新候选SHA>
-powershell -NoProfile -ExecutionPolicy Bypass -File 'C:\Users\曹天赐\lianghua-s023-review\docs\quant\d02\D02-B-C02-B5-B6-ReadOnly-Audit-SelfTest.ps1'
+git checkout <本轮候选完整SHA>
+git rev-parse HEAD
+git status --porcelain
+```
+`rev-parse` 必须等于证据包 `candidate.txt` 的本轮候选
+SHA，`status --porcelain` 必须为空；任一不符即停。再核
+脚本 LF SHA256（checkout 可能 CRLF，须先归一化 LF 再
+哈希，与 candidate.txt 登记值比对）：
+```powershell
+$p='C:\Users\曹天赐\b5b6-review\docs\quant\d02\D02-B-C02-B5-B6-ReadOnly-Audit.ps1'
+$b=[IO.File]::ReadAllBytes($p); $ms=New-Object IO.MemoryStream
+for($i=0;$i -lt $b.Length;$i++){ if($b[$i] -eq 13 -and $i+1 -lt $b.Length -and $b[$i+1] -eq 10){continue}; $ms.WriteByte($b[$i]) }
+$sha=[Security.Cryptography.SHA256]::Create()
+([BitConverter]::ToString($sha.ComputeHash($ms.ToArray()))).Replace('-','').ToLower()
+```
+对 SelfTest 脚本同法核对。两者都与 candidate.txt 一致后
+才运行自测（只跑 shim，不连业务库、不调用真实 docker）：
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File 'C:\Users\曹天赐\b5b6-review\docs\quant\d02\D02-B-C02-B5-B6-ReadOnly-Audit-SelfTest.ps1'
 $LASTEXITCODE
 ```
-期望 `SELFTEST_RESULT=PASS scenarios=13 passed=13 failed=0`
-且 static_failed=0、退出码 0；任一不符即停，回传完整输出，
-不要改参数重试、不要接着跑业务库。
+期望 `SELFTEST_RESULT=PASS scenarios=18 passed=18 failed=0`
+且 static_failed=0、退出码 0；每个启动场景应有
+`preflight=ok`，两个阻断场景应有 `preflight=blocked ...
+audit_not_started=true`。任一不符即停，回传完整输出，
+不要改参数重试、不要接着跑业务库。若本机 PATHEXT 被改
+过（.EXE 不在 .CMD 之前或缺 .CMD），阻断场景预期会变，
+同样停下回传，不要自行改 PATHEXT 凑通过。
 
-真实业务库运行前审查条件（全部满足才可运行）：
-1. 新候选经独立复审（合同矩阵、SQL 白名单、身份锁定）；
-2. 所有者 PS5.1 SelfTest 13/13 + 静态全过并回传输出；
+真实业务库运行前审查条件（全部满足才可运行，本轮均未
+满足到可运行程度）：
+1. 本轮候选经独立复审（合同矩阵、SQL 白名单、身份锁定、
+   隔离边界）；
+2. 所有者 PS5.1 SelfTest 18/18 + 静态全过并回传输出；
 3. 所有者明确批准对业务库执行 B5/B6 只读查询（本轮
-   未批准、未执行）；
-4. 运行命令锁定候选 SHA 与脚本 LF SHA256（证据包给出），
-   -ProjectDir 填容器 working_dir 标签实测值；
+   未批准、未执行，真实 B5/B6 = NOT_RUN）；
+4. 运行命令锁定候选 SHA 与脚本 LF SHA256；在父 shell
+   先解析并人工核对真实 docker.exe 绝对路径
+   （`(Get-Command docker -CommandType Application).Source`
+   应为 Docker Desktop 的 docker.exe），再以
+   `-DockerCommandPath <该绝对路径> -DockerCommandType exe`
+   显式传入审计脚本（脚本自身不解析 PATH）；
+   `-ProjectDir` 填容器 working_dir 标签实测值，脚本
+   路径取独立 clone 内文件；
 5. 日志原件+SHA256 回传归档；结果只登记观测与状态，
    不解除正式研究/模型权重/实盘门禁。
 
-停止条件：身份不符、Alembic 非 0011、发现失败、任一写
-需求、凭据暴露风险、SelfTest 未过——立即停，不改参数
-重试，不迁移/回填/启停容器。
+停止条件：preflight 不匹配、身份不符、Alembic 非 0011、
+发现失败、任一写需求、凭据暴露风险、SelfTest 未过、
+脚本哈希不符——立即停，不改参数重试，不迁移/回填/
+启停容器，不在业务 Compose 目录 checkout/reset。
 
 ## 7. 未解决
 
 最小样本阈值、holding link 日期口径裁决、W1 入口/Docker
 acceptance 原件、B6 迁移与权威准入决策、R1–R6 裁决、
-PS5.1 SelfTest 实测、真实业务库 B5/B6 执行批准。
+PS5.1 SelfTest 18 场景实测（NOT_RUN）、真实业务库 B5/B6 执行批准（NOT_RUN）、本轮候选独立复审。
 总体 CONDITIONAL_PASS，B5/B6 NOT_RUN，门禁不变。
