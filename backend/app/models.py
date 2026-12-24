@@ -1001,12 +1001,13 @@ class Quant2FundCalendarPolicy(Base):
     pause_events: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     evidence_announcement_id: Mapped[str | None] = mapped_column(
         ForeignKey("quant2_calendar_announcements.id", ondelete="RESTRICT"),
-        nullable=True, index=True)
+        nullable=True)
     raw_payload_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
     __table_args__ = (
         UniqueConstraint("fund_code", "version", name="uq_q2_fund_policy_version"),
         Index("ix_q2_fund_policy_pit", "fund_code", "available_at"),
+        Index("ix_quant2_fund_calendar_policies_evidence", "evidence_announcement_id"),
         CheckConstraint("length(fund_code) = 6", name="ck_q2_fund_policy_code_len"),
         CheckConstraint("version > 0", name="ck_q2_fund_policy_version_pos"),
         CheckConstraint("category IN ('OTC','ETF','QDII','MULTI_MARKET','SPECIAL')", name="ck_q2_fund_policy_category"),
