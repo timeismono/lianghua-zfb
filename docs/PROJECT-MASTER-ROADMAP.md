@@ -1,0 +1,125 @@
+# Quant Lab 2.0 项目总路线图
+
+更新：2026-12-24（总负责人接管盘点）
+仓库：timeismono/lianghua-zfb（PUBLIC）
+当前工程分支：`feature/d02-b-c02-authoritative-calendar` @ `ab2b22c`
+main：`a0da1a2`（2026-12-16 后未推进，未经批准不合并）
+
+## 1. 总目标
+
+面向个人基金投资研究的量化系统：合法数据采集 → 可信数据底座
+（PIT/谱系/质量治理）→ 因子与模型研究（样本外/前瞻验证）→
+全市场扫描、评分、组合配置、收益模拟、操作计划、模拟持仓与复盘。
+不接实盘、不自动申赎；所有建议可追溯到数据、计算、模型版本与证据；
+未验证模型决策权重为 0。
+
+## 2. 真实进度（工程 ≠ 数据）
+
+| 阶段 | 工程 | 真实数据 | 证据 |
+|---|---|---|---|
+| Q00–Q03 | 已合并 main，QUANT_ENABLED 默认关 | Chronos 前瞻未证（T+2 available_at 假设）；Qlib 未跑赢零基线 | Q00–Q03 报告 CONDITIONAL_PASS |
+| S00/S01 | 审计/数据中心建成，未合并 | — | S00/S01 报告 |
+| S02/S02.1 | 筛选评分基础 | PARTIAL（13→116 只，Rank IC 0.021 CI 跨零）；387,768 条净值 NOT_ACCESSIBLE | S02/S02.1 报告 |
+| S02.2 | 因子诊断完成 | 否定结论：704 尝试 FDR 无一显著，所有者已接受，评分 EXPERIMENTAL 权重 0 | S02.2 报告 |
+| S02.3 新闻 | 工程建成 | CONDITIONAL；人工标签 0/260；Sina/Tencent 独立性不足；正式封存待批 | s02-3/ 27 文件 |
+| S02.4/A02 | 设计冻结 R1.2（六文件 SHA256 锁定） | A03 前置未满足 | A02-FREEZE-RECORD |
+| D01.2 日历 | 技术封存 tag d01.2-final | R1–R6 未裁决；历史官方覆盖不全 | D01.2 FINAL 三件套 |
+| D02-A 基金/净值 PIT | 技术封存 tag d02-a-final | 覆盖 PARTIAL；幸存者偏差未解；分红完整性未证 | D02-A FINAL 三件套 |
+| B01 指数 | 封存 d02-b01-final | 业务库指数档案/日线 0 | B01 FINAL |
+| B02 ETF | 封存 d02-b02-final | IOPV BLOCKED；业务库 ETF 占位档案 1、日线 0 | B02 FINAL |
+| B03 股票 | 封存 d02-b03-final | 业务库股票日线 0 | B03 FINAL |
+| B04 公司行为 | 封存 d02-b04-final | 300750 偏差 2.34e-5 FAIL 保留 | B04 FINAL |
+| B05 跨源 | 封存 d02-b05-final | 真实 VERIFIED=0 | B05 FINAL+R1/R2/R3 |
+| B06 质量/覆盖 | 封存 d02-b06-final | 覆盖 PARTIAL，分母多处 UNKNOWN | B06 FINAL |
+| C01 研究门禁 | 封存 d02-b-c01-final | 正式研究服务层硬阻断 | C01 FINAL |
+| C02 权威日历 | R1-P1 工程封存 CLOSED（Docker 166/166） | BSE/NASDAQ 2026 证据已取得未准入；NYSE 正文 BLOCKED；日历 UNKNOWN | C02 R1/R1-P1 报告 |
+| B5/B6/B7 业务库审计 | 脚本+SelfTest 实机通过（21/21、静态 33/33） | PARTIAL：净值从未尝试同步、sync_market 两次失败、impacts=0 因 eligible 条件未成立、持仓披露日期全缺、表 42/42 | B7 文档 §6，日志 SHA256 a9e58922…a6 |
+
+收口判定不变：**工程链闭环、数据链未闭环**。门禁：
+DATA_EVIDENCE/HISTORICAL_PIT/FUND_POLICY=PARTIAL，
+AUTHORITATIVE_CALENDAR=UNKNOWN，
+CROSS_SOURCE_VERIFIED/FORMAL_RESEARCH/A03_ML/实盘=BLOCKED。
+
+## 3. 架构与版本基线（三套版本不可混同）
+
+- main 代码 Alembic `0004_quant`；业务库（S023）`0011_quant2_s023e`；
+  D02 工程线单一 head `0025_quant2_d02b06_quality`（25 个 revision）。
+- 后端 FastAPI/SQLAlchemy2/PostgreSQL16/Alembic/Docker Compose；
+  前端 Vue3，Quant Lab 11 个视图，前端测试仅 1 个（风险项）。
+- 分支链：C02 领先 main 104 提交；封存 tag 9 个
+  （d01.2、d02-a、b01–b06、c01）；C02/B5/B6/B7 无 tag。
+- 同步异常：本地 s02-3 落后 origin 2 提交；s02-4 分支无远程、
+  tip 与 origin s02-3 相同（名实不符，待整理，不删分支）。
+- 业务库资产：档案 30,915（code_set_md5
+  4bcfc48dcf04eee7bb9f3b31e4d36f68）、持仓 268（单基金
+  012650）、新闻 40、链接 97；净值/ETF/指数/股票日线/impacts 0。
+- 所有者 PC 经 SSH+Tailscale 由开发代理实机执行
+  PowerShell/Git/Docker（2026-12-24 批准开通）。
+
+## 4. 风险登记（摘要）
+
+1. 数据授权：AKShare 仅限个人研究/采集（2026-12-16 授权），
+   不分发、不绕限流；Tushare stub；其他数据源须逐项核实授权。
+2. 历史 PIT：真实披露时刻证据稀缺，禁止倒填；387,768 条
+   NOT_ACCESSIBLE，不得宣称丢失或可恢复。
+3. 日历：NYSE 正文、BSE/NASDAQ 原件准入、谱系迁移、R1–R6
+   裁决、R5 持久化、R6 抽样任一缺失，B6 保持 BLOCKED。
+4. 跨源：独立第二源为零，VERIFIED 不得制造。
+5. 模型：Qlib/Chronos 有效性未证，权重 0；分钟级无合规源则冻结。
+6. 工程：前端测试薄弱；docs 占比 62%；公开仓库（意图未确认，
+   2026-12-22 扫描无密钥命中）；业务库升级须备份+批准。
+7. 幸存者偏差、商品/行业数据缺失、IOPV、300750 偏差未解。
+
+## 5. 实施路线（依赖顺序）
+
+### P0 正式研究前置
+- C02 续：R5 逐基金政策表迁移（0026，隔离分支实施，
+  不动业务库）→ R1–R4 裁决（所有者）→ BSE/NASDAQ 原件
+  准入与 NYSE 正文 → 谱系迁移 → R6 抽样（所有者批准预算）。
+- C03 跨源闭环：独立第二源选型与授权核实（所有者批准数据源）
+  → 小样本双源比较 → 冲突治理实证。
+- C04 历史 PIT：首次可观察时间持续记录机制上线观察，
+  不倒填历史。
+- S02.3 封存与人工标签 0/260（人工，AI 不得代标）。
+
+### P1 数据扩展
+- C05 ETF 跟踪映射/IOPV；C06 公司行为官方原件；
+  C07 行业指数与历史成分；C08 商品合约/换月/夜盘；
+  C09 覆盖扩容（净值同步首次真实尝试须所有者批准采集范围）。
+- 业务库升级路径：备份 → 隔离演练 → 所有者批准 → 0011→0025+。
+
+### A03 因子研究（前置全齐才启动）
+- A02 五项前置逐项验收；因子注册/面板/标签/Rank IC/ICIR/
+  分组/衰减/换手/成本/Walk-forward；案例对账；评分可解释。
+
+### 模型层
+- Qlib/LightGBM/Chronos 注册、滚动训练、样本外与前瞻验证、
+  漂移监测；未跑赢基准权重保持 0。
+
+### 产品层 S03–S10
+- S03 资金配置（含不可行状态）；S04 收益模拟（联合模拟，
+  禁止中位数相加、禁止承诺收益）；S05/S06 分钟级（无合规源冻结）；
+  S07 操作建议（默认 NO_ACTION，用户确认）；S08 十页面集成；
+  S09 模拟账本与真实账本物理隔离；S10 系统级验收。
+
+## 6. 每阶段验收标准
+
+独立分支、基线锁定、单元+集成+API+DB+PIT+负面+安全+回归测试、
+Docker PostgreSQL 真实约束验收、真实数据小样本验收、证据包
+（日志/JUnit/SHA256 manifest）、失败证据保留、不降低标准过关。
+工程 PASS 不等于数据 PASS；未达标标 BLOCKED/PARTIAL/UNKNOWN。
+
+## 7. 当前 P0 执行项
+
+R5 逐基金日历政策表迁移实施（设计已备
+`D02-B-C02-R1-R5-POLICY-MIGRATION-DESIGN.md`）：0026 迁移、
+append-only、服务层 PIT 选版接线、负面测试、隔离 Docker PG
+验收准备。业务库不升级、不回填、首批政策录入与 R6 联动待批准。
+
+## 8. 最终交付标准
+
+工程（代码/迁移/测试/部署/灾备/文档）、数据（合法源/明确分母/
+时间准确/质量可追踪/历史可复现/PIT 有效/冲突治理）、研究
+（筛选有效/因子可复现/样本合格/样本外+前瞻验证/真实成本回测）、
+产品（十页面/接口/流程/模拟账户/建议可追溯/异常完备/稳定运行）
+全部满足才宣布交付；未达能力如实标注，不降标准。
