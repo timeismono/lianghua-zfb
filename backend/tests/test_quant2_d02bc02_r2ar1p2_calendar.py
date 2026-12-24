@@ -375,6 +375,13 @@ def test_c02r2ar1p2_ps_selftest_thirteen_scenarios_contract():
         "shim_wrong_resolution_fail_closed",
         "shim_type_mismatch_fail_closed",
         "chinese_space_user_profile_path",
+        "alembic_0010_complete",
+        "alembic_0010_missing_holdings_column",
+        "alembic_0011_complete",
+        "alembic_0011_missing_impacts_table",
+        "alembic_0011_missing_column",
+        "alembic_expected_narrowing_mismatch",
+        "alembic_expected_unknown_rejected",
         "log_unique_rapid_concurrent")
     for name in scenarios:
         assert f'"{name}"' in selftest, name
@@ -503,18 +510,20 @@ def test_c02r2ar1p2_ps_selftest_thirteen_scenarios_contract():
                   "probe_here_string_double_quoted_negative",
                   "probe_output_encoding_utf8_first",
                   "probe_utf8_chinese_space_path_roundtrip",
-                  "entry_scenario_static_lock_27_51",
+                  "entry_scenario_static_lock_34_52",
+                  "main_alembic_allowed_set_contract",
                   "Test-ForbiddenProbeTransport",
                   "Test-ProbeHereStringLiteral"):
         assert token in selftest, token
     # Static count lock: 17 automatic-variable iterations
-    # plus 34 named checks = 51 (36 source occurrences,
-    # entry checks duplicated in the missing-entry branch).
+    # plus 35 named checks = 52 (37 source occurrences,
+    # entry checks duplicated in the missing-entry branch;
+    # +1 alembic allow-set contract check).
     import re as _re2
     _named = _re2.findall(r'Add-StaticCheck "([^"]+)"',
                           selftest)
-    assert len(_named) == 36 and len(set(_named)) == 34
-    assert 17 + len(set(_named)) == 51
+    assert len(_named) == 37 and len(set(_named)) == 35
+    assert 17 + len(set(_named)) == 52
     # Extract the here-string probe and execute the transport
     # contract in Python: UTF-16LE Base64 round-trips exactly,
     # the encoded form is one argv-safe token, and inside the
@@ -641,25 +650,25 @@ def test_c02r2ar1p2_ps_selftest_thirteen_scenarios_contract():
     assert entry.count("Finish-Entry $true") == 1
     assert entry.index("preflight log manifest SHA256") < \
         entry.index("Finish-Entry $true")
-    # Entry locks the denominator: exactly 27 scenarios,
-    # 27 passed, 51 static checks, and the scenario name
+    # Entry locks the denominator: exactly 34 scenarios,
+    # 34 passed, 52 static checks, and the scenario name
     # set in child output exactly equals the locked set,
     # so a deleted/renamed scenario or static check can
     # never pass by shrinking the total.
-    for token in ("selftest scenarios exactly 27",
-                  "selftest passed exactly 27",
-                  "selftest static_checks exactly 51",
-                  "selftest scenario lines exactly 27",
-                  "selftest scenario names unique 27",
+    for token in ("selftest scenarios exactly 34",
+                  "selftest passed exactly 34",
+                  "selftest static_checks exactly 52",
+                  "selftest scenario lines exactly 34",
+                  "selftest scenario names unique 34",
                   "selftest scenario name set exactly "
-                  "locked 27",
+                  "locked 34",
                   "selftest scenario result PASS lines "
-                  "exactly 27",
-                  "selftest_scenario_names_locked=27"):
+                  "exactly 34",
+                  "selftest_scenario_names_locked=34"):
         assert token in entry, token
     for name in scenarios:
         assert f'"{name}"' in entry, name
-    assert entry.index("selftest scenarios exactly 27") < \
+    assert entry.index("selftest scenarios exactly 34") < \
         entry.index('$preflight = Invoke-EntryChild')
     # Owner-PC aea1a494 shim_bad_exec_argv: cmd.exe batch
     # parameter delimiters are space, tab, comma, semicolon
@@ -971,22 +980,43 @@ def test_c02r2ar1p2_ps_selftest_thirteen_scenarios_contract():
     assert _classify(_discover_sql + _count_sql) == (
         "ambiguous", "none", 8)
 
+    _allowed = {"0009_quant2_s023", "0010_quant2_s023d",
+                "0011_quant2_s023e"}
+
     def _status(identity_ok=True, missing_req=(),
                 alembic="0009_quant2_s023", missing_col=(),
-                sql_fail=False, timeout=False):
+                sql_fail=False, timeout=False,
+                expected_alembic=""):
         if sql_fail or timeout:
             return "QUERY_FAILED"
         if not identity_ok:
             return "IDENTITY_MISMATCH"
         if missing_req:
             return "SCHEMA_MISMATCH"
-        if alembic != "0009_quant2_s023":
+        if alembic not in _allowed:
+            return "VERSION_MISMATCH"
+        if expected_alembic and alembic != expected_alembic:
             return "VERSION_MISMATCH"
         if missing_col:
             return "SCHEMA_MISMATCH"
         return "VERIFIED_READONLY"
 
     assert _status() == "VERIFIED_READONLY"
+    assert _status(alembic="0010_quant2_s023d") == \
+        "VERIFIED_READONLY"
+    assert _status(alembic="0011_quant2_s023e",
+                   expected_alembic="0011_quant2_s023e") == \
+        "VERIFIED_READONLY"
+    assert _status(alembic="0009_quant2_s023",
+                   expected_alembic="0011_quant2_s023e") == \
+        "VERSION_MISMATCH"
+    assert _status(alembic="0011_quant2_s023e",
+                   missing_col=("quant2_news_fund_impacts",)) == \
+        "SCHEMA_MISMATCH"
+    assert _status(
+        alembic="0011_quant2_s023e",
+        missing_col=("quant2_news_items.ingestion_mode",)) == \
+        "SCHEMA_MISMATCH"
     assert _status(alembic="9999_unknown_revision") == \
         "VERSION_MISMATCH"
     assert _status(missing_col=("quant2_funds.code",)) == \
@@ -996,6 +1026,28 @@ def test_c02r2ar1p2_ps_selftest_thirteen_scenarios_contract():
     assert _status(sql_fail=True) == "QUERY_FAILED"
     assert _status(timeout=True) == "QUERY_FAILED"
     assert _status(identity_ok=False) == "IDENTITY_MISMATCH"
+    # Alembic allow-set contract in main: three allowed
+    # versions with cumulative 0010/0011 schema (migration
+    # source: holdings 4 cols; news fetch/items/events cols;
+    # impacts table), expanded discovery, narrowing-only
+    # -ExpectedAlembic, no stale 0009 single default.
+    for _token in ("0009_quant2_s023", "0010_quant2_s023d",
+                   "0011_quant2_s023e",
+                   "quant2_news_fund_impacts",
+                   "raw_security_code", "security_id",
+                   "available_at_basis", "ingestion_mode",
+                   "retry_count", "failure_reason",
+                   "direction", "intensity",
+                   "allowed_alembic_set=",
+                   "expected_alembic_not_in_allowed_set",
+                   "missing_version_contract_tables=",
+                   "missing_version_contract_columns=",
+                   "'quant2_news_fund_impacts'",
+                   "'quant2_news_fetch_runs'",
+                   "'quant2_news_events'"):
+        assert _token in main, _token
+    assert 'ExpectedAlembic = "0009_quant2_s023"' not in main
+    assert 'ExpectedAlembic = ""' in main
     # Owner-PC 4e61e348: scenarios=27 passed=25 failed=2
     # static_checks=51. sql_query_failed and sql_timeout
     # each had only identity_row_count=0 expected=1, with
@@ -1068,8 +1120,18 @@ def test_c02r2ar1p2_ps_selftest_thirteen_scenarios_contract():
         "inspect_json_invalid": "no_sql",
         "chinese_space_user_profile_path":
             "all_sql_returned",
+        "alembic_0010_complete": "all_sql_returned",
+        "alembic_0010_missing_holdings_column":
+            "all_sql_returned",
+        "alembic_0011_complete": "all_sql_returned",
+        "alembic_0011_missing_impacts_table":
+            "all_sql_returned",
+        "alembic_0011_missing_column": "all_sql_returned",
+        "alembic_expected_narrowing_mismatch":
+            "all_sql_returned",
+        "alembic_expected_unknown_rejected": "no_sql",
     }
-    assert selftest.count('-SqlOutcome "') == 22
+    assert selftest.count('-SqlOutcome "') == 29
     # Exact returned identity rows for mismatch stops;
     # no_sql/failure/timeout declare the empty row.
     assert '-ExpectedIdentityRow ' \
@@ -1078,9 +1140,9 @@ def test_c02r2ar1p2_ps_selftest_thirteen_scenarios_contract():
         '"IDENTITY|other_db|other_user"' in selftest
     _scenario_section = selftest[
         selftest.index('[void](Run-Scenario "unique_correct"'):
-        selftest.index("# 27 log uniqueness")]
+        selftest.index("# 34 log uniqueness")]
     assert _scenario_section.count(
-        '-ExpectedIdentityRow ""') == 10
+        '-ExpectedIdentityRow ""') == 11
     # Executed equivalent-logic simulation of the outcome
     # contract (development evidence only, never a
     # Windows/PS5.1 run): old call-count inference fails

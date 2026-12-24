@@ -99,6 +99,13 @@
 # - The work root itself contains Chinese characters and a
 #   space, so the shim path, project paths and log paths all
 #   exercise the owner-profile path shape in every scenario.
+# Alembic allow-set contract: default rows stay at the
+# legacy 0009 base contract; dedicated scenarios prove
+# 0010/0011 complete cumulative schema VERIFIED, 0010
+# missing a holdings column, 0011 missing the impacts
+# table and 0011 missing a news column SCHEMA_MISMATCH,
+# and unknown 9999 VERSION_MISMATCH (retained). A version
+# string alone never verifies.
 # Simulated JSON is UTF-8 without BOM, as real docker inspect
 # emits. ASCII only in this file.
 param(
@@ -307,6 +314,64 @@ function Reset-Rows {
     "COUNT|quant2_funds|30915", "COUNT|quant2_fund_nav|0",
     "COUNT|quant2_fund_holdings|268", "COUNT|quant2_news_items|40",
     "COUNT|quant2_news_entity_links|97",
+    "FUNDS_DETAIL|distinct_code=30915|missing_name=0")
+}
+function Get-Holdings0010ColumnRows {
+  return ,@(
+    "COLUMN|quant2_fund_holdings|raw_security_code",
+    "COLUMN|quant2_fund_holdings|market",
+    "COLUMN|quant2_fund_holdings|exchange",
+    "COLUMN|quant2_fund_holdings|security_id")
+}
+function Get-DiscoverRows0010 {
+  $rows = @(
+    "TABLE|alembic_version", "TABLE|quant2_fund_holdings",
+    "TABLE|quant2_fund_nav", "TABLE|quant2_funds",
+    "TABLE|quant2_news_entity_links", "TABLE|quant2_news_items",
+    "COLUMN|quant2_funds|code", "COLUMN|quant2_funds|name")
+  $rows = $rows + (Get-Holdings0010ColumnRows)
+  return ,$rows
+}
+function Get-DiscoverRows0011 {
+  $rows = Get-DiscoverRows0010
+  $rows = $rows + @(
+    "TABLE|quant2_news_events",
+    "TABLE|quant2_news_fetch_runs",
+    "TABLE|quant2_news_fund_impacts",
+    "COLUMN|quant2_news_items|available_at_basis",
+    "COLUMN|quant2_news_items|ingestion_mode",
+    "COLUMN|quant2_news_fetch_runs|retry_count",
+    "COLUMN|quant2_news_fetch_runs|failure_reason",
+    "COLUMN|quant2_news_events|direction",
+    "COLUMN|quant2_news_events|intensity",
+    "COLUMN|quant2_news_fund_impacts|id",
+    "COLUMN|quant2_news_fund_impacts|news_id",
+    "COLUMN|quant2_news_fund_impacts|fund_code",
+    "COLUMN|quant2_news_fund_impacts|security_id",
+    "COLUMN|quant2_news_fund_impacts|industry",
+    "COLUMN|quant2_news_fund_impacts|direction",
+    "COLUMN|quant2_news_fund_impacts|impact_score",
+    "COLUMN|quant2_news_fund_impacts|confidence",
+    "COLUMN|quant2_news_fund_impacts|signal_eligible",
+    "COLUMN|quant2_news_fund_impacts|components",
+    "COLUMN|quant2_news_fund_impacts|signal_created_at",
+    "COLUMN|quant2_news_fund_impacts|available_at",
+    "COLUMN|quant2_news_fund_impacts|available_at_basis",
+    "COLUMN|quant2_news_fund_impacts|execution_date",
+    "COLUMN|quant2_news_fund_impacts|confirm_date",
+    "COLUMN|quant2_news_fund_impacts|calendar_basis",
+    "COLUMN|quant2_news_fund_impacts|model_name",
+    "COLUMN|quant2_news_fund_impacts|model_version",
+    "COLUMN|quant2_news_fund_impacts|created_at")
+  return ,$rows
+}
+function Write-CountRows($AlembicVersion) {
+  Write-Rows "count.txt" @(
+    "DB_SIZE|10 MB", ("ALEMBIC|" + $AlembicVersion),
+    "COUNT|quant2_funds|30915", "COUNT|quant2_fund_nav|0",
+    "COUNT|quant2_fund_holdings|268", "COUNT|quant2_news_items|40",
+    "COUNT|quant2_news_entity_links|97",
+    "COUNT|quant2_news_fund_impacts|0",
     "FUNDS_DETAIL|distinct_code=30915|missing_name=0")
 }
 function Quote-NativeArg([string]$Arg) {
@@ -1532,7 +1597,91 @@ Write-Inspect "idprofile" $Good "postgres:16" $true `
 [void](Run-Scenario "chinese_space_user_profile_path" `
   $ProfileProjDir "VERIFIED_READONLY" 0 $Good 5 `
   -SqlOutcome "all_sql_returned")
-# 27 log uniqueness: rapid sequential + concurrent main runs
+# 27 alembic 0010 complete cumulative schema verified
+Reset-Rows
+Write-Rows "discover.txt" (Get-DiscoverRows0010)
+Write-CountRows "0010_quant2_s023d"
+$env:SHIM_ID_LIST = "idgood"
+Write-Inspect "idgood" $Good "postgres:16" $true `
+  "lianghua-s023" "db" $ProjDir
+[void](Run-Scenario "alembic_0010_complete" $ProjDir `
+  "VERIFIED_READONLY" 0 $Good 5 `
+  "alembic_contract=0010_quant2_s023d" `
+  -SqlOutcome "all_sql_returned")
+# 28 alembic 0010 missing holdings.market column: the
+# version string alone never verifies
+Reset-Rows
+$rows0010Missing = @(Get-DiscoverRows0010 |
+  Where-Object {
+    $_ -ne "COLUMN|quant2_fund_holdings|market" })
+Write-Rows "discover.txt" $rows0010Missing
+Write-CountRows "0010_quant2_s023d"
+$env:SHIM_ID_LIST = "idgood"
+[void](Run-Scenario "alembic_0010_missing_holdings_column" `
+  $ProjDir `
+  "SCHEMA_MISMATCH" 2 $Good 5 `
+  "quant2_fund_holdings.market" `
+  -SqlOutcome "all_sql_returned")
+# 29 alembic 0011 complete cumulative schema verified,
+# narrowed explicitly to the business DB baseline
+Reset-Rows
+Write-Rows "discover.txt" (Get-DiscoverRows0011)
+Write-CountRows "0011_quant2_s023e"
+$env:SHIM_ID_LIST = "idgood"
+[void](Run-Scenario "alembic_0011_complete" $ProjDir `
+  "VERIFIED_READONLY" 0 $Good 5 `
+  "alembic_contract=0011_quant2_s023e" "pfm" `
+  "private_fund_manager" `
+  @("-ExpectedAlembic", "0011_quant2_s023e") `
+  -SqlOutcome "all_sql_returned")
+# 30 alembic 0011 missing impacts table
+Reset-Rows
+$rows0011NoImpacts = @(Get-DiscoverRows0011 |
+  Where-Object {
+    $_ -ne "TABLE|quant2_news_fund_impacts" -and
+    -not $_.StartsWith(
+      "COLUMN|quant2_news_fund_impacts|") })
+Write-Rows "discover.txt" $rows0011NoImpacts
+Write-CountRows "0011_quant2_s023e"
+$env:SHIM_ID_LIST = "idgood"
+[void](Run-Scenario "alembic_0011_missing_impacts_table" `
+  $ProjDir `
+  "SCHEMA_MISMATCH" 2 $Good 5 `
+  "missing_version_contract_tables=" `
+  -SqlOutcome "all_sql_returned")
+# 31 alembic 0011 missing news ingestion_mode column
+Reset-Rows
+$rows0011MissingCol = @(Get-DiscoverRows0011 |
+  Where-Object {
+    $_ -ne "COLUMN|quant2_news_items|ingestion_mode" })
+Write-Rows "discover.txt" $rows0011MissingCol
+Write-CountRows "0011_quant2_s023e"
+$env:SHIM_ID_LIST = "idgood"
+[void](Run-Scenario "alembic_0011_missing_column" `
+  $ProjDir "SCHEMA_MISMATCH" 2 $Good 5 `
+  "quant2_news_items.ingestion_mode" `
+  -SqlOutcome "all_sql_returned")
+# 32 narrowing mismatch: allowed 0009 actual vs explicit
+# 0011 expectation is VERSION_MISMATCH, never verified
+Reset-Rows
+$env:SHIM_ID_LIST = "idgood"
+[void](Run-Scenario "alembic_expected_narrowing_mismatch" `
+  $ProjDir "VERSION_MISMATCH" 2 $Good 5 `
+  "expected_alembic=0011_quant2_s023e" "pfm" `
+  "private_fund_manager" `
+  @("-ExpectedAlembic", "0011_quant2_s023e") `
+  -SqlOutcome "all_sql_returned")
+# 33 unknown expected version can never widen the allow
+# set: rejected before any docker exec
+Reset-Rows
+$env:SHIM_ID_LIST = "idgood"
+[void](Run-Scenario "alembic_expected_unknown_rejected" `
+  $ProjDir "VERSION_MISMATCH" 2 "" 0 `
+  "expected_alembic_not_in_allowed_set" "pfm" `
+  "private_fund_manager" `
+  @("-ExpectedAlembic", "9999_unknown_revision") `
+  -SqlOutcome "no_sql" -ExpectedIdentityRow "")
+# 34 log uniqueness: rapid sequential + concurrent main runs
 # get distinct GUID log paths, each with its own status, and
 # earlier logs stay unchanged
 Reset-Rows
@@ -1592,7 +1741,7 @@ Add-StaticCheck "main_safe_argv_whitelist" `
    $mainText.Contains("unsafe_docker_argument_rejected"))
 # Returned-row outcome contract, EXECUTED here on
 # synthetic examples and folded into the next check so
-# the locked static total stays 51. Positives: all SQL
+# the locked static total was 51 before the alembic contract check made it 52. Positives: all SQL
 # returned, identity-only mismatch, no SQL, SQL failure
 # and SQL timeout each pass with their own markers.
 # Negatives must all be rejected: success with zero or
@@ -1754,7 +1903,7 @@ Add-StaticCheck "main_unique_status_guard" `
    $mainText.Contains("unexpected_exception"))
 $selfText = Get-Content -LiteralPath $PSCommandPath -Raw
 # Shim argv contract folded into this check so the locked
-# static total stays 51: cmd batch delimiters include
+# static total note (52 with alembic contract check): cmd batch delimiters include
 # equals, so the shim must check the split ON_ERROR_STOP
 # name/value tokens at %~6/%~7, -At at %~8, -U at %~9,
 # shift exactly four times, report a fixed bad-argv reason
@@ -1997,6 +2146,34 @@ Add-StaticCheck "main_log_name_guid_unique" `
   ($mainText.Contains('[System.Guid]::NewGuid()') -and
    -not $mainText.Contains(
      '("business-db-readonly-" + $Stamp + ".log")'))
+# Alembic allow-set contract in the main script: all three
+# allowed versions, cumulative 0010/0011 tables/columns,
+# unknown-version and narrowing rejection tokens, expanded
+# discovery table list, and no stale single-version default.
+Add-StaticCheck "main_alembic_allowed_set_contract" `
+  ($mainText.Contains("0009_quant2_s023") -and
+   $mainText.Contains("0010_quant2_s023d") -and
+   $mainText.Contains("0011_quant2_s023e") -and
+   $mainText.Contains("quant2_news_fund_impacts") -and
+   $mainText.Contains("available_at_basis") -and
+   $mainText.Contains("ingestion_mode") -and
+   $mainText.Contains("raw_security_code") -and
+   $mainText.Contains("security_id") -and
+   $mainText.Contains("retry_count") -and
+   $mainText.Contains("failure_reason") -and
+   $mainText.Contains("intensity") -and
+   $mainText.Contains("allowed_alembic_set=") -and
+   $mainText.Contains(
+     "expected_alembic_not_in_allowed_set") -and
+   $mainText.Contains("missing_version_contract_tables=") -and
+   $mainText.Contains(
+     "missing_version_contract_columns=") -and
+   $mainText.Contains("'quant2_news_fund_impacts'") -and
+   $mainText.Contains("'quant2_news_fetch_runs'") -and
+   $mainText.Contains("'quant2_news_events'") -and
+   $mainText.Contains('if ($versionContract.Tables)') -and
+   -not $mainText.Contains(
+     ('ExpectedAlembic = ' + '"0009_quant2_s023"')))
 $entryPath = Join-Path $PSScriptRoot `
   "D02-B-C02-W1-Acceptance-Entry.ps1"
 if (Test-Path -LiteralPath $entryPath) {
@@ -2006,17 +2183,18 @@ if (Test-Path -LiteralPath $entryPath) {
      $entryText.Contains("W1_ENTRY_FAIL") -and
      $entryText.Contains("SELFTEST_RESULT=PASS") -and
      $entryText.Contains("D02BC02_DOCKER_POSTGRESQL_PREFLIGHT_PASS"))
-  Add-StaticCheck "entry_scenario_static_lock_27_51" `
-    ($entryText.Contains("selftest scenarios exactly 27") -and
-     $entryText.Contains("selftest passed exactly 27") -and
-     $entryText.Contains("selftest static_checks exactly 51") -and
+  Add-StaticCheck "entry_scenario_static_lock_34_52" `
+    ($entryText.Contains("selftest scenarios exactly 34") -and
+     $entryText.Contains("selftest passed exactly 34") -and
+     $entryText.Contains("selftest static_checks exactly 52") -and
      $entryText.Contains(
-       "selftest scenario name set exactly locked 27") -and
+       "selftest scenario name set exactly locked 34") -and
      $entryText.Contains("unique_correct") -and
+     $entryText.Contains("alembic_0011_complete") -and
      $entryText.Contains("log_unique_rapid_concurrent"))
 } else {
   Add-StaticCheck "entry_gated_pass_marker" $false
-  Add-StaticCheck "entry_scenario_static_lock_27_51" $false
+  Add-StaticCheck "entry_scenario_static_lock_34_52" $false
 }
 Write-Host ("automatic_variable_static_check " +
   $(if ($script:StaticFailCount -eq 0) { "PASS" } else { "FAIL" }) +

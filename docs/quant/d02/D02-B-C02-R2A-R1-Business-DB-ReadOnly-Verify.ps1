@@ -56,6 +56,28 @@
 # never prints credentials (.env is not read, compose config is
 # not dumped).
 #
+# Alembic version contract (owner business DB measured
+# 0011_quant2_s023e vs the stale 0009 expectation,
+# VERSION_MISMATCH exit 2, counts 30915/0/268/40/97):
+# the expected version is an EXPLICIT ALLOW SET with a
+# per-version schema contract, never a bare string swap.
+# Migration chain is linear and additive (source-checked):
+# 0009_quant2_s023 creates the news tables; 0010 adds
+# quant2_fund_holdings raw_security_code/market/exchange/
+# security_id; 0011 adds quant2_news_fetch_runs
+# retry_count/failure_reason, quant2_news_items
+# available_at_basis/ingestion_mode, quant2_news_events
+# direction/intensity and creates
+# quant2_news_fund_impacts. None of 0010/0011 touches
+# quant2_funds/quant2_fund_nav. Each allowed version must
+# prove its cumulative added tables/columns exist in the
+# discovery rows; a version row claiming 0011 without the
+# 0011 schema is SCHEMA_MISMATCH, and any version outside
+# the allow set is VERSION_MISMATCH. -ExpectedAlembic may
+# only NARROW the set to one allowed version (the business
+# DB acceptance run locks 0011_quant2_s023e); it can never
+# widen the set to an unknown version.
+#
 # Final status is explicit (P1-04), never an unconditional
 # success marker, and printed exactly once:
 #   VERIFIED_READONLY | NOT_ACCESSIBLE | IDENTITY_MISMATCH |
@@ -70,13 +92,57 @@ param(
   [string]$ComposeService = "db",
   [string]$ExpectedDatabase = "private_fund_manager",
   [string]$ExpectedUser = "pfm",
-  [string]$ExpectedAlembic = "0009_quant2_s023",
+  [string]$ExpectedAlembic = "",
   [int]$DockerTimeoutSec = 90
 )
 $ErrorActionPreference = "Stop"
 # docker inspect emits UTF-8 JSON; decode it as such so Chinese
 # working_dir labels (owner profile path) compare correctly.
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
+# Per-version cumulative schema contract (see header).
+# 0009 keeps the legacy base contract (required tables +
+# funds.code/name; optional asset tables absent = PARTIAL,
+# never VERIFIED). 0010/0011 additionally require every
+# table/column their migrations added, cumulatively.
+$script:AlembicContracts = @{
+  "0009_quant2_s023" = @{
+    Tables = @()
+    Columns = @{}
+  }
+  "0010_quant2_s023d" = @{
+    Tables = @()
+    Columns = @{
+      "quant2_fund_holdings" = @(
+        "raw_security_code", "market", "exchange",
+        "security_id")
+    }
+  }
+  "0011_quant2_s023e" = @{
+    Tables = @("quant2_news_fund_impacts")
+    Columns = @{
+      "quant2_fund_holdings" = @(
+        "raw_security_code", "market", "exchange",
+        "security_id")
+      "quant2_news_items" = @(
+        "available_at_basis", "ingestion_mode")
+      "quant2_news_fetch_runs" = @(
+        "retry_count", "failure_reason")
+      "quant2_news_events" = @(
+        "direction", "intensity")
+      "quant2_news_fund_impacts" = @(
+        "id", "news_id", "fund_code", "security_id",
+        "industry", "direction", "impact_score",
+        "confidence", "signal_eligible", "components",
+        "signal_created_at", "available_at",
+        "available_at_basis", "execution_date",
+        "confirm_date", "calendar_basis", "model_name",
+        "model_version", "created_at")
+    }
+  }
+}
+$script:AllowedAlembic = @(
+  "0009_quant2_s023", "0010_quant2_s023d",
+  "0011_quant2_s023e")
 
 if (-not $ProjectDir) {
   $ProjectDir = Join-Path $env:USERPROFILE "lianghua-s023-review"
@@ -269,8 +335,20 @@ Log-Line ("powershell_version=" + $PSVersionTable.PSVersion.ToString())
 Log-Line ("expected_project=" + $ComposeProject +
           " expected_service=" + $ComposeService)
 Log-Line ("expected_database=" + $ExpectedDatabase +
-          " expected_user=" + $ExpectedUser +
-          " expected_alembic=" + $ExpectedAlembic)
+          " expected_user=" + $ExpectedUser)
+Log-Line ("allowed_alembic_set=" +
+          ($script:AllowedAlembic -join ","))
+Log-Line ("expected_alembic=" +
+          $(if ($ExpectedAlembic) { $ExpectedAlembic }
+            else { "any_allowed" }))
+if ($ExpectedAlembic -and
+    -not $script:AlembicContracts.ContainsKey(
+      $ExpectedAlembic)) {
+  Finish "VERSION_MISMATCH" `
+    ("expected_alembic_not_in_allowed_set expected_alembic=" +
+     $ExpectedAlembic +
+     " do_not_migrate_from_this_script") 2
+}
 if ($DockerTimeoutSec -lt 5 -or $DockerTimeoutSec -gt 600) {
   Finish "NOT_ACCESSIBLE" "invalid_docker_timeout" 2
 }
@@ -458,7 +536,9 @@ SELECT 'COLUMN|' || table_name || '|' || column_name
  WHERE table_schema = 'public'
    AND table_name IN ('quant2_funds','quant2_fund_nav',
      'quant2_fund_holdings','quant2_news_items',
-     'quant2_news_entity_links','alembic_version')
+     'quant2_news_entity_links','alembic_version',
+     'quant2_news_fund_impacts','quant2_news_fetch_runs',
+     'quant2_news_events')
  ORDER BY table_name, ordinal_position;
 ROLLBACK;
 "@
@@ -502,7 +582,8 @@ if ($tableSet.ContainsKey("alembic_version")) {
 foreach ($tableName in @("quant2_funds", "quant2_fund_nav",
                          "quant2_fund_holdings",
                          "quant2_news_items",
-                         "quant2_news_entity_links")) {
+                         "quant2_news_entity_links",
+                         "quant2_news_fund_impacts")) {
   if ($tableSet.ContainsKey($tableName)) {
     $countQueries += ("SELECT 'COUNT|" + $tableName +
                       "|' || count(*) FROM " + $tableName + ";")
@@ -531,7 +612,8 @@ foreach ($rowLine in $countRows) {
     $actualAlembic = $fields[1]
   }
 }
-Log-Line ("REFERENCE alembic=" + $ExpectedAlembic +
+Log-Line ("REFERENCE allowed_alembic=" +
+          ($script:AllowedAlembic -join ",") +
           " funds_unique=30915 nav=0 (reported, compare only)")
 
 # ---- 4. Explicit final status (never unconditional) ----
@@ -539,11 +621,59 @@ if ($missingRequired.Count -gt 0) {
   Finish "SCHEMA_MISMATCH" `
     ("missing_required_tables=" + ($missingRequired -join ",")) 2
 }
-if ($actualAlembic -ne $ExpectedAlembic) {
+if (-not $script:AlembicContracts.ContainsKey(
+      $actualAlembic)) {
+  Finish "VERSION_MISMATCH" `
+    ("actual_alembic=" + $actualAlembic +
+     " allowed_alembic_set=" +
+     ($script:AllowedAlembic -join ",") +
+     " do_not_migrate_from_this_script") 2
+}
+if ($ExpectedAlembic -and
+    $actualAlembic -ne $ExpectedAlembic) {
   Finish "VERSION_MISMATCH" `
     ("actual_alembic=" + $actualAlembic +
      " expected_alembic=" + $ExpectedAlembic +
      " do_not_migrate_from_this_script") 2
+}
+Log-Line ("alembic_contract=" + $actualAlembic)
+$versionContract = $script:AlembicContracts[$actualAlembic]
+# Guard empty/single-element array unrolling: an empty
+# Tables list must stay empty, never become one $null
+# pipeline item (ContainsKey($null) would throw).
+$contractTables = @()
+if ($versionContract.Tables) {
+  $contractTables = @($versionContract.Tables)
+}
+$missingContractTables = @($contractTables |
+  Where-Object { -not $tableSet.ContainsKey($_) })
+if ($missingContractTables.Count -gt 0) {
+  Finish "SCHEMA_MISMATCH" `
+    ("missing_version_contract_tables=" +
+     ($missingContractTables -join ",") +
+     " alembic=" + $actualAlembic) 2
+}
+$missingContractColumns = @()
+foreach ($contractTable in $versionContract.Columns.Keys) {
+  $contractColumns = @()
+  if ($versionContract.Columns[$contractTable]) {
+    $contractColumns =
+      @($versionContract.Columns[$contractTable])
+  }
+  foreach ($contractColumn in $contractColumns) {
+    if (-not $columnSet.ContainsKey($contractTable) -or
+        -not $columnSet[$contractTable].ContainsKey(
+          $contractColumn)) {
+      $missingContractColumns +=
+        ($contractTable + "." + $contractColumn)
+    }
+  }
+}
+if ($missingContractColumns.Count -gt 0) {
+  Finish "SCHEMA_MISMATCH" `
+    ("missing_version_contract_columns=" +
+     (($missingContractColumns | Sort-Object) -join ",") +
+     " alembic=" + $actualAlembic) 2
 }
 $missingColumns = @()
 if ($tableSet.ContainsKey("quant2_funds")) {

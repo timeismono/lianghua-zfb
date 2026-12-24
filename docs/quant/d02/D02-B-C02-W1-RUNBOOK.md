@@ -76,3 +76,49 @@ verified_present_on_failure、sql_timeout_elapsed_
 out_of_bounds 或标记缺失类，原样回传该 scenario
 行与日志全文，不要改断言凑 PASS。停独立复审，
 复审通过前勿跑入口。
+
+## VERSION_MISMATCH 适配轮（业务库 0011，独立候选）
+
+所有者实测业务库 Alembic `0011_quant2_s023e` vs 旧预期
+`0009_quant2_s023`，退出 2，计数 30915/0/268/40/97，
+处置正确。适配：预期版本改为显式允许集
+{0009_quant2_s023, 0010_quant2_s023d,
+0011_quant2_s023e}，各带累积 schema 合同（迁移源码
+核对：0010 给 holdings 加 raw_security_code/market/
+exchange/security_id；0011 给 news_fetch_runs 加
+retry_count/failure_reason、news_items 加
+available_at_basis/ingestion_mode、news_events 加
+direction/intensity 并新建 quant2_news_fund_impacts
+19 列；两者不触碰 funds/nav）。版本行与实际 schema
+不一致（缺表/缺列）= SCHEMA_MISMATCH，未知版本仍
+VERSION_MISMATCH；`-ExpectedAlembic` 只能收窄到允许集
+内单一版本，不能扩到未知版本。发现查询表清单扩展
+impacts/fetch_runs/events，impacts 存在时计数。
+只读/身份/超时/退出码不变；业务代码/迁移/main 不动。
+
+复测顺序（新候选，1481539 的 SelfTest/Docker/业务库
+证据不转移，须全部重跑）：
+
+1. 一键入口（锁定参数同前，交付消息给实值）：期望
+   `SELFTEST_RESULT=PASS scenarios=34 passed=34 failed=0 static_checks=52 static_failed=0`
+   （27 旧场景 + 7 alembic 场景：0010 完整、0010 缺
+   holdings 列、0011 完整、0011 缺 impacts 表、0011
+   缺列、收窄不符、未知期望拒绝；静态 51+1 alembic
+   合同检查；入口锁 34 名集/52 静态）。
+2. Docker 217 全量：同一 Docker 验收脚本不带
+   `-PreflightOnly`；217 节点清单零增删，manifest 由
+   候选 git 文件哈希生成，含三脚本新哈希；成功标志
+   ACCEPTANCE_PASS + JUnit 217/217 + 清理通过。
+3. 业务库只读核验（收窄锁定 0011，PS5.1 一块）：
+
+```powershell
+Set-Location 'C:\Users\曹天赐\lianghua-s023-review'
+powershell -NoProfile -ExecutionPolicy Bypass -File '.\docs\quant\d02\D02-B-C02-R2A-R1-Business-DB-ReadOnly-Verify.ps1' -ExpectedAlembic '0011_quant2_s023e'
+```
+
+成功标志：`alembic_contract=0011_quant2_s023e` +
+`BUSINESS_DB_AUDIT_STATUS=VERIFIED_READONLY` + 退出 0
++ 日志（含 allowed_alembic_set、TABLE/COLUMN 发现、
+计数）。失败保留日志停审，不改参数、不迁移、不启动
+服务。available_at/PIT/日历适用性仍不在脚本覆盖内，
+NOT_RUN；387,768 仍 NOT_ACCESSIBLE。

@@ -15,10 +15,12 @@
 #      logged and bound by the candidate lock above.
 #   5. SelfTest child: exit code 0, child stderr empty, and
 #      exactly one SELFTEST_RESULT=PASS summary locked to
-#      exactly 27 scenarios, 27 passed, 51 static checks
+#      exactly 34 scenarios, 34 passed, 52 static checks
 #      and zero failures, with the scenario name set in
 #      the child output exactly equal to the locked
-#      27-name set below. A deleted or renamed scenario
+#      34-name set below (27 prior + 7 alembic allow-set
+#      contract scenarios; 51 prior static checks + 1
+#      alembic contract check). A deleted or renamed scenario
 #      or static check can never pass by shrinking the
 #      denominator.
 #   6. Docker acceptance -PreflightOnly child: exit code 0,
@@ -273,12 +275,12 @@ function Invoke-W1AcceptanceEntry {
   $scenarioTotal = [int]$summaryMatch.Groups[1].Value
   $scenarioPassed = [int]$summaryMatch.Groups[2].Value
   $staticTotal = [int]$summaryMatch.Groups[3].Value
-  Assert-Entry ($scenarioTotal -eq 27) `
-    "selftest scenarios exactly 27"
-  Assert-Entry ($scenarioPassed -eq 27) `
-    "selftest passed exactly 27"
-  Assert-Entry ($staticTotal -eq 51) `
-    "selftest static_checks exactly 51"
+  Assert-Entry ($scenarioTotal -eq 34) `
+    "selftest scenarios exactly 34"
+  Assert-Entry ($scenarioPassed -eq 34) `
+    "selftest passed exactly 34"
+  Assert-Entry ($staticTotal -eq 52) `
+    "selftest static_checks exactly 52"
   $expectedScenarioNames = @(
     "unique_correct", "unique_wrong", "multiple_postgres",
     "business_container_stopped", "working_dir_mismatch",
@@ -294,27 +296,34 @@ function Invoke-W1AcceptanceEntry {
     "shim_wrong_resolution_fail_closed",
     "shim_type_mismatch_fail_closed",
     "chinese_space_user_profile_path",
+    "alembic_0010_complete",
+    "alembic_0010_missing_holdings_column",
+    "alembic_0011_complete",
+    "alembic_0011_missing_impacts_table",
+    "alembic_0011_missing_column",
+    "alembic_expected_narrowing_mismatch",
+    "alembic_expected_unknown_rejected",
     "log_unique_rapid_concurrent")
   $scenarioNameMatches = [regex]::Matches($selfTest.StdOut,
     '(?m)^scenario=([a-z0-9_]+) ')
   $actualScenarioNames = @($scenarioNameMatches |
     ForEach-Object { $_.Groups[1].Value })
-  Assert-Entry ($actualScenarioNames.Count -eq 27) `
-    "selftest scenario lines exactly 27"
+  Assert-Entry ($actualScenarioNames.Count -eq 34) `
+    "selftest scenario lines exactly 34"
   Assert-Entry (@($actualScenarioNames |
-    Select-Object -Unique).Count -eq 27) `
-    "selftest scenario names unique 27"
+    Select-Object -Unique).Count -eq 34) `
+    "selftest scenario names unique 34"
   Assert-Entry ((@($actualScenarioNames | Sort-Object) `
       -join "`n") -eq
     (@($expectedScenarioNames | Sort-Object) -join "`n")) `
-    "selftest scenario name set exactly locked 27"
+    "selftest scenario name set exactly locked 34"
   Assert-Entry (([regex]::Matches($selfTest.StdOut,
     '(?m)^scenario=[a-z0-9_]+ .* result=PASS\r?$')).Count `
-    -eq 27) "selftest scenario result PASS lines exactly 27"
+    -eq 34) "selftest scenario result PASS lines exactly 34"
   Log-Line ("selftest_scenarios=" + $scenarioTotal +
     " selftest_passed=" + $scenarioPassed +
     " selftest_static_checks=" + $staticTotal +
-    " selftest_scenario_names_locked=27")
+    " selftest_scenario_names_locked=34")
   $preflight = Invoke-EntryChild "preflight" $powershellExe @(
     "-NoProfile", "-ExecutionPolicy", "Bypass",
     "-File", $dockerScript,

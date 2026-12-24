@@ -92,3 +92,19 @@ Windows/Docker 验收 NOT_RUN。
 
 结论不变：开发侧 CONDITIONAL_PASS，停独立复审；
 Windows/Docker 验收 NOT_RUN。
+
+## VERSION_MISMATCH 适配轮（业务库 0011，独立候选）
+
+| # | 验收项 | 证据 | 状态 |
+|---|---|---|---|
+| V1 | 允许集 {0009,0010,0011} 累积 schema 合同（迁移源码逐列核对），未知版本 VERSION_MISMATCH | Verify 脚本合同表 + 静态审计逐列对账 | 开发 PASS / Win NOT_RUN |
+| V2 | 0011 缺 impacts 表/缺列 SCHEMA_MISMATCH，版本字符串不单独证明 | SelfTest 新场景期望 + 合同节点模型 | 开发 PASS / Win NOT_RUN |
+| V3 | -ExpectedAlembic 只收窄不扩集；收窄不符/未知期望 VERSION_MISMATCH | SelfTest 两场景 + 静态 token | 开发 PASS / Win NOT_RUN |
+| V4 | 场景 34/34、静态 52、入口名集锁同步；217 节点零增删，manifest 含三脚本新哈希 | 入口锁 + 节点差集 + manifest 清单核 | PASS（静态） |
+| V5 | C02 Python 合同 83（折入既有节点，无新增） | pytest 83 passed + JUnit（证据包） | PASS（开发） |
+| W7 | 所有者 PS5.1 入口复测（期望 scenarios=34 passed=34 static_checks=52） | 待回传 | **NOT_RUN** |
+| W8 | Docker 217 全量重跑（新候选 manifest） | 待回传 | **NOT_RUN** |
+| W9 | 业务库只读核验 -ExpectedAlembic 0011 重跑 | 待回传日志 | **NOT_RUN** |
+
+1481539 的 SelfTest/Docker 证据不转移到本候选；
+结论 CONDITIONAL_PASS（开发侧），停独立复审。

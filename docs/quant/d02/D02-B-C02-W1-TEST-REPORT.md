@@ -174,3 +174,28 @@ identity_row_count=0 expected=1。修复前后断言：
 
 开发 PASS 不替代所有者 Windows/Docker 验收；
 结论 CONDITIONAL_PASS（开发侧），停独立复审。
+
+## VERSION_MISMATCH 适配轮（业务库 0011，独立候选）
+
+设计依据：迁移链线性纯增量。0009 建 news 表；
+0010 holdings 加 raw_security_code/market/exchange/
+security_id；0011 news_fetch_runs 加 retry_count/
+failure_reason、news_items 加 available_at_basis/
+ingestion_mode、news_events 加 direction/intensity，
+新建 quant2_news_fund_impacts（19 列）；funds/nav
+未触碰。故允许集 {0009,0010,0011} 各带累积合同，
+而非仅改字符串到 0011；业务库验收命令以
+-ExpectedAlembic 0011 收窄锁定基线，旧版本 VERIFIED
+只证明该版本合同，不冒充业务基线通过。
+
+| 项目 | 源码静态 | 开发运行 | Win PS5.1 动态 |
+|---|---|---|---|
+| 合同逐列对账（0010 4 列、0011 6 列+impacts 19 列，迁移源码提取比对脚本与 SelfTest 行） | PASS | 静态审计脚本 PASS | **NOT_RUN** |
+| 新场景 7（0010 完整/缺列、0011 完整/缺表/缺列、收窄不符、未知期望拒绝）+ 9999 保留 | 34 名集入口锁 | 合同节点 outcome 映射全表 | **NOT_RUN**（期望 scenarios=34 passed=34 static_checks=52） |
+| C02 专项 9 文件 | — | **83 passed** / 0 failed（JUnit 见证据包；无新增节点） | — |
+| 217 节点差集 / manifest | removed=∅、added=∅、217 唯一；三脚本在 manifest 清单 3 处以上，哈希随候选更新 | — | Docker 217 **NOT_RUN** |
+| 业务库只读（0011 收窄） | runbook 命令 | — | **NOT_RUN** |
+
+开发 PASS 不替代所有者 Windows/Docker/业务库验收；
+1481539 证据不转移。结论 CONDITIONAL_PASS
+（开发侧），停独立复审。
