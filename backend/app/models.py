@@ -2322,3 +2322,108 @@ class SimOrder(Base):
         CheckConstraint("nav IS NULL OR nav > 0", name="ck_sim_order_nav"),
         CheckConstraint("confirm_date > trade_date", name="ck_sim_order_t1"),
     )
+
+
+# --- C07 industry classification / historical constituents ---
+class Quant2IndustryClassification(Base):
+    """Versioned industry classification scheme registration (C07).
+
+    available_at NULL = D-grade, never PIT-visible. A current
+    snapshot must never be backfilled as historical constituents;
+    historical claims require HISTORICAL_EVIDENCE + evidence_ref.
+    """
+    __tablename__ = "quant2_industry_classifications"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    scheme: Mapped[str] = mapped_column(String(80), nullable=False)
+    version: Mapped[str] = mapped_column(String(40), nullable=False)
+    source: Mapped[str] = mapped_column(String(120), nullable=False)
+    basis: Mapped[str] = mapped_column(String(24), nullable=False)
+    effective_from: Mapped[date] = mapped_column(Date, nullable=False)
+    effective_to: Mapped[date | None] = mapped_column(Date, nullable=True)
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    available_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    evidence_ref: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    raw_payload_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    __table_args__ = (
+        UniqueConstraint("scheme", "version", name="uq_q2_ind_class_scheme_version"),
+        Index("ix_q2_ind_class_pit", "scheme", "available_at"),
+        CheckConstraint("basis IN ('HISTORICAL_EVIDENCE','CURRENT_SNAPSHOT')", name="ck_q2_ind_class_basis"),
+        CheckConstraint("effective_to IS NULL OR effective_to >= effective_from", name="ck_q2_ind_class_effective"),
+        CheckConstraint("length(trim(scheme)) > 0 AND length(trim(version)) > 0 AND length(trim(source)) > 0", name="ck_q2_ind_class_identity"),
+        CheckConstraint("raw_payload_hash IS NULL OR length(raw_payload_hash) = 64", name="ck_q2_ind_class_hash"),
+        CheckConstraint("basis <> 'HISTORICAL_EVIDENCE' OR (evidence_ref IS NOT NULL AND length(trim(evidence_ref)) > 0)", name="ck_q2_ind_class_hist_evidence"),
+    )
+
+
+class Quant2IndustryConstituent(Base):
+    """One security's industry membership under a classification
+    version, with its own effective interval and available_at."""
+    __tablename__ = "quant2_industry_constituents"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    classification_id: Mapped[str] = mapped_column(
+        ForeignKey("quant2_industry_classifications.id", ondelete="RESTRICT"), nullable=False)
+    industry_code: Mapped[str] = mapped_column(String(40), nullable=False)
+    security_id: Mapped[str] = mapped_column(String(40), nullable=False)
+    weight: Mapped[Decimal | None] = mapped_column(Numeric(12, 8), nullable=True)
+    effective_from: Mapped[date] = mapped_column(Date, nullable=False)
+    effective_to: Mapped[date | None] = mapped_column(Date, nullable=True)
+    available_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    __table_args__ = (
+        UniqueConstraint("classification_id", "industry_code", "security_id", "effective_from",
+                         name="uq_q2_ind_constituent"),
+        Index("ix_q2_ind_constituent_pit", "classification_id", "industry_code", "available_at"),
+        CheckConstraint("effective_to IS NULL OR effective_to >= effective_from", name="ck_q2_ind_const_effective"),
+        CheckConstraint("weight IS NULL OR (weight >= 0 AND weight <= 1)", name="ck_q2_ind_const_weight"),
+        CheckConstraint("length(trim(industry_code)) > 0 AND length(trim(security_id)) > 0", name="ck_q2_ind_const_identity"),
+    )
+
+
+# --- C08 commodity contract / rollover governance ---
+class Quant2CommodityContract(Base):
+    """Registered commodity futures contract (C08). No registered
+    contract = explicit MISSING, never inferred from product names."""
+    __tablename__ = "quant2_commodity_contracts"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    exchange: Mapped[str] = mapped_column(String(20), nullable=False)
+    product_code: Mapped[str] = mapped_column(String(20), nullable=False)
+    contract_code: Mapped[str] = mapped_column(String(30), nullable=False)
+    delivery_month: Mapped[str] = mapped_column(String(7), nullable=False)
+    listed_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    last_trade_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    night_session: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    source: Mapped[str] = mapped_column(String(120), nullable=False)
+    evidence_ref: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    available_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    __table_args__ = (
+        UniqueConstraint("exchange", "contract_code", name="uq_q2_cmdty_contract"),
+        Index("ix_q2_cmdty_contract_product", "exchange", "product_code", "available_at"),
+        CheckConstraint("length(delivery_month) = 7", name="ck_q2_cmdty_delivery_month"),
+        CheckConstraint("last_trade_date IS NULL OR listed_date IS NULL OR last_trade_date >= listed_date", name="ck_q2_cmdty_dates"),
+        CheckConstraint("length(trim(exchange)) > 0 AND length(trim(product_code)) > 0 AND length(trim(contract_code)) > 0 AND length(trim(source)) > 0", name="ck_q2_cmdty_identity"),
+    )
+
+
+class Quant2CommodityRollover(Base):
+    """Main-contract rollover evidence (C08). Rollover without
+    evidence_ref is refused; no evidence = BLOCKED, never guessed
+    from volume/open-interest heuristics at query time."""
+    __tablename__ = "quant2_commodity_rollovers"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    exchange: Mapped[str] = mapped_column(String(20), nullable=False)
+    product_code: Mapped[str] = mapped_column(String(20), nullable=False)
+    from_contract: Mapped[str] = mapped_column(String(30), nullable=False)
+    to_contract: Mapped[str] = mapped_column(String(30), nullable=False)
+    effective_date: Mapped[date] = mapped_column(Date, nullable=False)
+    rule: Mapped[str] = mapped_column(String(200), nullable=False)
+    evidence_ref: Mapped[str] = mapped_column(String(500), nullable=False)
+    available_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    __table_args__ = (
+        UniqueConstraint("exchange", "product_code", "effective_date", name="uq_q2_cmdty_rollover"),
+        Index("ix_q2_cmdty_rollover_pit", "exchange", "product_code", "available_at"),
+        CheckConstraint("from_contract <> to_contract", name="ck_q2_cmdty_rollover_change"),
+        CheckConstraint("length(trim(evidence_ref)) > 0 AND length(trim(rule)) > 0", name="ck_q2_cmdty_rollover_evidence"),
+    )

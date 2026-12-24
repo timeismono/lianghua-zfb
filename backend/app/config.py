@@ -83,6 +83,14 @@ class Settings(BaseSettings):
     # Mapping evidence itself lives in B02 tables; IOPV stays BLOCKED
     # (no governed intraday source) regardless of this switch.
     quant2_etf_tracking_enabled: bool = False
+    # C07 industry classification / historical constituents: default
+    # off. No evidence = UNKNOWN; current snapshots never backfill
+    # history regardless of this switch.
+    quant2_industry_enabled: bool = False
+    # C08 commodity contract / rollover governance: default off.
+    # No registered contract = MISSING; rollover without evidence
+    # stays BLOCKED regardless of this switch.
+    quant2_commodity_enabled: bool = False
 
 
 settings = Settings()

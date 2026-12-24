@@ -212,7 +212,7 @@ def test_s09_migration_head_and_nonempty_downgrade_blocked(tmp_path):
             cwd=backend, env=env, capture_output=True, text=True)
 
     assert run("upgrade", "head").returncode == 0
-    assert "0029_quant2_s09_sim_owner" in run("current").stdout
+    assert "0030_quant2_c07_c08_industry_commodity" in run("current").stdout
     assert run("heads").stdout.count("(head)") == 1
     import sqlite3
     con = sqlite3.connect(tmp_path / "s09.db")
@@ -283,7 +283,7 @@ def test_s09_migration_0029_owner_column_and_existing_rows_refused(tmp_path):
     con.execute("DELETE FROM sim_accounts")
     con.commit(); con.close()
     assert run("upgrade", "head").returncode == 0
-    assert "0029_quant2_s09_sim_owner" in run("current").stdout
+    assert "0030_quant2_c07_c08_industry_commodity" in run("current").stdout
     assert run("heads").stdout.count("(head)") == 1
     con = sqlite3.connect(tmp_path / "s09o.db")
     cols = {r[1]: r for r in con.execute("PRAGMA table_info(sim_accounts)")}

@@ -102,7 +102,16 @@ CROSS_SOURCE_VERIFIED/FORMAL_RESEARCH/A03_ML/实盘=BLOCKED。
   含价格/净值数据等级、IOPV 显式 BLOCKED 状态、开关
   quant2_etf_tracking_enabled 默认关；真实映射覆盖仍 PARTIAL，
   IOPV 无受治理盘中源维持 BLOCKED）；C06 公司行为官方原件；
-  C07 行业指数与历史成分；C08 商品合约/换月/夜盘；
+  C07 行业分类/历史成分工程层已实施（0030 迁移：分类版本
+  登记 scheme/version/source/available_at、历史成分 PIT 选版
+  严格 available_at<cutoff、无证据 UNKNOWN、CURRENT_SNAPSHOT
+  回填历史拒绝、HISTORICAL_EVIDENCE 须证据引用、开关
+  quant2_industry_enabled 默认关；真实行业数据仍未采集，
+  行业状态 UNKNOWN）；C08 商品合约治理工程层已实施（0030：
+  合约登记、换月证据强制（无证据 BLOCKED）、夜盘归属
+  （交易日判定仍 UNKNOWN 待权威日历）、无合约显式 MISSING、
+  开关 quant2_commodity_enabled 默认关；真实商品数据仍
+  MISSING）；
   C09 覆盖扩容（净值同步首次真实尝试须所有者批准采集范围）。
 - 业务库升级路径：备份 → 隔离演练 → 所有者批准 → 0011→0025+。
 

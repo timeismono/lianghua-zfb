@@ -44,7 +44,7 @@ param(
   [string]$ProjectDir = (Join-Path $env:USERPROFILE "lianghua-s023-review"),
   [string]$PgImage = "postgres:16",
   [string]$ExpectedGitSha = "",
-  [string]$ExpectedHead = "0029_quant2_s09_sim_owner",
+  [string]$ExpectedHead = "0030_quant2_c07_c08_industry_commodity",
   [string]$ExpectedScriptSha256 = "",
   [switch]$PreflightOnly
 )
@@ -829,10 +829,16 @@ function Build-Manifest {
                       "backend/tests/test_quant2_d02bc02_r5_fund_policy.py",
                       "backend/alembic/versions/0028_quant2_s09_sim_ledger.py",
                       "backend/alembic/versions/0029_quant2_s09_sim_owner.py",
+                      "backend/alembic/versions/0030_quant2_c07_c08_industry_commodity.py",
+                      "backend/app/quant2/services/industry_commodity_service.py",
+                      "backend/tests/test_quant2_c07_c08_industry_commodity.py",
                       "backend/tests/test_quant2_c04_observation_log.py",
                       "backend/tests/test_quant2_c04_observation_wiring.py",
                       "backend/alembic/versions/0028_quant2_s09_sim_ledger.py",
                       "backend/alembic/versions/0029_quant2_s09_sim_owner.py",
+                      "backend/alembic/versions/0030_quant2_c07_c08_industry_commodity.py",
+                      "backend/app/quant2/services/industry_commodity_service.py",
+                      "backend/tests/test_quant2_c07_c08_industry_commodity.py",
                       "backend/tests/test_quant2_s09_sim_ledger.py",
                       "backend/pyproject.toml",
                       "backend/requirements-dev.txt",
@@ -1130,7 +1136,7 @@ function Assert-CandidateLock {
   # Missing or malformed expectations fail closed in both modes.
   Assert-True ($ExpectedGitSha -match '^[0-9a-fA-F]{40}$') "ExpectedGitSha is a full 40-hex commit SHA"
   Assert-True ($ExpectedScriptSha256 -match '^[0-9a-fA-F]{64}$') "ExpectedScriptSha256 is a full 64-hex SHA256"
-  Assert-True ($ExpectedHead -eq "0029_quant2_s09_sim_owner") "ExpectedHead is exactly 0029_quant2_s09_sim_owner"
+  Assert-True ($ExpectedHead -eq "0030_quant2_c07_c08_industry_commodity") "ExpectedHead is exactly 0030_quant2_c07_c08_industry_commodity"
   $head = Invoke-Native "candidate git HEAD" "git" @("-C", $ProjectDir, "rev-parse", "HEAD")
   $actualGitSha = $head.StdOut.Trim().ToLower()
   Log-Line ("candidate_git_sha=" + $actualGitSha)
@@ -1178,6 +1184,9 @@ try {
                      "backend/tests/test_quant2_d02bc02_r5_fund_policy.py",
                      "backend/alembic/versions/0028_quant2_s09_sim_ledger.py",
                       "backend/alembic/versions/0029_quant2_s09_sim_owner.py",
+                      "backend/alembic/versions/0030_quant2_c07_c08_industry_commodity.py",
+                      "backend/app/quant2/services/industry_commodity_service.py",
+                      "backend/tests/test_quant2_c07_c08_industry_commodity.py",
                      "backend/tests/test_quant2_c04_observation_log.py",
                      "backend/tests/test_quant2_c04_observation_wiring.py")) {
     Assert-True (Test-Path (Join-Path $ProjectDir $rel)) `
