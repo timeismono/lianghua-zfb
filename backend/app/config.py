@@ -69,6 +69,9 @@ class Settings(BaseSettings):
     # S03 capital allocation engine: default off, computation only,
     # never places orders or touches holdings.
     quant2_allocation_enabled: bool = False
+    # S04 return scenario simulation: default off, joint bootstrap
+    # over caller-supplied history, never a return promise.
+    quant2_simulation_enabled: bool = False
 
 
 settings = Settings()

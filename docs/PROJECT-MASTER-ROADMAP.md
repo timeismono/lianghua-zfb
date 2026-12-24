@@ -112,8 +112,12 @@ CROSS_SOURCE_VERIFIED/FORMAL_RESEARCH/A03_ML/实盘=BLOCKED。
 ### 产品层 S03–S10
 - S03 资金配置引擎已实施（2026-12-24，allocation_service：
   确定性贪心+约束投影、INFEASIBLE 不强行产出、D级/过期拒绝、
-  开关 quant2_allocation_enabled 默认关，未接 API/页面）；S04 收益模拟（联合模拟，
-  禁止中位数相加、禁止承诺收益）；S05/S06 分钟级（无合规源冻结）；
+  开关 quant2_allocation_enabled 默认关，未接 API/页面）；S04 收益情景模拟
+  已实施（2026-12-24，simulation_service：按日期整行联合 Bootstrap 保留
+  相关性、禁止逐基金独立采样与中位数相加、7/30/90/180/365 分位/回撤/
+  波动/费后/情景表、确定性种子、样本不足 INSUFFICIENT_SAMPLE 不产出、
+  D级整单拒绝、开关 quant2_simulation_enabled 默认关，未接 API/页面，
+  非收益承诺）；S05/S06 分钟级（无合规源冻结）；
   S07 操作建议（默认 NO_ACTION，用户确认）；S08 十页面集成；
   S09 模拟账本与真实账本物理隔离；S10 系统级验收。
 
