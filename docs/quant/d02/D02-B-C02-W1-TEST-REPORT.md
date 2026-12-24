@@ -121,3 +121,28 @@ psql=1、env_args=0、stdin 块=0；日志 4/4 唯一，
 
 开发 PASS 不替代所有者 Windows/Docker 验收；
 结论 CONDITIONAL_PASS（开发侧），停独立复审。
+
+## 实机失败修复轮（入口 aebc7b3，SQL 误分类）
+
+所有者实机：`scenarios=27 passed=17 failed=10
+static_checks=51 static_failed=0`（unique 等
+VERSION_MISMATCH exec5/psql3；9999 未打印；缺列
+提前 VERSION；sql_stderr 第三次 IDENTITY 行；
+log 四唯一状态错）。根因：计数 SQL 含
+current_database() 被旧垫片首匹配误判 identity。
+
+证据三列分列，互不替代：
+
+| 项目 | 源码静态 | 开发运行 | Win PS5.1 动态 |
+|---|---|---|---|
+| 根因对账（三完整 SQL/标记/current 含否/旧分支返回；11 到达−1=10 失败） | PASS | 合成模拟保存 sql-1/2/3 + 旧分类 identity.txt 复现 | 实机失败已证（aebc7b3） |
+| 独有标记分类（DB_SIZE/IDENTITY/information_schema.tables 恰一，零/多 exit8） | PASS（垫片行序 + 静态折入，旧 needle 缺席） | 模拟三类正确、计数含 current 仍 count、unknown/ambiguous 拒绝 | **NOT_RUN** |
+| harness 逐 SQL 断言（类序/完整块只读 timeout ROLLBACK/恰一标记/IDENTITY 恰一/DB_SIZE·ALEMBIC·COUNT） | PASS | 合同节点内等价模拟 | **NOT_RUN** |
+| 状态反例（9999 VERSION 打印/缺列 SCHEMA/stderr VERIFIED/失败·超时 QUERY_FAILED/四日志唯一旧不变） | PASS（既有场景期望不变） | 模拟状态序全对 | **NOT_RUN** |
+| 上轮参数检查保留（equals 拆 token/四 SHIFT/reason/stdin 错误） | PASS（行序断言不变） | 合同节点 | **NOT_RUN** |
+| C02 专项 9 文件单轮 | — | 见证据包日志/JUnit（无新增节点） | — |
+| 场景/静态计数 | 27 场景唯一、静态 51 不变 | 静态审计 PASS | **NOT_RUN**（期望 `scenarios=27 passed=27 failed=0 static_checks=51 static_failed=0`） |
+| 217 节点差集 | removed=∅、added=∅、217 唯一 | — | Docker 217 **NOT_RUN** |
+
+开发 PASS 不替代所有者 Windows/Docker 验收；
+结论 CONDITIONAL_PASS（开发侧），停独立复审。

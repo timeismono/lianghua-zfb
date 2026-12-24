@@ -241,3 +241,64 @@ W1「argv 无引号」不变量，且真实 docker.exe 路径
 下游场景（hang/stderr/fail 分支在 stdin 读取之后）
 修复后首次可达，须所有者实测逐项确认，不假定同因
 已全解。停独立复审。
+
+## 实机失败修复轮（入口 aebc7b3，SQL 误分类）
+
+所有者实机 Win PS5.1：`scenarios=27 passed=17
+failed=10 static_checks=51 static_failed=0`。unique 等
+预期 VERIFIED_READONLY 实际 VERSION_MISMATCH（exec=5、
+psql=3）；alembic_version_mismatch 未打印
+9999_unknown_revision；required_column_missing 预期
+SCHEMA_MISMATCH 实际提前 VERSION_MISMATCH；
+sql_stderr_on_success 第三次 psql 输出
+IDENTITY|private_fund_manager|pfm 而非 ALEMBIC/COUNT；
+log_unique 四日志唯一但状态错。
+
+### 逐项对账（确定结论，非推测）
+
+主脚本三次 psql SQL（完整文本见证据包 sql-1/2/3，
+合成无凭据）：
+
+| # | SQL | 独有标记 | 含 current_database | 旧垫片分支/返回 |
+|---|---|---|---|---|
+| 1 | identity | `'IDENTITY\|'` | 是（current_database()） | dident / identity.txt ✓ |
+| 2 | discover | information_schema.tables | 否 | ddisc / discover.txt ✓ |
+| 3 | count | `'DB_SIZE\|'` | **是**（pg_database_size(current_database())） | **dident / identity.txt ✗** |
+
+旧垫片顺序：先 `findstr current_database` → dident，
+再 information_schema → ddisc，否则 count。计数 SQL
+第一行 DB_SIZE 查询含 current_database()，故第三次
+psql 恒返回 identity 行。主脚本解析计数行得
+actual_alembic 为空，状态序 missing_required →
+VERSION → missing_columns，故：本应 VERIFIED 的场景
+全 VERSION；9999 永不打印（count.txt 未被读）；
+缺列场景在列检查前被 VERSION 截断；stderr 场景
+第三次输出 IDENTITY 行；日志场景四跑同错（日志
+唯一性本身成立）。到达计数 SQL 的场景共 11 个，
+唯一通过的是 required_table_missing（SCHEMA 检查
+在 VERSION 之前），11−1=10，与实机 failed=10 逐项
+吻合。真实 docker/psql 不受影响：错在 SelfTest
+垫片分类，主 SQL 文本未改（仅加合同注释）。
+
+修复：三类互斥独有标记分类——count `'DB_SIZE|'`
+（计数 SQL 首查恒有）、identity `'IDENTITY|'`、
+discover information_schema.tables；恰一标记命中
+才返回对应文件，零/多标记 fail-closed（exit 8，
+固定 token shim_sql_class_unknown/ambiguous）。
+垫片在 stderr/hang/fail 分支之前记录每调用
+sql_class/return_file（sql_class_all.txt），完整
+SQL 仍逐块记录 stdin_all。harness 逐场景核：类序
+identity→discover→count、每完整 SQL 块只读
+BEGIN/statement_timeout/ROLLBACK + 恰一独有标记 +
+类序、计数块含 current_database() 仍须 count、
+IDENTITY 行恰一、第三次 psql 须 DB_SIZE/ALEMBIC/
+COUNT 行。由此错误版本打印 9999、缺列达 SCHEMA、
+stderr 成功 VERIFIED、SQL 失败/超时各自
+QUERY_FAILED、四日志不同且旧不变均由既有 27
+场景直接断言，不跳删弱退出。静态 51/27 名集/
+217/manifest 不变（断言折入既有检查与合同节点）。
+
+证据边界：本 VM 无 Windows/PS5.1，动态 NOT_RUN。
+开发证据为合成等价模拟（保存每完整 SQL、旧/新
+命中分支与返回文件）+ Python 合同节点 + 静态
+审计，不冒充实机。停独立复审。

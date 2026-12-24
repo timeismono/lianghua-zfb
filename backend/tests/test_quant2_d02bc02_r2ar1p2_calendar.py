@@ -808,6 +808,195 @@ def test_c02r2ar1p2_ps_selftest_thirteen_scenarios_contract():
                           '"ON_ERROR_STOP=1"')):
         assert _shim_psql(_mut, joined=False)[0] == "BAD", _mut
 
+    # Owner-PC aebc7b3 SQL misclassification: scenarios=27
+    # passed=17 failed=10 static_checks=51. The shim
+    # classified stdin by first match on current_database,
+    # but the count SQL contains pg_database_size(
+    # current_database()), so the third psql call returned
+    # identity.txt instead of count.txt: actual_alembic
+    # stayed empty and every count-reaching scenario ended
+    # VERSION_MISMATCH (unique etc. expected VERIFIED;
+    # 9999_unknown_revision never printed; required column
+    # hit VERSION before SCHEMA; sql_stderr third output
+    # was IDENTITY|...; log scenario status wrong). The
+    # only count-reaching pass was required_table_missing,
+    # whose SCHEMA check precedes the version check --
+    # 11 reaching minus that one equals the 10 failures.
+    # Fix: disjoint unique markers from the SQL output
+    # literals, exactly one must match, zero/multiple
+    # fail closed, class/return recorded per psql call
+    # before stderr/hang/fail branches. Real docker and
+    # the main SQL texts are unchanged (comment only).
+    assert 'findstr /C:\\"current_database\\"' not in selftest
+    assert "goto dident" not in selftest
+    assert "goto ddisc" not in selftest
+    _class_seq = (
+        '"set `"SHIM_SQL_CLASS=unknown`""',
+        '"set `"SHIM_SQL_RETURN=none`""',
+        "\"findstr /C:`\"'DB_SIZE|'`\" "
+        "`\"%SHIM_DIR%\\stdin.txt`\" >nul\"",
+        '"if errorlevel 1 goto dsqlidentcheck"',
+        '"set `"SHIM_SQL_CLASS=count`""',
+        '"set `"SHIM_SQL_RETURN=count.txt`""',
+        '":dsqlidentcheck"',
+        "\"findstr /C:`\"'IDENTITY|'`\" "
+        "`\"%SHIM_DIR%\\stdin.txt`\" >nul\"",
+        '"if errorlevel 1 goto dsqldisccheck"',
+        '"if not `"%SHIM_SQL_CLASS%`"==`"unknown`" '
+        'goto dsqlambiguous"',
+        '"set `"SHIM_SQL_CLASS=identity`""',
+        '"set `"SHIM_SQL_RETURN=identity.txt`""',
+        '":dsqldisccheck"',
+        "\"findstr /C:`\"information_schema.tables`\" "
+        "`\"%SHIM_DIR%\\stdin.txt`\" >nul\"",
+        '"if errorlevel 1 goto dsqlclassdone"',
+        '"if not `"%SHIM_SQL_CLASS%`"==`"unknown`" '
+        'goto dsqlambiguous"',
+        '"set `"SHIM_SQL_CLASS=discover`""',
+        '"set `"SHIM_SQL_RETURN=discover.txt`""',
+        '":dsqlclassdone"',
+        '"if `"%SHIM_SQL_CLASS%`"==`"unknown`" '
+        'goto dsqlunknown"',
+        '"echo sql_class=%SHIM_SQL_CLASS% '
+        'return_file=%SHIM_SQL_RETURN%>>'
+        '`"%SHIM_DIR%\\sql_class_all.txt`""',
+        '"if `"%SHIM_STDERR_SQL%`"==`"1`" '
+        'echo shim_sql_stderr_marker 1>&2"',
+        '"if `"%SHIM_HANG_SQL%`"==`"1`" goto dhang"',
+        '"if `"%SHIM_FAIL_SQL%`"==`"1`" goto dfailsql"',
+        '"type `"%SHIM_DIR%\\%SHIM_SQL_RETURN%`""',
+        '":dsqlunknown"',
+        '"echo shim_sql_class_unknown 1>&2"',
+        '":dsqlambiguous"',
+        '"echo shim_sql_class_ambiguous 1>&2"',
+    )
+    _pos = selftest.index('":dexecpsql"')
+    for _line in _class_seq:
+        _pos = selftest.index(_line, _pos) + len(_line)
+    # Harness verifies class sequence, each complete SQL
+    # block (read-only/timeout/rollback, exactly one
+    # marker, kind order), the count-contains-current
+    # counterexample, exactly one IDENTITY row, and
+    # DB_SIZE/ALEMBIC/COUNT rows on the third call.
+    for _token in ("sql_class_all.txt", "sql_class_count=",
+                   "sql_class_mismatch index=",
+                   "stdin_sql_block_split=",
+                   "sql_block_incomplete index=",
+                   "sql_block_marker_hits index=",
+                   "sql_block_kind_mismatch index=",
+                   "count_sql_current_database_"
+                   "counterexample_missing",
+                   "identity_row_count=",
+                   "count_row_db_size_not_one",
+                   "count_row_alembic_not_one",
+                   "count_row_count_missing",
+                   "sql_class=identity "
+                   "return_file=identity.txt",
+                   "sql_class=discover "
+                   "return_file=discover.txt",
+                   "sql_class=count "
+                   "return_file=count.txt"):
+        assert _token in selftest, _token
+    for _token in ("SELECT 'IDENTITY|'",
+                   "information_schema.tables",
+                   "SELECT 'DB_SIZE|'",
+                   "pg_database_size(current_database())"):
+        assert _token in main, _token
+    # Executed equivalent-logic simulation (synthetic, no
+    # credentials, never a Windows run): reconstruct the
+    # three complete SQL texts, prove the old first-match
+    # returns identity.txt for count, the unique-marker
+    # classification returns identity/discover/count with
+    # exactly one marker and read-only contract per SQL,
+    # unknown/ambiguous fail closed, and the status order
+    # gives VERIFIED / VERSION-with-9999 / SCHEMA-column /
+    # stderr-success-VERIFIED / fail / timeout distinctly.
+    _identity_sql = (
+        "BEGIN TRANSACTION READ ONLY;\n"
+        "SET LOCAL statement_timeout = '30s';\n"
+        "SELECT 'IDENTITY|' || current_database() || '|' "
+        "|| current_user;\nROLLBACK;\n")
+    _discover_sql = (
+        "BEGIN TRANSACTION READ ONLY;\n"
+        "SET LOCAL statement_timeout = '30s';\n"
+        "SELECT 'TABLE|' || table_name FROM "
+        "information_schema.tables\n"
+        "SELECT 'COLUMN|' || table_name || '|' || "
+        "column_name FROM information_schema.columns\n"
+        "ROLLBACK;\n")
+    _count_sql = (
+        "BEGIN TRANSACTION READ ONLY;\n"
+        "SET LOCAL statement_timeout = '60s';\n"
+        "SELECT 'DB_SIZE|' || pg_size_pretty("
+        "pg_database_size(current_database()));\n"
+        "SELECT 'ALEMBIC|' || COALESCE(string_agg("
+        "version_num, ','), 'EMPTY') "
+        "FROM alembic_version;\n"
+        "SELECT 'COUNT|quant2_funds|' || count(*) "
+        "FROM quant2_funds;\nROLLBACK;\n")
+    _markers = (("count", "'DB_SIZE|'", "count.txt"),
+                ("identity", "'IDENTITY|'", "identity.txt"),
+                ("discover", "information_schema.tables",
+                 "discover.txt"))
+
+    def _classify(sql):
+        _hits = [(c, r) for c, m, r in _markers if m in sql]
+        if len(_hits) != 1:
+            return ("unknown" if not _hits else "ambiguous",
+                    "none", 8)
+        return (_hits[0][0], _hits[0][1], 0)
+
+    def _old_classify(sql):
+        if "current_database" in sql:
+            return "identity.txt"
+        if "information_schema" in sql:
+            return "discover.txt"
+        return "count.txt"
+
+    for _sql, _want in ((_identity_sql, "identity"),
+                        (_discover_sql, "discover"),
+                        (_count_sql, "count")):
+        assert _classify(_sql)[0] == _want
+        assert _classify(_sql)[2] == 0
+        assert sum(m in _sql for _, m, _ in _markers) == 1
+        for _needle in ("BEGIN TRANSACTION READ ONLY;",
+                        "statement_timeout", "ROLLBACK;"):
+            assert _needle in _sql
+    assert _old_classify(_count_sql) == "identity.txt"
+    assert "current_database()" in _count_sql
+    assert _classify(_count_sql) == ("count", "count.txt", 0)
+    assert _classify("SELECT 1;") == ("unknown", "none", 8)
+    assert _classify(_identity_sql + _count_sql) == (
+        "ambiguous", "none", 8)
+    assert _classify(_discover_sql + _count_sql) == (
+        "ambiguous", "none", 8)
+
+    def _status(identity_ok=True, missing_req=(),
+                alembic="0009_quant2_s023", missing_col=(),
+                sql_fail=False, timeout=False):
+        if sql_fail or timeout:
+            return "QUERY_FAILED"
+        if not identity_ok:
+            return "IDENTITY_MISMATCH"
+        if missing_req:
+            return "SCHEMA_MISMATCH"
+        if alembic != "0009_quant2_s023":
+            return "VERSION_MISMATCH"
+        if missing_col:
+            return "SCHEMA_MISMATCH"
+        return "VERIFIED_READONLY"
+
+    assert _status() == "VERIFIED_READONLY"
+    assert _status(alembic="9999_unknown_revision") == \
+        "VERSION_MISMATCH"
+    assert _status(missing_col=("quant2_funds.code",)) == \
+        "SCHEMA_MISMATCH"
+    assert _status(missing_req=("quant2_fund_nav",)) == \
+        "SCHEMA_MISMATCH"
+    assert _status(sql_fail=True) == "QUERY_FAILED"
+    assert _status(timeout=True) == "QUERY_FAILED"
+    assert _status(identity_ok=False) == "IDENTITY_MISMATCH"
+
 
 def test_c02r2ar1p2_script_nodes_and_evidence_contract():
     from tests.test_quant2_d02bc02_r1_calendar import _script_text

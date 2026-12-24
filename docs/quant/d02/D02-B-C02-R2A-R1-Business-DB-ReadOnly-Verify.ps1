@@ -407,6 +407,20 @@ function Invoke-ReadOnlySql($Sql) {
   return ,(Split-OutputLines $sqlResult.StdOut)
 }
 
+# SQL kind contract (SelfTest shim classification): the
+# three read-only SQL texts carry disjoint unique markers
+# in their output literals -- identity: 'IDENTITY|',
+# schema discovery: information_schema.tables, counts:
+# 'DB_SIZE|' (always the first count query). The count
+# SQL also contains current_database() inside
+# pg_database_size(...), so current_database alone is
+# NEVER a kind marker: a shim classifying on it returns
+# the identity row for the count query, actual_alembic
+# stays empty and every count-reaching scenario ends in
+# VERSION_MISMATCH (owner-PC aebc7b3, 10 failures). The
+# shim must match exactly one unique marker per SQL and
+# fail closed on zero or multiple markers. Real docker
+# ignores this contract; it only pins the SQL texts.
 # ---- 2. Database identity read-back (before any counting) ----
 $identitySql = @"
 BEGIN TRANSACTION READ ONLY;

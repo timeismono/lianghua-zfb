@@ -56,6 +56,23 @@
 #   completeness (read-only begin, timeout, rollback, pipes
 #   and quotes intact as stdin data) and that no argv line
 #   contains a pipe, quote, dollar sign or shell token.
+# - Shim SQL classification uses disjoint unique markers
+#   from the SQL output literals (identity 'IDENTITY|',
+#   discovery information_schema.tables, counts
+#   'DB_SIZE|'), never current_database: the count SQL
+#   contains pg_database_size(current_database()), so
+#   the old first-match on current_database returned
+#   identity.txt for the count query (owner-PC aebc7b3:
+#   scenarios=27 passed=17 failed=10 static_checks=51,
+#   every count-reaching scenario VERSION_MISMATCH).
+#   Exactly one marker must match; zero or multiple
+#   markers fail closed (exit 8, fixed token). The shim
+#   records sql_class/return_file per psql call before
+#   the stderr/hang/fail branches, and the harness
+#   verifies the class sequence plus each complete SQL
+#   block (read-only begin, statement_timeout, rollback,
+#   exactly one marker; the count block still contains
+#   current_database() and must classify as count).
 # - Child stdout/stderr/exit code are captured separately via
 #   ProcessStartInfo: stderr can never become a terminating
 #   NativeCommandError in this harness, and the main script
@@ -166,14 +183,35 @@ $shimLines = @(
   "findstr /R `"^`" > `"%SHIM_DIR%\stdin.txt`"",
   "type `"%SHIM_DIR%\stdin.txt`" >> `"%SHIM_DIR%\stdin_all.txt`"",
   "echo ---SQL-END--->>`"%SHIM_DIR%\stdin_all.txt`"",
+  "rem SQL kind by disjoint unique markers only, never",
+  "rem current_database: count SQL contains it inside",
+  "rem pg_database_size(current_database()). Exactly one",
+  "rem marker must match; zero/multiple fail closed.",
+  "set `"SHIM_SQL_CLASS=unknown`"",
+  "set `"SHIM_SQL_RETURN=none`"",
+  "findstr /C:`"'DB_SIZE|'`" `"%SHIM_DIR%\stdin.txt`" >nul",
+  "if errorlevel 1 goto dsqlidentcheck",
+  "set `"SHIM_SQL_CLASS=count`"",
+  "set `"SHIM_SQL_RETURN=count.txt`"",
+  ":dsqlidentcheck",
+  "findstr /C:`"'IDENTITY|'`" `"%SHIM_DIR%\stdin.txt`" >nul",
+  "if errorlevel 1 goto dsqldisccheck",
+  "if not `"%SHIM_SQL_CLASS%`"==`"unknown`" goto dsqlambiguous",
+  "set `"SHIM_SQL_CLASS=identity`"",
+  "set `"SHIM_SQL_RETURN=identity.txt`"",
+  ":dsqldisccheck",
+  "findstr /C:`"information_schema.tables`" `"%SHIM_DIR%\stdin.txt`" >nul",
+  "if errorlevel 1 goto dsqlclassdone",
+  "if not `"%SHIM_SQL_CLASS%`"==`"unknown`" goto dsqlambiguous",
+  "set `"SHIM_SQL_CLASS=discover`"",
+  "set `"SHIM_SQL_RETURN=discover.txt`"",
+  ":dsqlclassdone",
+  "if `"%SHIM_SQL_CLASS%`"==`"unknown`" goto dsqlunknown",
+  "echo sql_class=%SHIM_SQL_CLASS% return_file=%SHIM_SQL_RETURN%>>`"%SHIM_DIR%\sql_class_all.txt`"",
   "if `"%SHIM_STDERR_SQL%`"==`"1`" echo shim_sql_stderr_marker 1>&2",
   "if `"%SHIM_HANG_SQL%`"==`"1`" goto dhang",
   "if `"%SHIM_FAIL_SQL%`"==`"1`" goto dfailsql",
-  "findstr /C:`"current_database`" `"%SHIM_DIR%\stdin.txt`" >nul",
-  "if not errorlevel 1 goto dident",
-  "findstr /C:`"information_schema`" `"%SHIM_DIR%\stdin.txt`" >nul",
-  "if not errorlevel 1 goto ddisc",
-  "type `"%SHIM_DIR%\count.txt`"",
+  "type `"%SHIM_DIR%\%SHIM_SQL_RETURN%`"",
   "exit /b 0",
   ":dhang",
   "ping -n 31 127.0.0.1 >nul",
@@ -181,12 +219,14 @@ $shimLines = @(
   ":dfailsql",
   "echo shim_sql_failure_stderr 1>&2",
   "exit /b 1",
-  ":dident",
-  "type `"%SHIM_DIR%\identity.txt`"",
-  "exit /b 0",
-  ":ddisc",
-  "type `"%SHIM_DIR%\discover.txt`"",
-  "exit /b 0",
+  ":dsqlunknown",
+  "echo sql_class=unknown return_file=none>>`"%SHIM_DIR%\sql_class_all.txt`"",
+  "echo shim_sql_class_unknown 1>&2",
+  "exit /b 8",
+  ":dsqlambiguous",
+  "echo sql_class=ambiguous return_file=none>>`"%SHIM_DIR%\sql_class_all.txt`"",
+  "echo shim_sql_class_ambiguous 1>&2",
+  "exit /b 8",
   ":dbadargv",
   "rem Fixed reason token only, never an argument value:",
   "rem this shim exists only in synthetic SelfTest runs.",
@@ -448,7 +488,8 @@ function Reset-RecordFiles {
   foreach ($f in @("docker_calls_all.txt", "exec_target.txt",
                    "exec_targets_all.txt", "exec_args_all.txt",
                    "exec_env_args_all.txt", "stdin.txt",
-                   "stdin_all.txt", "probe_calls_all.txt",
+                   "stdin_all.txt", "sql_class_all.txt",
+                   "probe_calls_all.txt",
                    "wrong_docker_calls.txt",
                    "type_docker_calls.txt",
                    "invalid_docker_calls.txt")) {
@@ -616,6 +657,87 @@ function Run-Scenario {
   if ($stdinAll -match
       '(?i)\b(insert|update|delete|drop|alter|create|truncate|grant|revoke)\b') {
     $reasons += "stdin_sql_contains_write_keyword"
+  }
+  # Per-SQL classification contract (aebc7b3 regression):
+  # the shim records sql_class/return_file for every psql
+  # call, in order identity -> discover -> count, and
+  # each complete SQL block carries exactly one unique
+  # marker plus its own read-only begin, statement
+  # timeout and rollback. The count block contains
+  # current_database() (pg_database_size) and must still
+  # classify as count, never identity; identity output
+  # rows appear exactly once, and a third psql call must
+  # produce DB_SIZE/ALEMBIC/COUNT rows (so a wrong
+  # Alembic value is printed, a missing required column
+  # reaches SCHEMA_MISMATCH, and stderr-on-success ends
+  # VERIFIED_READONLY instead of VERSION_MISMATCH).
+  $sqlClassLines = Read-RecordLines "sql_class_all.txt"
+  $expectedClassLines = @(
+    "sql_class=identity return_file=identity.txt",
+    "sql_class=discover return_file=discover.txt",
+    "sql_class=count return_file=count.txt")
+  if ($sqlClassLines.Count -ne $psqlCount) {
+    $reasons += ("sql_class_count=" + $sqlClassLines.Count +
+      " psql_count=" + $psqlCount)
+  }
+  for ($ci = 0; $ci -lt $sqlClassLines.Count; $ci++) {
+    if ($ci -ge $expectedClassLines.Count -or
+        $sqlClassLines[$ci] -ne $expectedClassLines[$ci]) {
+      $reasons += ("sql_class_mismatch index=" + $ci +
+        " actual=" + $sqlClassLines[$ci])
+    }
+  }
+  $sqlBlocks = @($stdinAll -split "---SQL-END---" |
+    Where-Object { $_.Trim() -ne "" })
+  if ($sqlBlocks.Count -ne $psqlCount) {
+    $reasons += ("stdin_sql_block_split=" + $sqlBlocks.Count +
+      " psql_count=" + $psqlCount)
+  }
+  $kindMarkers = @("'IDENTITY|'", "information_schema.tables",
+                   "'DB_SIZE|'")
+  for ($bi = 0; $bi -lt $sqlBlocks.Count; $bi++) {
+    $block = $sqlBlocks[$bi]
+    foreach ($blockNeedle in @("BEGIN TRANSACTION READ ONLY;",
+                               "statement_timeout", "ROLLBACK;")) {
+      if (-not $block.Contains($blockNeedle)) {
+        $reasons += ("sql_block_incomplete index=" + $bi +
+          " missing=" + $blockNeedle)
+      }
+    }
+    $markerHits = 0
+    foreach ($kindMarker in $kindMarkers) {
+      if ($block.Contains($kindMarker)) { $markerHits += 1 }
+    }
+    if ($markerHits -ne 1) {
+      $reasons += ("sql_block_marker_hits index=" + $bi +
+        " hits=" + $markerHits)
+    }
+    if ($bi -lt $kindMarkers.Count -and
+        -not $block.Contains($kindMarkers[$bi])) {
+      $reasons += ("sql_block_kind_mismatch index=" + $bi)
+    }
+  }
+  if ($sqlBlocks.Count -ge 3 -and
+      -not $sqlBlocks[2].Contains("current_database()")) {
+    $reasons += "count_sql_current_database_counterexample_missing"
+  }
+  $identityRowCount = Count-Occurrences $stdout "IDENTITY|"
+  $expectedIdentityRows = 0
+  if ($psqlCount -ge 1) { $expectedIdentityRows = 1 }
+  if ($identityRowCount -ne $expectedIdentityRows) {
+    $reasons += ("identity_row_count=" + $identityRowCount +
+      " expected=" + $expectedIdentityRows)
+  }
+  if ($psqlCount -ge 3) {
+    if ((Count-Occurrences $stdout "DB_SIZE|") -ne 1) {
+      $reasons += "count_row_db_size_not_one"
+    }
+    if ((Count-Occurrences $stdout "ALEMBIC|") -ne 1) {
+      $reasons += "count_row_alembic_not_one"
+    }
+    if ((Count-Occurrences $stdout "COUNT|") -lt 1) {
+      $reasons += "count_row_count_missing"
+    }
   }
   if ($ExpectedSubstring -and
       -not $stdout.Contains($ExpectedSubstring)) {
@@ -1196,7 +1318,12 @@ Add-StaticCheck "main_readonly_sql_contract" `
   ($mainText.Contains("BEGIN TRANSACTION READ ONLY") -and
    $mainText.Contains("ROLLBACK") -and
    $mainText.Contains("statement_timeout") -and
-   $mainText.Contains("ON_ERROR_STOP=1"))
+   $mainText.Contains("ON_ERROR_STOP=1") -and
+   $mainText.Contains("SELECT 'IDENTITY|'") -and
+   $mainText.Contains("information_schema.tables") -and
+   $mainText.Contains("SELECT 'DB_SIZE|'") -and
+   $mainText.Contains(
+     "pg_database_size(current_database())"))
 Add-StaticCheck "main_unique_status_guard" `
   ($mainText.Contains('$script:Finished') -and
    $mainText.Contains("unexpected_exception"))
@@ -1229,7 +1356,26 @@ Add-StaticCheck "selftest_shim_guard_probe" `
    $selfText.Contains(
      ('psql_on_error_' + 'stop_value')) -and
    ([regex]::Matches($selfText,
-     [regex]::Escape(('"' + 'shift' + '",')))).Count -eq 4)
+     [regex]::Escape(('"' + 'shift' + '",')))).Count -eq 4 -and
+   $selfText.Contains(('SHIM_SQL_CLASS=' + 'count')) -and
+   $selfText.Contains(('SHIM_SQL_RETURN=' + 'count.txt')) -and
+   $selfText.Contains(('SHIM_SQL_CLASS=' + 'identity')) -and
+   $selfText.Contains(('SHIM_SQL_RETURN=' + 'identity.txt')) -and
+   $selfText.Contains(('SHIM_SQL_CLASS=' + 'discover')) -and
+   $selfText.Contains(('SHIM_SQL_RETURN=' + 'discover.txt')) -and
+   $selfText.Contains(('sql_class=' + '%SHIM_SQL_CLASS%')) -and
+   $selfText.Contains(('shim_sql_class_' + 'unknown')) -and
+   $selfText.Contains(('shim_sql_class_' + 'ambiguous')) -and
+   $selfText.Contains(('dsql' + 'ambiguous')) -and
+   $selfText.Contains(('dsql' + 'unknown')) -and
+   -not $selfText.Contains(
+     ('findstr /C:' + '\"current_' + 'database\"')) -and
+   -not $selfText.Contains(('goto ' + 'dident')) -and
+   -not $selfText.Contains(('goto ' + 'ddisc')) -and
+   $selfText.IndexOf(('SHIM_SQL_CLASS=' + 'count')) -lt
+     $selfText.IndexOf('SHIM_HANG_SQL') -and
+   $selfText.IndexOf(('SHIM_SQL_CLASS=' + 'count')) -lt
+     $selfText.IndexOf('SHIM_FAIL_SQL'))
 Add-StaticCheck "selftest_no_merged_stderr" `
   (-not $selfText.Contains("2>" + "&1"))
 # Literal-needle checks are EXECUTED, not merely present in

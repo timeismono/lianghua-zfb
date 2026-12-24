@@ -36,6 +36,11 @@ Expected*Sha256。它顺序执行候选/status/三脚本
 若出现 `shim_bad_exec_argv reason=<token>`，原样
 回传该行（固定诊断词，不含参数值），它标明垫片
 哪项 argv 检查失败。
+若出现 `shim_sql_class_unknown` 或
+`shim_sql_class_ambiguous`，原样回传该行及对应
+scenario 行：垫片按独有标记（DB_SIZE/IDENTITY/
+information_schema.tables）分类 SQL，零/多标记
+fail-closed，不兜底返回计数行。
 停在此处，保留并回传入口日志全文与终端输出，
 不要改脚本、不要换 PS7 重跑冒充、不要跳过失败
 场景。失败日志是证据，不删除。

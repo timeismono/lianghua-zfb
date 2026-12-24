@@ -111,8 +111,8 @@ manifest 白名单+must+C02 证据上下文（6→7 文件，
 | 脚本 | LF SHA256 |
 |---|---|
 | D02-B-C02-Docker-PG-Acceptance.ps1 | `43251e0c9580b78efa7eff2349571ce9e56cd4c64083345543c30abe938bf1ab` |
-| D02-B-C02-R2A-R1-Business-DB-ReadOnly-Verify.ps1 | `2ffbc2d2e5ca65692c54d30e43cb3b0ec628e0f28ff649d9fc18dd2c1aaaa105` |
-| D02-B-C02-R2A-R1-P1-Business-DB-Verify-SelfTest.ps1 | `bc22b3a659a1d259cba5cffe3b23e5928ae58f4c46fd43fa6aaf8e5c15884ef0` |
+| D02-B-C02-R2A-R1-Business-DB-ReadOnly-Verify.ps1 | `9b15fc71869e34907432f3e36d75a352526618d226be00c0462056892e8a6d84` |
+| D02-B-C02-R2A-R1-P1-Business-DB-Verify-SelfTest.ps1 | `e7ee5dd329c661483608c5b089e2e9dec61052e846331fe2ace4f929039b2915` |
 | D02-B-C02-W1-Acceptance-Entry.ps1 | `0682965191ae7070b68a201ebf8bb272269c9d6f1ac4818ab29203a105576ff9` |
 
 四脚本纯 ASCII、LF、无 BOM。Windows 实测 NOT_RUN，
@@ -281,3 +281,38 @@ stdin 前拒绝。中文+空格路径/引号已被实机证明无误。
 4. Docker 验收/入口脚本字节不变；SelfTest 与
    ReadOnly 新 LF SHA256 见上表。Win PS5.1 动态
    NOT_RUN（等价模拟不冒充实机），停独立复审。
+
+## 实机失败修复轮（入口 aebc7b3，SQL 误分类）
+
+所有者实机 `scenarios=27 passed=17 failed=10
+static_checks=51`：计数 SQL 含
+pg_database_size(current_database())，旧垫片先
+findstr current_database 把第三次 psql 误判 identity
+并返回 identity.txt，actual_alembic 空致一切到达
+计数场景 VERSION_MISMATCH（详根因报告续节，
+11 到达 − required_table_missing 先 SCHEMA = 10）。
+
+本轮定向修复（业务/PIT/迁移/main 未改，head 0025、
+217 零增删、manifest 七文件不变）：
+
+1. SelfTest 垫片按互斥独有标记分类：count
+   `'DB_SIZE|'`、identity `'IDENTITY|'`、discover
+   information_schema.tables；恰一命中返回对应
+   文件，零/多标记 exit 8 固定 token fail-closed，
+   不再有 current_database 首匹配与 count 兜底。
+   分类在 stderr/hang/fail 之前完成并逐调用记录
+   sql_class/return_file；完整 SQL 逐块记录不变。
+   上轮 exec argv 参数检查（equals 拆 token、四次
+   SHIFT、reason token）与 stdin 错误语义保留。
+2. harness 逐场景强化：类序、每 SQL 块只读/
+   timeout/ROLLBACK/恰一标记、计数含 current 仍
+   count、IDENTITY 行恰一、第三次 DB_SIZE/
+   ALEMBIC/COUNT 行。9999 打印、缺列 SCHEMA、
+   stderr 成功 VERIFIED、失败/超时各自、四日志
+   唯一旧不变由既有场景断言。
+3. 主脚本仅加 SQL 类合同注释，SQL 文本/身份/只读/
+   退出语义不变；Docker/入口字节不变。ReadOnly 与
+   SelfTest 新 LF SHA256 见上表。27/51/名集锁保留
+   （静态断言折入既有检查，Python 断言折入既有
+   合同节点，无新增节点）。Win PS5.1/Docker 217/
+   业务库 NOT_RUN，停独立复审。

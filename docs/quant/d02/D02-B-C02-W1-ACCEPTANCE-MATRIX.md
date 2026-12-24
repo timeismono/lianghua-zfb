@@ -65,3 +65,17 @@ Windows/Docker 验收 NOT_RUN。
 
 结论不变：开发侧 CONDITIONAL_PASS，停独立复审；
 Windows/Docker 验收 NOT_RUN。
+
+## 实机失败修复轮（入口 aebc7b3，SQL 误分类）
+
+| # | 验收项 | 证据 | 状态 |
+|---|---|---|---|
+| P16 | 根因：计数 SQL 含 pg_database_size(current_database())，旧垫片 current_database 首匹配误判 identity 返回 identity.txt；11 到达计数−required_table 先 SCHEMA=10 失败 | 根因续节三 SQL 对账表 + 合成模拟旧分类复现 | 开发已证；实机失败已证 |
+| P17 | 互斥独有标记分类 DB_SIZE/IDENTITY/information_schema.tables，恰一命中，零/多 exit8 fail-closed，无兜底 | SelfTest 垫片行序 + 模拟 unknown/ambiguous | 开发 PASS / Win NOT_RUN |
+| P18 | 每 psql 记录 sql_class/return_file + 完整 SQL；harness 核类序/逐块只读 timeout ROLLBACK/恰一标记/计数含 current 仍 count | harness 断言 + 合同节点 | 开发 PASS / Win NOT_RUN |
+| P19 | 反例：9999 打印 VERSION、缺列 SCHEMA、stderr 成功 VERIFIED、失败/超时各自 QUERY_FAILED、四日志唯一旧不变 | 既有 27 场景期望 + 第三次行断言 | 开发 PASS / Win NOT_RUN |
+| P20 | 上轮 exec 参数/stdin 错误检查保留；27/51/名集、217、manifest、head/main 不变 | 行序/节点差集/静态审计 | PASS（静态） |
+| W5 | 所有者 PS5.1 入口复测（期望 scenarios=27 passed=27 static_checks=51） | 待回传 | **NOT_RUN** |
+
+结论不变：开发侧 CONDITIONAL_PASS，停独立复审；
+Windows/Docker 验收 NOT_RUN。

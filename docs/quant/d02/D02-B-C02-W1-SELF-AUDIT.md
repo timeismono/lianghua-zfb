@@ -111,3 +111,24 @@ Win NOT_RUN。
 孤儿 ping 持管道、并发日志状态在 PS5.1 的真实执行
 仍只能由所有者实测证明；开发侧静态+等价模拟+
 Python 合同证据，Win NOT_RUN。
+
+## 实机失败修复轮反例（入口 aebc7b3，SQL 误分类）
+
+| # | 反例 | 预期 | 机制 |
+|---|---|---|---|
+| 50 | 计数 SQL 含 current_database() 被判 identity | 判 count | 独有标记 'DB_SIZE\|'，current 永不作类标记；harness 断言计数块含 current 且类序第三为 count |
+| 51 | identity/discover 标记与计数重叠误判 | 恰一 | 三标记互斥逐块断言 marker_hits=1；多标记垫片 ambiguous exit8 |
+| 52 | 未知 SQL 兜底返回 count 掩盖主脚本变更 | fail-closed | 零标记 unknown exit8，无 else 兜底 |
+| 53 | 错误版本被空 alembic 掩盖、9999 不打印 | 打印 9999 | 第三次须 ALEMBIC 行恰一 + 场景 substring 9999_unknown_revision |
+| 54 | 缺列被提前 VERSION 截断 | SCHEMA | 计数正确返回正确版本后列检查达 SCHEMA；场景期望不变 |
+| 55 | stderr 成功第三次返回 IDENTITY 行致 VERSION | VERIFIED | IDENTITY 行恰一 + DB_SIZE/ALEMBIC/COUNT 行断言，stderr 标记仍须日志 |
+| 56 | SQL 失败/超时分类记录缺失或互串 | 各自 QUERY_FAILED | 分类记录在 hang/fail 前，类序仍核；失败/超时场景期望分离 |
+| 57 | 每 SQL 只读/timeout/ROLLBACK 只查总量不查逐块 | 逐块核 | 完整 SQL 分块逐块断言三件 + 恰一标记 |
+| 58 | 四日志唯一但状态错/旧日志被改 | 唯一+VERIFIED+旧不变 | 日志场景四跑状态/唯一/字节不变断言保留 |
+| 59 | 为凑 PASS 改主 SQL/业务预期/跳删弱退出 | 不改 | 主 SQL 文本不变（仅注释），27 名/51 静态/217/manifest 不变，上轮 argv 检查保留 |
+
+残余：垫片 findstr 标记（含引号内管道）在 PS5.1/
+cmd 的真实执行、并发日志状态仍只能所有者实测
+证明；开发侧静态+合成模拟+Python 合同，Win
+NOT_RUN。垫片与真实 docker 严格区分：真实路径
+无垫片、无分类，业务库预期不变。
