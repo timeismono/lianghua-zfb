@@ -79,3 +79,16 @@ Windows/Docker 验收 NOT_RUN。
 
 结论不变：开发侧 CONDITIONAL_PASS，停独立复审；
 Windows/Docker 验收 NOT_RUN。
+
+## 实机失败修复轮（入口 4e61e348，返回行误判）
+
+| # | 验收项 | 证据 | 状态 |
+|---|---|---|---|
+| P21 | 根因：harness 按 psql 次数推断返回行，失败/超时已提交无行返回，两场景仅 identity_row_count 误判 | 根因续节 + 等价模拟旧推断复现 | 开发已证；实机失败已证 |
+| P22 | 22 场景显式 SqlOutcome，成功精确 IDENTITY+discover/count，失败/超时零行+各自标记/reason/无 VERIFIED/非零，超时 elapsed 有界 | SelfTest helper + 映射全表 + 静态正反例执行 | 开发 PASS / Win NOT_RUN |
+| P23 | 同类：count/discover/日志行断言按 outcome，提交 SQL（类序/只读/timeout/ROLLBACK/argv）保留 | harness 断言 + 合同节点 | 开发 PASS / Win NOT_RUN |
+| P24 | 27/51/名集、217、manifest、head/main 不变，主脚本字节不变 | 静态审计/节点差集/哈希表 | PASS（静态） |
+| W6 | 所有者 PS5.1 入口复测（期望 scenarios=27 passed=27 static_checks=51；两场景 sql_outcome/elapsed_sec 行） | 待回传 | **NOT_RUN** |
+
+结论不变：开发侧 CONDITIONAL_PASS，停独立复审；
+Windows/Docker 验收 NOT_RUN。

@@ -146,3 +146,31 @@ current_database() 被旧垫片首匹配误判 identity。
 
 开发 PASS 不替代所有者 Windows/Docker 验收；
 结论 CONDITIONAL_PASS（开发侧），停独立复审。
+
+## 实机失败修复轮（入口 4e61e348，返回行误判）
+
+所有者实机：`scenarios=27 passed=25 failed=2
+static_checks=51 static_failed=0`，两失败仅
+identity_row_count=0 expected=1。修复前后断言：
+旧 psql>=1=>IDENTITY 恰一、psql>=3=>count 行；
+新按显式 SqlOutcome 断言返回行（成功精确行、
+失败/超时零行+各自标记+reason+无 VERIFIED+
+超时 elapsed 有界），提交 SQL 断言不变。
+
+证据三列分列，互不替代：
+
+| 项目 | 源码静态 | 开发运行 | Win PS5.1 动态 |
+|---|---|---|---|
+| 根因对账（提交≠返回；两场景状态/exit/标记已对、仅行断言错；其余 25 成立原因逐类） | PASS | 等价模拟旧推断复现两失败 | 实机失败已证（4e61e348） |
+| outcome 映射（22 场景显式声明：all 10/no_sql 8/identity 2/failed 1/timeout 1；守卫+日志另断言） | PASS（映射全表断言） | 合同节点内 | **NOT_RUN** |
+| 成功正例（精确 IDENTITY 恰一 + TABLE/DB_SIZE/ALEMBIC/COUNT；mismatch 精确错行） | PS 静态执行 helper 正例（折入既有检查） | Python 等价模拟正例 PASS | **NOT_RUN** |
+| SQL 失败独立证据（shim_sql_failure_stderr + docker_exit psql exit1 + reason，零行无 VERIFIED） | 同上正例 | 等价模拟 PASS | **NOT_RUN**（期望 scenario 行 sql_outcome=identity_sql_failed） |
+| SQL 超时独立证据（docker_timeout timeout_sec=5 + reason，零行无 VERIFIED，elapsed>=4 且<25） | 同上正例 | 等价模拟 PASS | **NOT_RUN**（期望 sql_outcome=identity_sql_timeout + elapsed_sec 有界） |
+| 负例（成功零/错行、缺 count、失败/超时带 IDENTITY 或 VERIFIED、缺标记、exit0、标记互串、超时 31s/1s、no_sql 带行、未声明 outcome） | PS 静态执行 15 负例全拒绝 | Python 等价模拟 17 负例全拒绝 | **NOT_RUN** |
+| 同类复查（count/discover/日志场景行断言；提交 SQL 类序/只读/timeout/ROLLBACK 保留） | PASS | 合同节点 | **NOT_RUN** |
+| C02 专项 9 文件单轮 | — | **83 passed** / 0 failed（JUnit 见证据包；无新增节点） | — |
+| 场景/静态计数 | 27 场景唯一、静态 51 不变（自动变量 17 + 命名 34） | 静态审计 PASS | **NOT_RUN**（期望 `scenarios=27 passed=27 failed=0 static_checks=51 static_failed=0`） |
+| 217 节点差集 | removed=∅、added=∅、217 唯一 | — | Docker 217 **NOT_RUN** |
+
+开发 PASS 不替代所有者 Windows/Docker 验收；
+结论 CONDITIONAL_PASS（开发侧），停独立复审。

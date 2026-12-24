@@ -132,3 +132,23 @@ cmd 的真实执行、并发日志状态仍只能所有者实测
 证明；开发侧静态+合成模拟+Python 合同，Win
 NOT_RUN。垫片与真实 docker 严格区分：真实路径
 无垫片、无分类，业务库预期不变。
+
+## 实机失败修复轮反例（入口 4e61e348，返回行误判）
+
+| # | 反例 | 预期 | 机制 |
+|---|---|---|---|
+| 60 | 身份 SQL 失败却要求 IDENTITY 行（提交≠返回） | 零行+失败标记 | identity_sql_failed outcome：零 IDENTITY/discover/count、shim_sql_failure_stderr、docker_exit psql exit1、reason、QUERY_FAILED、非零、无 VERIFIED |
+| 61 | 身份 SQL 超时却要求 IDENTITY 行 | 零行+超时标记 | identity_sql_timeout：docker_timeout timeout_sec=5、reason、elapsed>=4 且<25（hang 约 30s 不等满）、无 VERIFIED |
+| 62 | 为凑 PASS 删光身份行检查 | 不删 | 成功恰一条精确行（mismatch 精确错行）；静态+Python 负例：成功零行/错行必拒 |
+| 63 | 失败/超时场景混入 IDENTITY 行或 VERIFIED 误过 | 判 FAIL | 两 outcome 零行+VERIFIED 零断言，负例执行拒绝 |
+| 64 | count 行按 psql>=3 推断（计数失败同病） | 按 outcome | all_sql_returned 才要求 TABLE/DB_SIZE/ALEMBIC/COUNT；缺 DB_SIZE 负例拒绝 |
+| 65 | 失败与超时标记互串冒充 | 判 FAIL | 失败禁 docker_timeout、超时禁 shim_sql_failure_stderr，负例拒绝 |
+| 66 | 超时假报（未等）或等满 hang | 判 FAIL | elapsed 下界 4s/上界 25s，1s/31s 负例拒绝；scenario 行打印 elapsed_sec |
+| 67 | 新场景漏声明 outcome 按旧推断假过 | fail-closed | 空/未知 outcome 必拒；22 映射全表合同断言 |
+| 68 | 放宽返回行时误伤提交 SQL 检查 | 保留 | 容器/argv/equals 拆分/stdin 完整块只读 timeout ROLLBACK/类序恰一标记/GUID 日志断言不变，失败/超时同样核提交 |
+| 69 | 日志场景状态对但行错/重复 | 判 FAIL | 每跑精确 IDENTITY/DB_SIZE 恰一新增断言 |
+
+残余：helper 与 Stopwatch 在 PS5.1 的真实执行、
+超时 kill 后 elapsed 实测值仍只能所有者实测证明；
+开发侧静态执行设计+等价模拟+Python 合同，
+Win NOT_RUN。主脚本未改，业务预期不变。

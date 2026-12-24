@@ -302,3 +302,47 @@ QUERY_FAILED、四日志不同且旧不变均由既有 27
 开发证据为合成等价模拟（保存每完整 SQL、旧/新
 命中分支与返回文件）+ Python 合同节点 + 静态
 审计，不冒充实机。停独立复审。
+
+## 实机失败修复轮（入口 4e61e348，返回行误判）
+
+所有者实机 Win PS5.1：`SELFTEST_RESULT=FAIL
+scenarios=27 passed=25 failed=2 static_checks=51
+static_failed=0`。两失败均为唯一
+`failure_reason=identity_row_count=0 expected=1`：
+sql_query_failed（expected/actual QUERY_FAILED、
+exit 2/2、日志 shim_sql_failure_stderr、psql exit 1、
+reason=identity_query_failed）与 sql_timeout
+（expected/actual QUERY_FAILED、exit 2/2）。
+
+根因在 harness 断言，不在主脚本/垫片：旧断言按
+psql 调用次数推断返回行（psql>=1 须一条 IDENTITY
+行、psql>=3 须 DB_SIZE/ALEMBIC/COUNT 行）。失败/
+超时场景身份 SQL 已提交（stdin/class/只读/
+statement_timeout/ROLLBACK 记录齐全）但未成功
+返回，主脚本记失败/超时标记后以 QUERY_FAILED
+结束，根本不输出 IDENTITY 行——把「已提交」误当
+「已返回」。同类复查：count 行 psql>=3 同病（计数
+SQL 若失败/超时同样无行）；discover 行此前未断言；
+日志场景成功路径未核身份/计数行；其余失败场景
+（no_sql 类 psql=0、identity mismatch 类行确已
+返回）旧断言恰好成立，故只此两场景失败，
+25+2=27 逐项吻合。
+
+修复：每 Run-Scenario 显式声明 SqlOutcome
+（no_sql / identity_returned / all_sql_returned /
+identity_sql_failed / identity_sql_timeout，未声明
+fail-closed），Get-SqlOutcomeReasons 按 outcome
+断言返回行：成功恰一条精确 IDENTITY 行（mismatch
+为精确错行）+ all 时 discover/count 行；失败核
+shim_sql_failure_stderr + docker_exit psql exit 1 +
+reason=identity_query_failed；超时核
+docker_timeout step=psql timeout_sec=5 + reason +
+elapsed 有界（>=4s 且 <25s，垫片 hang 约 30s）；
+失败/超时 IDENTITY/discover/count 行须零、
+VERIFIED_READONLY 须零、退出非零、QUERY_FAILED，
+且失败/超时标记互斥。提交 SQL 断言（容器/参数/
+stdin 完整块只读 timeout ROLLBACK/类序恰一标记）
+对失败/超时保留不变。静态正反例在 PS 内实际执行
+helper（折入既有检查保 51），Python 等价模拟同
+正反例。主脚本/业务/迁移/main 未改，27/51/名集/
+217/manifest 不变。Win 动态 NOT_RUN，停独立复审。

@@ -996,6 +996,256 @@ def test_c02r2ar1p2_ps_selftest_thirteen_scenarios_contract():
     assert _status(sql_fail=True) == "QUERY_FAILED"
     assert _status(timeout=True) == "QUERY_FAILED"
     assert _status(identity_ok=False) == "IDENTITY_MISMATCH"
+    # Owner-PC 4e61e348: scenarios=27 passed=25 failed=2
+    # static_checks=51. sql_query_failed and sql_timeout
+    # each had only identity_row_count=0 expected=1, with
+    # expected/actual QUERY_FAILED and exit 2/2 (failure
+    # log: shim_sql_failure_stderr, psql exit 1,
+    # reason=identity_query_failed). Root cause: the
+    # harness inferred returned rows from psql call count
+    # (psql>=1 => one IDENTITY row; psql>=3 => count
+    # rows), but a submitted identity SQL that fails or
+    # times out returns no row -- the main script logs
+    # the failure/timeout and finishes QUERY_FAILED
+    # before any identity read-back. Fix: every
+    # Run-Scenario declares SqlOutcome explicitly and
+    # Get-SqlOutcomeReasons asserts returned rows per
+    # outcome; submitted-SQL assertions (stdin blocks,
+    # class sequence, read-only/timeout/ROLLBACK) still
+    # apply to failed/timed-out calls. No scenario,
+    # static check, node or business expectation changes.
+    assert "expectedIdentityRows" not in selftest
+    assert "if ($identityRowCount" not in selftest
+    for _token in ("Get-SqlOutcomeReasons",
+                   "unknown_sql_outcome",
+                   "identity_row_present_on_sql_failure",
+                   "identity_row_present_on_sql_timeout",
+                   "verified_present_on_failure",
+                   "sql_failure_stderr_marker_missing",
+                   "sql_failure_docker_exit_missing",
+                   "sql_failure_reason_missing",
+                   "sql_timeout_marker_missing",
+                   "sql_timeout_reason_missing",
+                   "sql_timeout_elapsed_out_of_bounds",
+                   "docker_exit step=psql exit_code=1",
+                   "docker_timeout step=psql timeout_sec=5",
+                   "reason=identity_query_failed",
+                   "discover_row_missing",
+                   "stdout_identity_row_not_exactly_one",
+                   "sql_outcome=", "elapsed_sec="):
+        assert _token in selftest, _token
+    # Submitted-SQL completeness stays call-count based
+    # (stdin record, not returned rows).
+    for _token in ("stdin_identity_sql_incomplete",
+                   "stdin_discover_sql_incomplete",
+                   "stdin_count_sql_incomplete",
+                   "sql_class_mismatch index="):
+        assert _token in selftest, _token
+    _outcome_map = dict(_re2.findall(
+        r'Run-Scenario "([^"]+)".*?-SqlOutcome "([^"]+)"',
+        selftest, _re2.DOTALL))
+    assert _outcome_map == {
+        "unique_correct": "all_sql_returned",
+        "unique_wrong": "no_sql",
+        "multiple_postgres": "all_sql_returned",
+        "business_container_stopped": "no_sql",
+        "working_dir_mismatch": "no_sql",
+        "labels_missing": "no_sql",
+        "chinese_path": "all_sql_returned",
+        "space_path": "all_sql_returned",
+        "chinese_space_path": "all_sql_returned",
+        "db_identity_mismatch": "identity_returned",
+        "alembic_version_mismatch": "all_sql_returned",
+        "required_table_missing": "all_sql_returned",
+        "sql_query_failed": "identity_sql_failed",
+        "multiple_exact_labels": "no_sql",
+        "required_column_missing": "all_sql_returned",
+        "container_env_mismatch": "identity_returned",
+        "container_env_missing": "no_sql",
+        "sql_stderr_on_success": "all_sql_returned",
+        "sql_timeout": "identity_sql_timeout",
+        "docker_ps_failed": "no_sql",
+        "inspect_json_invalid": "no_sql",
+        "chinese_space_user_profile_path":
+            "all_sql_returned",
+    }
+    assert selftest.count('-SqlOutcome "') == 22
+    # Exact returned identity rows for mismatch stops;
+    # no_sql/failure/timeout declare the empty row.
+    assert '-ExpectedIdentityRow ' \
+        '"IDENTITY|some_other_db|pfm"' in selftest
+    assert '-ExpectedIdentityRow ' \
+        '"IDENTITY|other_db|other_user"' in selftest
+    _scenario_section = selftest[
+        selftest.index('[void](Run-Scenario "unique_correct"'):
+        selftest.index("# 27 log uniqueness")]
+    assert _scenario_section.count(
+        '-ExpectedIdentityRow ""') == 10
+    # Executed equivalent-logic simulation of the outcome
+    # contract (development evidence only, never a
+    # Windows/PS5.1 run): old call-count inference fails
+    # the two owner scenarios, the outcome contract
+    # passes them with their distinct markers, and every
+    # wrong-output negative is rejected.
+    def _outcome_reasons(outcome, stdout, status, exit_code,
+                         psql, identity_row, elapsed):
+        reasons = []
+        ident = stdout.count("IDENTITY|")
+        downstream = sum(stdout.count(m) for m in
+                         ("TABLE|", "DB_SIZE|", "ALEMBIC|",
+                          "COUNT|"))
+        verified = stdout.count("VERIFIED_READONLY")
+        if status == "VERIFIED_READONLY":
+            if verified != 1:
+                reasons.append("verified")
+        elif verified != 0:
+            reasons.append("verified_on_failure")
+        if outcome == "no_sql":
+            if psql != 0 or identity_row or ident or downstream:
+                reasons.append("no_sql_rows")
+        elif outcome == "identity_returned":
+            if psql != 1 or ident != 1 or \
+                    identity_row not in stdout or downstream:
+                reasons.append("identity_returned_rows")
+            if status == "VERIFIED_READONLY":
+                reasons.append("identity_only_verified")
+        elif outcome == "all_sql_returned":
+            if psql != 3 or ident != 1 or \
+                    identity_row not in stdout:
+                reasons.append("identity_rows")
+            if stdout.count("TABLE|") < 1:
+                reasons.append("discover")
+            if stdout.count("DB_SIZE|") != 1:
+                reasons.append("db_size")
+            if stdout.count("ALEMBIC|") != 1:
+                reasons.append("alembic")
+            if stdout.count("COUNT|") < 1:
+                reasons.append("count")
+        elif outcome == "identity_sql_failed":
+            if psql != 1 or identity_row or ident or downstream:
+                reasons.append("failed_rows")
+            if status != "QUERY_FAILED" or exit_code == 0:
+                reasons.append("failed_status_exit")
+            for marker in ("shim_sql_failure_stderr",
+                           "docker_exit step=psql exit_code=1",
+                           "reason=identity_query_failed"):
+                if marker not in stdout:
+                    reasons.append("failed_marker")
+            if "docker_timeout" in stdout:
+                reasons.append("failed_timeout_marker")
+        elif outcome == "identity_sql_timeout":
+            if psql != 1 or identity_row or ident or downstream:
+                reasons.append("timeout_rows")
+            if status != "QUERY_FAILED" or exit_code == 0:
+                reasons.append("timeout_status_exit")
+            for marker in (
+                    "docker_timeout step=psql timeout_sec=5",
+                    "reason=identity_query_failed"):
+                if marker not in stdout:
+                    reasons.append("timeout_marker")
+            if "shim_sql_failure_stderr" in stdout:
+                reasons.append("timeout_failure_marker")
+            if elapsed < 4 or elapsed >= 25:
+                reasons.append("timeout_elapsed")
+        else:
+            reasons.append("unknown_outcome")
+        return reasons
+
+    _all_ok = ("IDENTITY|private_fund_manager|pfm\n"
+               "TABLE|quant2_funds\nDB_SIZE|10 MB\n"
+               "ALEMBIC|0009_quant2_s023\n"
+               "COUNT|quant2_funds|1\n"
+               "BUSINESS_DB_AUDIT_STATUS="
+               "VERIFIED_READONLY\n")
+    _ident_only = ("IDENTITY|some_other_db|pfm\n"
+                   "BUSINESS_DB_AUDIT_STATUS="
+                   "IDENTITY_MISMATCH\n")
+    _no_sql = ("BUSINESS_DB_AUDIT_STATUS="
+               "IDENTITY_MISMATCH\n")
+    _failed = ("docker_stderr[psql]: "
+               "shim_sql_failure_stderr\n"
+               "docker_exit step=psql exit_code=1\n"
+               "BUSINESS_DB_AUDIT_STATUS=QUERY_FAILED\n"
+               "reason=identity_query_failed\n")
+    _timeout = ("docker_timeout step=psql timeout_sec=5\n"
+                "BUSINESS_DB_AUDIT_STATUS=QUERY_FAILED\n"
+                "reason=identity_query_failed\n")
+    _correct_row = "IDENTITY|private_fund_manager|pfm"
+    # Old inference reproduced: psql>=1 demanded a row
+    # the failed/timed-out call never returned.
+    for _out in (_failed, _timeout):
+        assert _out.count("IDENTITY|") == 0
+        assert (1 if 1 >= 1 else 0) != _out.count("IDENTITY|")
+    _positives = [
+        ("all_sql_returned", _all_ok, "VERIFIED_READONLY",
+         0, 3, _correct_row, 1),
+        ("identity_returned", _ident_only,
+         "IDENTITY_MISMATCH", 2, 1,
+         "IDENTITY|some_other_db|pfm", 1),
+        ("no_sql", _no_sql, "IDENTITY_MISMATCH", 2, 0, "", 1),
+        ("identity_sql_failed", _failed, "QUERY_FAILED",
+         2, 1, "", 1),
+        ("identity_sql_timeout", _timeout, "QUERY_FAILED",
+         2, 1, "", 6),
+        # Version/schema stops still returned all rows.
+        ("all_sql_returned",
+         _all_ok.replace("VERIFIED_READONLY",
+                         "VERSION_MISMATCH"),
+         "VERSION_MISMATCH", 2, 3, _correct_row, 1),
+    ]
+    for _case in _positives:
+        assert _outcome_reasons(*_case) == [], _case
+    _negatives = [
+        # Success with zero / wrong identity, no count.
+        ("all_sql_returned",
+         _all_ok.replace(_correct_row + "\n", ""),
+         "VERIFIED_READONLY", 0, 3, _correct_row, 1),
+        ("all_sql_returned",
+         _all_ok.replace("private_fund_manager|pfm",
+                         "other_db|pfm"),
+         "VERIFIED_READONLY", 0, 3, _correct_row, 1),
+        ("all_sql_returned",
+         _all_ok.replace("DB_SIZE|10 MB\n", ""),
+         "VERIFIED_READONLY", 0, 3, _correct_row, 1),
+        ("identity_returned", _no_sql, "IDENTITY_MISMATCH",
+         2, 1, "IDENTITY|some_other_db|pfm", 1),
+        # Failure/timeout carrying rows or VERIFIED.
+        ("identity_sql_failed", _failed + _correct_row,
+         "QUERY_FAILED", 2, 1, "", 1),
+        ("identity_sql_failed", _failed + "VERIFIED_READONLY",
+         "QUERY_FAILED", 2, 1, "", 1),
+        ("identity_sql_timeout", _timeout + _correct_row,
+         "QUERY_FAILED", 2, 1, "", 6),
+        ("identity_sql_timeout",
+         _timeout + "VERIFIED_READONLY",
+         "QUERY_FAILED", 2, 1, "", 6),
+        # Missing markers, zero exit, cross markers.
+        ("identity_sql_failed",
+         _failed.replace("shim_sql_failure_stderr", "x"),
+         "QUERY_FAILED", 2, 1, "", 1),
+        ("identity_sql_failed", _failed, "QUERY_FAILED",
+         0, 1, "", 1),
+        ("identity_sql_failed", _failed + "docker_timeout",
+         "QUERY_FAILED", 2, 1, "", 1),
+        ("identity_sql_timeout",
+         _timeout.replace("docker_timeout", "docker_slow"),
+         "QUERY_FAILED", 2, 1, "", 6),
+        ("identity_sql_timeout",
+         _timeout + "shim_sql_failure_stderr",
+         "QUERY_FAILED", 2, 1, "", 6),
+        # Timeout unbounded (full hang) or absent wait.
+        ("identity_sql_timeout", _timeout, "QUERY_FAILED",
+         2, 1, "", 31),
+        ("identity_sql_timeout", _timeout, "QUERY_FAILED",
+         2, 1, "", 1),
+        # No-SQL carrying a row; undeclared outcome.
+        ("no_sql", _no_sql + _correct_row,
+         "IDENTITY_MISMATCH", 2, 0, "", 1),
+        ("", _all_ok, "VERIFIED_READONLY", 0, 3,
+         _correct_row, 1),
+    ]
+    for _case in _negatives:
+        assert _outcome_reasons(*_case) != [], _case
 
 
 def test_c02r2ar1p2_script_nodes_and_evidence_contract():

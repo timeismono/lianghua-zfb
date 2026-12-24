@@ -64,3 +64,15 @@ PowerShell 版本行（5.1）。
   退出 0 + 日志。业务容器停止时脚本只报
   NOT_ACCESSIBLE，不会自行启动。
 - 两者与入口 PASS 互不替代；任一失败保留日志停审。
+
+## 实机失败修复轮（入口 4e61e348）
+
+sql_query_failed / sql_timeout 两场景 scenario 行
+新增 sql_outcome 与 elapsed_sec 字段：失败应为
+identity_sql_failed，超时应为 identity_sql_timeout
+且 elapsed_sec 在 4–25 秒内。若 failure_reason 出现
+identity_row_present_on_sql_failure/timeout、
+verified_present_on_failure、sql_timeout_elapsed_
+out_of_bounds 或标记缺失类，原样回传该 scenario
+行与日志全文，不要改断言凑 PASS。停独立复审，
+复审通过前勿跑入口。

@@ -112,7 +112,7 @@ manifest 白名单+must+C02 证据上下文（6→7 文件，
 |---|---|
 | D02-B-C02-Docker-PG-Acceptance.ps1 | `43251e0c9580b78efa7eff2349571ce9e56cd4c64083345543c30abe938bf1ab` |
 | D02-B-C02-R2A-R1-Business-DB-ReadOnly-Verify.ps1 | `9b15fc71869e34907432f3e36d75a352526618d226be00c0462056892e8a6d84` |
-| D02-B-C02-R2A-R1-P1-Business-DB-Verify-SelfTest.ps1 | `e7ee5dd329c661483608c5b089e2e9dec61052e846331fe2ace4f929039b2915` |
+| D02-B-C02-R2A-R1-P1-Business-DB-Verify-SelfTest.ps1 | `73ade4cd7810a98b5f28f6ad3475e5ee87cf714d35afa6aa08031049c0919f39` |
 | D02-B-C02-W1-Acceptance-Entry.ps1 | `0682965191ae7070b68a201ebf8bb272269c9d6f1ac4818ab29203a105576ff9` |
 
 四脚本纯 ASCII、LF、无 BOM。Windows 实测 NOT_RUN，
@@ -316,3 +316,42 @@ findstr current_database 把第三次 psql 误判 identity
    （静态断言折入既有检查，Python 断言折入既有
    合同节点，无新增节点）。Win PS5.1/Docker 217/
    业务库 NOT_RUN，停独立复审。
+
+## 实机失败修复轮（入口 4e61e348，返回行误判）
+
+所有者实机 `scenarios=27 passed=25 failed=2
+static_checks=51`，两失败仅 identity_row_count=0
+expected=1（sql_query_failed / sql_timeout，状态
+QUERY_FAILED 与 exit 2 均已正确）。根因：harness
+按 psql 调用次数推断返回行，已提交但失败/超时的
+身份 SQL 无 IDENTITY 行返回（详根因报告续节）。
+
+本轮定向修复（主脚本字节不变，业务/PIT/迁移/main
+未改，head 0025、217 零增删、manifest 七文件不变）：
+
+1. SelfTest 新增纯函数 Get-SqlOutcomeReasons，
+   22 个 Run-Scenario 逐一显式声明 SqlOutcome
+   （all_sql_returned 10 / no_sql 8 /
+   identity_returned 2 / identity_sql_failed 1 /
+   identity_sql_timeout 1；守卫 4 + 日志 1 另有
+   断言，合计 27）。成功恰一条精确 IDENTITY 行
+   （mismatch 精确错行）+ discover/count 行；
+   失败/超时零返回行、各自标记+reason、非零
+   退出、QUERY_FAILED、无 VERIFIED、标记互斥，
+   超时 elapsed 有界（Stopwatch 实测，>=4 且
+   <25 秒，scenario 行新增 sql_outcome/elapsed_sec）。
+   未声明 outcome fail-closed。
+2. 同类一并修：count 行不再按 psql>=3 推断，
+   discover 行纳入 all_sql_returned 断言，日志
+   场景每跑核精确 IDENTITY/DB_SIZE 恰一；提交
+   SQL 断言（垫片先验路径、argv/equals 拆分、
+   stdin 完整块只读 timeout ROLLBACK、类序恰一
+   独有标记、GUID 日志）全部保留。
+3. 正反例：静态检查在 PS 内实际执行 helper
+   （5 正例 + 15 负例，折入既有
+   main_stderr_logged_exit_decides 保 51 不变）；
+   Python 合同节点加 outcome 映射全表 + 等价
+   模拟正反例（无新增节点，83 不变）。
+   SelfTest 新 LF SHA256 见上表；其余三脚本
+   字节不变。Win PS5.1/Docker 217/业务库
+   NOT_RUN，停独立复审，勿跑入口。

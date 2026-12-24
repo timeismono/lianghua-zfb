@@ -73,6 +73,25 @@
 #   block (read-only begin, statement_timeout, rollback,
 #   exactly one marker; the count block still contains
 #   current_database() and must classify as count).
+# - Returned-row assertions are per declared SQL outcome,
+#   never inferred from psql call count alone: a submitted
+#   identity SQL that fails or times out returns no
+#   IDENTITY row (owner-PC 4e61e348: scenarios=27
+#   passed=25 failed=2, sql_query_failed and sql_timeout
+#   each only identity_row_count=0 expected=1, while
+#   status/exit/markers were already correct). Every
+#   Run-Scenario call declares SqlOutcome explicitly:
+#   no_sql, identity_returned, all_sql_returned,
+#   identity_sql_failed or identity_sql_timeout. Success
+#   requires exactly one exact IDENTITY row (plus
+#   discover/count rows when all SQL returned); failure
+#   and timeout require zero IDENTITY/discover/count
+#   rows, their own failure/timeout markers, nonzero
+#   exit, QUERY_FAILED and no VERIFIED_READONLY, and
+#   timeout elapsed bounded. Submitted-SQL assertions
+#   (stdin blocks, class sequence, read-only begin,
+#   statement_timeout, ROLLBACK) still apply to failed
+#   and timed-out calls: submission is not return.
 # - Child stdout/stderr/exit code are captured separately via
 #   ProcessStartInfo: stderr can never become a terminating
 #   NativeCommandError in this harness, and the main script
@@ -512,10 +531,219 @@ function Count-Occurrences($Text, $Needle) {
   if (-not $Text) { return 0 }
   return ([regex]::Matches($Text, [regex]::Escape($Needle))).Count
 }
+function Get-SqlOutcomeReasons {
+  # Pure returned-row contract, executed by Run-Scenario
+  # on real child stdout and by the static checks on
+  # synthetic positive/negative examples. The outcome is
+  # declared per scenario; an empty or unknown outcome
+  # fails closed. Returned rows are distinguished from
+  # submitted SQL: stdin/class assertions live in
+  # Run-Scenario and apply even when the call fails.
+  param(
+    [string]$Outcome,
+    [string]$StdoutText,
+    [string]$ExpectedStatus,
+    [int]$ExitCode,
+    [int]$PsqlCount,
+    [string]$ExpectedIdentityRow,
+    [double]$ElapsedSec
+  )
+  $reasons = @()
+  if ($null -eq $StdoutText) { $StdoutText = "" }
+  $identityCount = Count-Occurrences $StdoutText "IDENTITY|"
+  $tableCount = Count-Occurrences $StdoutText "TABLE|"
+  $dbSizeCount = Count-Occurrences $StdoutText "DB_SIZE|"
+  $alembicCount = Count-Occurrences $StdoutText "ALEMBIC|"
+  $countRowCount = Count-Occurrences $StdoutText "COUNT|"
+  $verifiedCount = Count-Occurrences $StdoutText `
+    "VERIFIED_READONLY"
+  if ($ExpectedStatus -eq "VERIFIED_READONLY") {
+    if ($verifiedCount -ne 1) {
+      $reasons += ("verified_row_count=" + $verifiedCount +
+        " expected=1")
+    }
+  } elseif ($verifiedCount -ne 0) {
+    $reasons += ("verified_present_on_failure count=" +
+      $verifiedCount)
+  }
+  $downstreamCount = $tableCount + $dbSizeCount +
+    $alembicCount + $countRowCount
+  switch ($Outcome) {
+    "no_sql" {
+      if ($PsqlCount -ne 0) {
+        $reasons += ("psql_count=" + $PsqlCount +
+          " expected=0 outcome=no_sql")
+      }
+      if ($ExpectedIdentityRow -ne "") {
+        $reasons += "identity_row_declared_but_no_sql"
+      }
+      if ($identityCount -ne 0) {
+        $reasons += ("identity_row_count=" + $identityCount +
+          " expected=0 outcome=no_sql")
+      }
+      if ($downstreamCount -ne 0) {
+        $reasons += ("downstream_row_count=" +
+          $downstreamCount + " expected=0 outcome=no_sql")
+      }
+      break
+    }
+    "identity_returned" {
+      if ($PsqlCount -ne 1) {
+        $reasons += ("psql_count=" + $PsqlCount +
+          " expected=1 outcome=identity_returned")
+      }
+      if (-not $ExpectedIdentityRow) {
+        $reasons += "identity_row_not_declared"
+      } elseif ($identityCount -ne 1) {
+        $reasons += ("identity_row_count=" + $identityCount +
+          " expected=1 outcome=identity_returned")
+      } elseif (-not $StdoutText.Contains(
+          $ExpectedIdentityRow)) {
+        $reasons += ("identity_row_mismatch expected=" +
+          $ExpectedIdentityRow)
+      }
+      if ($downstreamCount -ne 0) {
+        $reasons += ("downstream_row_count=" +
+          $downstreamCount +
+          " expected=0 outcome=identity_returned")
+      }
+      if ($ExpectedStatus -eq "VERIFIED_READONLY") {
+        $reasons += "identity_only_cannot_be_verified"
+      }
+      break
+    }
+    "all_sql_returned" {
+      if ($PsqlCount -ne 3) {
+        $reasons += ("psql_count=" + $PsqlCount +
+          " expected=3 outcome=all_sql_returned")
+      }
+      if (-not $ExpectedIdentityRow) {
+        $reasons += "identity_row_not_declared"
+      } elseif ($identityCount -ne 1) {
+        $reasons += ("identity_row_count=" + $identityCount +
+          " expected=1 outcome=all_sql_returned")
+      } elseif (-not $StdoutText.Contains(
+          $ExpectedIdentityRow)) {
+        $reasons += ("identity_row_mismatch expected=" +
+          $ExpectedIdentityRow)
+      }
+      if ($tableCount -lt 1) {
+        $reasons += "discover_row_missing"
+      }
+      if ($dbSizeCount -ne 1) {
+        $reasons += "count_row_db_size_not_one"
+      }
+      if ($alembicCount -ne 1) {
+        $reasons += "count_row_alembic_not_one"
+      }
+      if ($countRowCount -lt 1) {
+        $reasons += "count_row_count_missing"
+      }
+      break
+    }
+    "identity_sql_failed" {
+      if ($PsqlCount -ne 1) {
+        $reasons += ("psql_count=" + $PsqlCount +
+          " expected=1 outcome=identity_sql_failed")
+      }
+      if ($ExpectedIdentityRow -ne "") {
+        $reasons += "identity_row_declared_but_sql_failed"
+      }
+      if ($identityCount -ne 0) {
+        $reasons += ("identity_row_present_on_sql_failure" +
+          " count=" + $identityCount)
+      }
+      if ($downstreamCount -ne 0) {
+        $reasons += ("downstream_row_count=" +
+          $downstreamCount +
+          " expected=0 outcome=identity_sql_failed")
+      }
+      if ($ExpectedStatus -ne "QUERY_FAILED") {
+        $reasons += ("sql_failure_status_not_query_failed" +
+          " expected=" + $ExpectedStatus)
+      }
+      if ($ExitCode -eq 0) {
+        $reasons += "sql_failure_exit_zero"
+      }
+      if (-not $StdoutText.Contains(
+          "shim_sql_failure_stderr")) {
+        $reasons += "sql_failure_stderr_marker_missing"
+      }
+      if (-not $StdoutText.Contains(
+          "docker_exit step=psql exit_code=1")) {
+        $reasons += "sql_failure_docker_exit_missing"
+      }
+      if (-not $StdoutText.Contains(
+          "reason=identity_query_failed")) {
+        $reasons += "sql_failure_reason_missing"
+      }
+      if ($StdoutText.Contains("docker_timeout")) {
+        $reasons += "sql_failure_timeout_marker_present"
+      }
+      break
+    }
+    "identity_sql_timeout" {
+      if ($PsqlCount -ne 1) {
+        $reasons += ("psql_count=" + $PsqlCount +
+          " expected=1 outcome=identity_sql_timeout")
+      }
+      if ($ExpectedIdentityRow -ne "") {
+        $reasons += "identity_row_declared_but_sql_timeout"
+      }
+      if ($identityCount -ne 0) {
+        $reasons += ("identity_row_present_on_sql_timeout" +
+          " count=" + $identityCount)
+      }
+      if ($downstreamCount -ne 0) {
+        $reasons += ("downstream_row_count=" +
+          $downstreamCount +
+          " expected=0 outcome=identity_sql_timeout")
+      }
+      if ($ExpectedStatus -ne "QUERY_FAILED") {
+        $reasons += ("sql_timeout_status_not_query_failed" +
+          " expected=" + $ExpectedStatus)
+      }
+      if ($ExitCode -eq 0) {
+        $reasons += "sql_timeout_exit_zero"
+      }
+      if (-not $StdoutText.Contains(
+          "docker_timeout step=psql timeout_sec=5")) {
+        $reasons += "sql_timeout_marker_missing"
+      }
+      if (-not $StdoutText.Contains(
+          "reason=identity_query_failed")) {
+        $reasons += "sql_timeout_reason_missing"
+      }
+      if ($StdoutText.Contains("shim_sql_failure_stderr")) {
+        $reasons += "sql_timeout_failure_marker_present"
+      }
+      # Bounded: the main script is given a 5s docker
+      # timeout against a ~30s shim hang. Elapsed must
+      # prove the wait happened (>=4s) and that the
+      # hang was cut off, not awaited (<25s).
+      if ($ElapsedSec -lt 4 -or $ElapsedSec -ge 25) {
+        $reasons += ("sql_timeout_elapsed_out_of_bounds" +
+          " elapsed_sec=" +
+          [math]::Round($ElapsedSec, 1))
+      }
+      break
+    }
+    default {
+      $reasons += ("unknown_sql_outcome outcome=" + $Outcome)
+    }
+  }
+  return ,$reasons
+}
 
 $script:ScenarioCount = 0
 $script:PassCount = 0
 $script:FailCount = 0
+# SqlOutcome is the declared returned-row outcome (see
+# Get-SqlOutcomeReasons); empty fails closed, so every
+# call site states it explicitly. ExpectedIdentityRow
+# defaults to the correct read-back; mismatch scenarios
+# override it with the exact returned row, and
+# no_sql/failure/timeout pass "".
 function Run-Scenario {
   param(
     [string]$ScenarioName,
@@ -527,7 +755,10 @@ function Run-Scenario {
     [string]$ExpectedSubstring = "",
     [string]$ExpectedExecUser = "pfm",
     [string]$ExpectedExecDb = "private_fund_manager",
-    [string[]]$ExtraMainArgs = @()
+    [string[]]$ExtraMainArgs = @(),
+    [string]$SqlOutcome = "",
+    [string]$ExpectedIdentityRow =
+      "IDENTITY|private_fund_manager|pfm"
   )
   $script:ScenarioCount += 1
   Reset-RecordFiles
@@ -536,6 +767,7 @@ function Run-Scenario {
   $env:PATH = $ShimDir + ";" + $savedPath
   $reasons = @()
   $child = $null
+  $elapsedSec = 0.0
   try {
     try {
       [void](Assert-ShimHit $ShimPath)
@@ -547,7 +779,10 @@ function Run-Scenario {
       $childArgs = @("-NoProfile", "-ExecutionPolicy", "Bypass",
         "-File", $MainScript, "-ProjectDir", $ProjectDirPath) +
         $ExtraMainArgs
+      $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
       $child = Invoke-ChildProcess $powershellExe $childArgs 180
+      $stopwatch.Stop()
+      $elapsedSec = $stopwatch.Elapsed.TotalSeconds
     }
   } finally { $env:PATH = $savedPath }
   $stdout = ""; $stderr = ""; $exitCode = -99
@@ -642,6 +877,9 @@ function Run-Scenario {
         $needleCount + " psql_count=" + $psqlCount)
     }
   }
+  # Submitted-SQL completeness (stdin record), not
+  # returned rows: a failed/timed-out identity call
+  # still submitted complete read-only SQL.
   if ($psqlCount -ge 1 -and
       -not $stdinAll.Contains("current_database()")) {
     $reasons += "stdin_identity_sql_incomplete"
@@ -665,12 +903,14 @@ function Run-Scenario {
   # marker plus its own read-only begin, statement
   # timeout and rollback. The count block contains
   # current_database() (pg_database_size) and must still
-  # classify as count, never identity; identity output
-  # rows appear exactly once, and a third psql call must
-  # produce DB_SIZE/ALEMBIC/COUNT rows (so a wrong
+  # classify as count, never identity. These are
+  # submitted-SQL assertions and apply to failed and
+  # timed-out calls too; returned rows are asserted
+  # separately by declared outcome below (a wrong
   # Alembic value is printed, a missing required column
   # reaches SCHEMA_MISMATCH, and stderr-on-success ends
-  # VERIFIED_READONLY instead of VERSION_MISMATCH).
+  # VERIFIED_READONLY instead of VERSION_MISMATCH only
+  # when all SQL actually returned).
   $sqlClassLines = Read-RecordLines "sql_class_all.txt"
   $expectedClassLines = @(
     "sql_class=identity return_file=identity.txt",
@@ -721,23 +961,23 @@ function Run-Scenario {
       -not $sqlBlocks[2].Contains("current_database()")) {
     $reasons += "count_sql_current_database_counterexample_missing"
   }
-  $identityRowCount = Count-Occurrences $stdout "IDENTITY|"
-  $expectedIdentityRows = 0
-  if ($psqlCount -ge 1) { $expectedIdentityRows = 1 }
-  if ($identityRowCount -ne $expectedIdentityRows) {
-    $reasons += ("identity_row_count=" + $identityRowCount +
-      " expected=" + $expectedIdentityRows)
-  }
-  if ($psqlCount -ge 3) {
-    if ((Count-Occurrences $stdout "DB_SIZE|") -ne 1) {
-      $reasons += "count_row_db_size_not_one"
-    }
-    if ((Count-Occurrences $stdout "ALEMBIC|") -ne 1) {
-      $reasons += "count_row_alembic_not_one"
-    }
-    if ((Count-Occurrences $stdout "COUNT|") -lt 1) {
-      $reasons += "count_row_count_missing"
-    }
+  # Returned rows by declared outcome, never by psql
+  # call count: identity_sql_failed/timeout submitted
+  # one psql call but returned no IDENTITY row, while
+  # all_sql_returned must return exactly one exact
+  # IDENTITY row plus discover/count rows. Failure and
+  # timeout additionally require their markers, nonzero
+  # exit, QUERY_FAILED, no VERIFIED_READONLY, and
+  # (timeout) bounded elapsed. See helper for the full
+  # contract and its static positive/negative examples.
+  $outcomeReasons = Get-SqlOutcomeReasons `
+    -Outcome $SqlOutcome -StdoutText $stdout `
+    -ExpectedStatus $ExpectedStatus -ExitCode $exitCode `
+    -PsqlCount $psqlCount `
+    -ExpectedIdentityRow $ExpectedIdentityRow `
+    -ElapsedSec $elapsedSec
+  foreach ($outcomeReason in $outcomeReasons) {
+    $reasons += $outcomeReason
   }
   if ($ExpectedSubstring -and
       -not $stdout.Contains($ExpectedSubstring)) {
@@ -771,6 +1011,8 @@ function Run-Scenario {
     " selected_container=" + $selectedContainer +
     " exec_count=" + $targets.Count +
     " psql_count=" + $psqlCount +
+    " sql_outcome=" + $SqlOutcome +
+    " elapsed_sec=" + [math]::Round($elapsedSec, 1) +
     " result=" + $result)
   if (-not $ok) {
     foreach ($reason in $reasons) {
@@ -994,6 +1236,15 @@ function Run-LogUniquenessScenario($ScenarioName,
         "BUSINESS_DB_AUDIT_STATUS=VERIFIED_READONLY") -ne 1) {
       $reasons += "stdout_status_not_exactly_one_verified"
     }
+    # Success outcome: exactly one exact identity row
+    # and one count-size row per run (all SQL returned).
+    if ((Count-Occurrences $child.StdOut `
+        "IDENTITY|private_fund_manager|pfm") -ne 1) {
+      $reasons += "stdout_identity_row_not_exactly_one"
+    }
+    if ((Count-Occurrences $child.StdOut "DB_SIZE|") -ne 1) {
+      $reasons += "stdout_db_size_row_not_exactly_one"
+    }
     $logPath = Get-LogPathFromStdout $child.StdOut
     if (-not $logPath) {
       $reasons += "log_path_missing"
@@ -1072,42 +1323,48 @@ $env:SHIM_ID_LIST = "idgood"
 Write-Inspect "idgood" $Good "postgres:16" $true `
   "lianghua-s023" "db" $ProjDir
 [void](Run-Scenario "unique_correct" $ProjDir `
-  "VERIFIED_READONLY" 0 $Good 5)
+  "VERIFIED_READONLY" 0 $Good 5 `
+  -SqlOutcome "all_sql_returned")
 # 2 unique WRONG container: never selected by fallback, no exec
 Reset-Rows
 $env:SHIM_ID_LIST = "idwrong"
 Write-Inspect "idwrong" "other-db-1" "postgres:16" $true `
   "other-project" "db" $ProjDir
 [void](Run-Scenario "unique_wrong" $ProjDir `
-  "IDENTITY_MISMATCH" 2 "" 0)
+  "IDENTITY_MISMATCH" 2 "" 0 `
+  -SqlOutcome "no_sql" -ExpectedIdentityRow "")
 # 3 multiple postgres, exec must hit the exact-label container
 Reset-Rows
 $env:SHIM_ID_LIST = "idgood idwrong"
 Write-Inspect "idgood" $Good "postgres:16" $true `
   "lianghua-s023" "db" $ProjDir
 [void](Run-Scenario "multiple_postgres" $ProjDir `
-  "VERIFIED_READONLY" 0 $Good 5 "postgres_image_containers=2")
+  "VERIFIED_READONLY" 0 $Good 5 "postgres_image_containers=2" `
+  -SqlOutcome "all_sql_returned")
 # 4 business container stopped: not started, no exec
 Reset-Rows
 $env:SHIM_ID_LIST = "idstop"
 Write-Inspect "idstop" $Good "postgres:16" $false `
   "lianghua-s023" "db" $ProjDir
 [void](Run-Scenario "business_container_stopped" $ProjDir `
-  "NOT_ACCESSIBLE" 2 "" 0)
+  "NOT_ACCESSIBLE" 2 "" 0 `
+  -SqlOutcome "no_sql" -ExpectedIdentityRow "")
 # 5 working directory mismatch
 Reset-Rows
 $env:SHIM_ID_LIST = "idwd"
 Write-Inspect "idwd" $Good "postgres:16" $true `
   "lianghua-s023" "db" (Join-Path $WorkRoot "somewhere-else")
 [void](Run-Scenario "working_dir_mismatch" $ProjDir `
-  "IDENTITY_MISMATCH" 2 "" 0)
+  "IDENTITY_MISMATCH" 2 "" 0 `
+  -SqlOutcome "no_sql" -ExpectedIdentityRow "")
 # 6 labels missing entirely
 Reset-Rows
 $env:SHIM_ID_LIST = "idnolab"
 Write-Inspect "idnolab" "plain-postgres" "postgres:16" $true `
   $null $null $null
 [void](Run-Scenario "labels_missing" $ProjDir `
-  "IDENTITY_MISMATCH" 2 "" 0)
+  "IDENTITY_MISMATCH" 2 "" 0 `
+  -SqlOutcome "no_sql" -ExpectedIdentityRow "")
 # 7 Chinese path only (no spaces in the project leaf)
 Reset-Rows
 $CnDir = Join-Path $WorkRoot $CnName
@@ -1116,7 +1373,8 @@ $env:SHIM_ID_LIST = "idcn"
 Write-Inspect "idcn" $Good "postgres:16" $true `
   "lianghua-s023" "db" $CnDir
 [void](Run-Scenario "chinese_path" $CnDir `
-  "VERIFIED_READONLY" 0 $Good 5)
+  "VERIFIED_READONLY" 0 $Good 5 `
+  -SqlOutcome "all_sql_returned")
 # 8 space path only (ASCII leaf with spaces)
 Reset-Rows
 $SpaceDir = Join-Path $WorkRoot "review dir with spaces"
@@ -1125,7 +1383,8 @@ $env:SHIM_ID_LIST = "idspace"
 Write-Inspect "idspace" $Good "postgres:16" $true `
   "lianghua-s023" "db" $SpaceDir
 [void](Run-Scenario "space_path" $SpaceDir `
-  "VERIFIED_READONLY" 0 $Good 5)
+  "VERIFIED_READONLY" 0 $Good 5 `
+  -SqlOutcome "all_sql_returned")
 # 9 Chinese + space combined path
 Reset-Rows
 $CnSpaceDir = Join-Path $WorkRoot ($CnName + " review")
@@ -1134,7 +1393,8 @@ $env:SHIM_ID_LIST = "idcnspace"
 Write-Inspect "idcnspace" $Good "postgres:16" $true `
   "lianghua-s023" "db" $CnSpaceDir
 [void](Run-Scenario "chinese_space_path" $CnSpaceDir `
-  "VERIFIED_READONLY" 0 $Good 5)
+  "VERIFIED_READONLY" 0 $Good 5 `
+  -SqlOutcome "all_sql_returned")
 # 10 database identity mismatch (exec happened, read-back fails)
 Reset-Rows
 Write-Rows "identity.txt" @("IDENTITY|some_other_db|pfm")
@@ -1142,7 +1402,9 @@ $env:SHIM_ID_LIST = "idgood"
 Write-Inspect "idgood" $Good "postgres:16" $true `
   "lianghua-s023" "db" $ProjDir
 [void](Run-Scenario "db_identity_mismatch" $ProjDir `
-  "IDENTITY_MISMATCH" 2 $Good 3)
+  "IDENTITY_MISMATCH" 2 $Good 3 `
+  -SqlOutcome "identity_returned" `
+  -ExpectedIdentityRow "IDENTITY|some_other_db|pfm")
 # 11 Alembic version mismatch (real value reported, no migrate)
 Reset-Rows
 Write-Rows "count.txt" @(
@@ -1153,7 +1415,8 @@ Write-Rows "count.txt" @(
   "FUNDS_DETAIL|distinct_code=30915|missing_name=0")
 $env:SHIM_ID_LIST = "idgood"
 [void](Run-Scenario "alembic_version_mismatch" $ProjDir `
-  "VERSION_MISMATCH" 2 $Good 5 "9999_unknown_revision")
+  "VERSION_MISMATCH" 2 $Good 5 "9999_unknown_revision" `
+  -SqlOutcome "all_sql_returned")
 # 12 required table missing
 Reset-Rows
 Write-Rows "discover.txt" @(
@@ -1163,13 +1426,17 @@ Write-Rows "discover.txt" @(
   "COLUMN|quant2_funds|code", "COLUMN|quant2_funds|name")
 $env:SHIM_ID_LIST = "idgood"
 [void](Run-Scenario "required_table_missing" $ProjDir `
-  "SCHEMA_MISMATCH" 2 $Good 5 "quant2_fund_nav")
-# 13 SQL query failure: stderr logged, exit decides, one status
+  "SCHEMA_MISMATCH" 2 $Good 5 "quant2_fund_nav" `
+  -SqlOutcome "all_sql_returned")
+# 13 SQL query failure: stderr logged, exit decides, one
+# status; identity SQL submitted but no row returned
 Reset-Rows
 $env:SHIM_FAIL_SQL = "1"
 $env:SHIM_ID_LIST = "idgood"
 [void](Run-Scenario "sql_query_failed" $ProjDir `
-  "QUERY_FAILED" 2 $Good 3 "shim_sql_failure_stderr")
+  "QUERY_FAILED" 2 $Good 3 "shim_sql_failure_stderr" `
+  -SqlOutcome "identity_sql_failed" `
+  -ExpectedIdentityRow "")
 # 14 multiple containers with exact labels: ambiguous, no exec
 Reset-Rows
 $env:SHIM_ID_LIST = "idgood idgood2"
@@ -1179,7 +1446,8 @@ Write-Inspect "idgood2" "lianghua-s023-db-2" "postgres:16" $true `
   "lianghua-s023" "db" $ProjDir
 [void](Run-Scenario "multiple_exact_labels" $ProjDir `
   "IDENTITY_MISMATCH" 2 "" 0 `
-  "multiple_containers_with_exact_compose_labels")
+  "multiple_containers_with_exact_compose_labels" `
+  -SqlOutcome "no_sql" -ExpectedIdentityRow "")
 # 15 required column missing
 Reset-Rows
 Write-Rows "discover.txt" @(
@@ -1189,7 +1457,8 @@ Write-Rows "discover.txt" @(
   "COLUMN|quant2_funds|name")
 $env:SHIM_ID_LIST = "idgood"
 [void](Run-Scenario "required_column_missing" $ProjDir `
-  "SCHEMA_MISMATCH" 2 $Good 5 "quant2_funds.code")
+  "SCHEMA_MISMATCH" 2 $Good 5 "quant2_funds.code" `
+  -SqlOutcome "all_sql_returned")
 # 16 container env user/db differ: argv uses env values, then
 # read-back identity mismatch stops before counting
 Reset-Rows
@@ -1199,40 +1468,49 @@ Write-Rows "identity.txt" @("IDENTITY|other_db|other_user")
 $env:SHIM_ID_LIST = "idgood"
 [void](Run-Scenario "container_env_mismatch" $ProjDir `
   "IDENTITY_MISMATCH" 2 $Good 3 "database_user_mismatch" `
-  "other_user" "other_db")
+  "other_user" "other_db" `
+  -SqlOutcome "identity_returned" `
+  -ExpectedIdentityRow "IDENTITY|other_db|other_user")
 # 17 container env missing: fail closed before any SQL exec
 Reset-Rows
 [System.IO.File]::WriteAllText(
   (Join-Path $ShimDir "env_user.txt"), "", $Utf8NoBom)
 $env:SHIM_ID_LIST = "idgood"
 [void](Run-Scenario "container_env_missing" $ProjDir `
-  "QUERY_FAILED" 2 $Good 1 "container_env_missing_or_unsafe")
+  "QUERY_FAILED" 2 $Good 1 "container_env_missing_or_unsafe" `
+  -SqlOutcome "no_sql" -ExpectedIdentityRow "")
 # 18 stderr on success is logged, not a failure, not swallowed
 Reset-Rows
 $env:SHIM_STDERR_SQL = "1"
 $env:SHIM_ID_LIST = "idgood"
 [void](Run-Scenario "sql_stderr_on_success" $ProjDir `
-  "VERIFIED_READONLY" 0 $Good 5 "shim_sql_stderr_marker")
-# 19 SQL timeout: bounded, explicit status, nonzero exit
+  "VERIFIED_READONLY" 0 $Good 5 "shim_sql_stderr_marker" `
+  -SqlOutcome "all_sql_returned")
+# 19 SQL timeout: bounded, explicit status, nonzero exit;
+# identity SQL submitted but no row returned
 Reset-Rows
 $env:SHIM_HANG_SQL = "1"
 $env:SHIM_ID_LIST = "idgood"
 [void](Run-Scenario "sql_timeout" $ProjDir `
   "QUERY_FAILED" 2 $Good 3 "docker_timeout" "pfm" `
-  "private_fund_manager" @("-DockerTimeoutSec", "5"))
+  "private_fund_manager" @("-DockerTimeoutSec", "5") `
+  -SqlOutcome "identity_sql_timeout" `
+  -ExpectedIdentityRow "")
 # 20 docker ps failure
 Reset-Rows
 $env:SHIM_FAIL_PS = "1"
 $env:SHIM_ID_LIST = "idgood"
 [void](Run-Scenario "docker_ps_failed" $ProjDir `
-  "NOT_ACCESSIBLE" 2 "" 0 "docker_unavailable_or_daemon_stopped")
+  "NOT_ACCESSIBLE" 2 "" 0 "docker_unavailable_or_daemon_stopped" `
+  -SqlOutcome "no_sql" -ExpectedIdentityRow "")
 # 21 inspect JSON invalid
 Reset-Rows
 $env:SHIM_ID_LIST = "idbad"
 Write-NoBom (Join-Path $ShimDir "inspect-idbad.json") `
   "{not-json`n"
 [void](Run-Scenario "inspect_json_invalid" $ProjDir `
-  "NOT_ACCESSIBLE" 2 "" 0 "docker_inspect_json_unparseable")
+  "NOT_ACCESSIBLE" 2 "" 0 "docker_inspect_json_unparseable" `
+  -SqlOutcome "no_sql" -ExpectedIdentityRow "")
 # 22-25 shim guard: missing / invalid / wrong resolution /
 # wrong type all fail closed, invoke no docker command at
 # all (alternative call count stays zero) and never run the
@@ -1252,7 +1530,8 @@ $env:SHIM_ID_LIST = "idprofile"
 Write-Inspect "idprofile" $Good "postgres:16" $true `
   "lianghua-s023" "db" $ProfileProjDir
 [void](Run-Scenario "chinese_space_user_profile_path" `
-  $ProfileProjDir "VERIFIED_READONLY" 0 $Good 5)
+  $ProfileProjDir "VERIFIED_READONLY" 0 $Good 5 `
+  -SqlOutcome "all_sql_returned")
 # 27 log uniqueness: rapid sequential + concurrent main runs
 # get distinct GUID log paths, each with its own status, and
 # earlier logs stay unchanged
@@ -1311,9 +1590,155 @@ Add-StaticCheck "main_process_start_info" `
 Add-StaticCheck "main_safe_argv_whitelist" `
   ($mainText.Contains("Test-SafeDockerArg") -and
    $mainText.Contains("unsafe_docker_argument_rejected"))
+# Returned-row outcome contract, EXECUTED here on
+# synthetic examples and folded into the next check so
+# the locked static total stays 51. Positives: all SQL
+# returned, identity-only mismatch, no SQL, SQL failure
+# and SQL timeout each pass with their own markers.
+# Negatives must all be rejected: success with zero or
+# wrong IDENTITY row, missing count rows, failure or
+# timeout carrying an IDENTITY row or VERIFIED, missing
+# failure/timeout markers, zero exit on failure,
+# timeout elapsed unbounded (31s) or absent (1s), no-SQL
+# carrying a row, and an undeclared outcome.
+$outcomeAllOk = "IDENTITY|private_fund_manager|pfm`n" +
+  "TABLE|quant2_funds`nDB_SIZE|10 MB`n" +
+  "ALEMBIC|0009_quant2_s023`nCOUNT|quant2_funds|1`n" +
+  "BUSINESS_DB_AUDIT_STATUS=VERIFIED_READONLY`n"
+$outcomeIdentOnly = "IDENTITY|some_other_db|pfm`n" +
+  "BUSINESS_DB_AUDIT_STATUS=IDENTITY_MISMATCH`n"
+$outcomeNoSql = "BUSINESS_DB_AUDIT_STATUS=" +
+  "IDENTITY_MISMATCH`n"
+$outcomeFailed = "docker_stderr[psql]: " +
+  "shim_sql_failure_stderr`n" +
+  "docker_exit step=psql exit_code=1`n" +
+  "BUSINESS_DB_AUDIT_STATUS=QUERY_FAILED`n" +
+  "reason=identity_query_failed`n"
+$outcomeTimeout = "docker_timeout step=psql " +
+  "timeout_sec=5`n" +
+  "BUSINESS_DB_AUDIT_STATUS=QUERY_FAILED`n" +
+  "reason=identity_query_failed`n"
+$outcomePositivesOk = (
+  (Get-SqlOutcomeReasons -Outcome "all_sql_returned" `
+    -StdoutText $outcomeAllOk `
+    -ExpectedStatus "VERIFIED_READONLY" -ExitCode 0 `
+    -PsqlCount 3 `
+    -ExpectedIdentityRow "IDENTITY|private_fund_manager|pfm" `
+    -ElapsedSec 1).Count -eq 0 -and
+  (Get-SqlOutcomeReasons -Outcome "identity_returned" `
+    -StdoutText $outcomeIdentOnly `
+    -ExpectedStatus "IDENTITY_MISMATCH" -ExitCode 2 `
+    -PsqlCount 1 `
+    -ExpectedIdentityRow "IDENTITY|some_other_db|pfm" `
+    -ElapsedSec 1).Count -eq 0 -and
+  (Get-SqlOutcomeReasons -Outcome "no_sql" `
+    -StdoutText $outcomeNoSql `
+    -ExpectedStatus "IDENTITY_MISMATCH" -ExitCode 2 `
+    -PsqlCount 0 -ExpectedIdentityRow "" `
+    -ElapsedSec 1).Count -eq 0 -and
+  (Get-SqlOutcomeReasons -Outcome "identity_sql_failed" `
+    -StdoutText $outcomeFailed `
+    -ExpectedStatus "QUERY_FAILED" -ExitCode 2 `
+    -PsqlCount 1 -ExpectedIdentityRow "" `
+    -ElapsedSec 1).Count -eq 0 -and
+  (Get-SqlOutcomeReasons -Outcome "identity_sql_timeout" `
+    -StdoutText $outcomeTimeout `
+    -ExpectedStatus "QUERY_FAILED" -ExitCode 2 `
+    -PsqlCount 1 -ExpectedIdentityRow "" `
+    -ElapsedSec 6).Count -eq 0)
+$outcomeNegativesOk = (
+  (Get-SqlOutcomeReasons -Outcome "all_sql_returned" `
+    -StdoutText ($outcomeAllOk.Replace(
+      "IDENTITY|private_fund_manager|pfm`n", "")) `
+    -ExpectedStatus "VERIFIED_READONLY" -ExitCode 0 `
+    -PsqlCount 3 `
+    -ExpectedIdentityRow "IDENTITY|private_fund_manager|pfm" `
+    -ElapsedSec 1).Count -gt 0 -and
+  (Get-SqlOutcomeReasons -Outcome "all_sql_returned" `
+    -StdoutText ($outcomeAllOk.Replace(
+      "private_fund_manager|pfm", "other_db|pfm")) `
+    -ExpectedStatus "VERIFIED_READONLY" -ExitCode 0 `
+    -PsqlCount 3 `
+    -ExpectedIdentityRow "IDENTITY|private_fund_manager|pfm" `
+    -ElapsedSec 1).Count -gt 0 -and
+  (Get-SqlOutcomeReasons -Outcome "all_sql_returned" `
+    -StdoutText ($outcomeAllOk.Replace(
+      "DB_SIZE|10 MB`n", "")) `
+    -ExpectedStatus "VERIFIED_READONLY" -ExitCode 0 `
+    -PsqlCount 3 `
+    -ExpectedIdentityRow "IDENTITY|private_fund_manager|pfm" `
+    -ElapsedSec 1).Count -gt 0 -and
+  (Get-SqlOutcomeReasons -Outcome "identity_returned" `
+    -StdoutText $outcomeNoSql `
+    -ExpectedStatus "IDENTITY_MISMATCH" -ExitCode 2 `
+    -PsqlCount 1 `
+    -ExpectedIdentityRow "IDENTITY|some_other_db|pfm" `
+    -ElapsedSec 1).Count -gt 0 -and
+  (Get-SqlOutcomeReasons -Outcome "identity_sql_failed" `
+    -StdoutText ($outcomeFailed +
+      "IDENTITY|private_fund_manager|pfm`n") `
+    -ExpectedStatus "QUERY_FAILED" -ExitCode 2 `
+    -PsqlCount 1 -ExpectedIdentityRow "" `
+    -ElapsedSec 1).Count -gt 0 -and
+  (Get-SqlOutcomeReasons -Outcome "identity_sql_failed" `
+    -StdoutText ($outcomeFailed + "VERIFIED_READONLY`n") `
+    -ExpectedStatus "QUERY_FAILED" -ExitCode 2 `
+    -PsqlCount 1 -ExpectedIdentityRow "" `
+    -ElapsedSec 1).Count -gt 0 -and
+  (Get-SqlOutcomeReasons -Outcome "identity_sql_failed" `
+    -StdoutText ($outcomeFailed.Replace(
+      "shim_sql_failure_stderr", "other_stderr")) `
+    -ExpectedStatus "QUERY_FAILED" -ExitCode 2 `
+    -PsqlCount 1 -ExpectedIdentityRow "" `
+    -ElapsedSec 1).Count -gt 0 -and
+  (Get-SqlOutcomeReasons -Outcome "identity_sql_failed" `
+    -StdoutText $outcomeFailed `
+    -ExpectedStatus "QUERY_FAILED" -ExitCode 0 `
+    -PsqlCount 1 -ExpectedIdentityRow "" `
+    -ElapsedSec 1).Count -gt 0 -and
+  (Get-SqlOutcomeReasons -Outcome "identity_sql_timeout" `
+    -StdoutText ($outcomeTimeout +
+      "IDENTITY|private_fund_manager|pfm`n") `
+    -ExpectedStatus "QUERY_FAILED" -ExitCode 2 `
+    -PsqlCount 1 -ExpectedIdentityRow "" `
+    -ElapsedSec 6).Count -gt 0 -and
+  (Get-SqlOutcomeReasons -Outcome "identity_sql_timeout" `
+    -StdoutText ($outcomeTimeout + "VERIFIED_READONLY`n") `
+    -ExpectedStatus "QUERY_FAILED" -ExitCode 2 `
+    -PsqlCount 1 -ExpectedIdentityRow "" `
+    -ElapsedSec 6).Count -gt 0 -and
+  (Get-SqlOutcomeReasons -Outcome "identity_sql_timeout" `
+    -StdoutText ($outcomeTimeout.Replace(
+      "docker_timeout", "docker_slow")) `
+    -ExpectedStatus "QUERY_FAILED" -ExitCode 2 `
+    -PsqlCount 1 -ExpectedIdentityRow "" `
+    -ElapsedSec 6).Count -gt 0 -and
+  (Get-SqlOutcomeReasons -Outcome "identity_sql_timeout" `
+    -StdoutText $outcomeTimeout `
+    -ExpectedStatus "QUERY_FAILED" -ExitCode 2 `
+    -PsqlCount 1 -ExpectedIdentityRow "" `
+    -ElapsedSec 31).Count -gt 0 -and
+  (Get-SqlOutcomeReasons -Outcome "identity_sql_timeout" `
+    -StdoutText $outcomeTimeout `
+    -ExpectedStatus "QUERY_FAILED" -ExitCode 2 `
+    -PsqlCount 1 -ExpectedIdentityRow "" `
+    -ElapsedSec 1).Count -gt 0 -and
+  (Get-SqlOutcomeReasons -Outcome "no_sql" `
+    -StdoutText ($outcomeNoSql +
+      "IDENTITY|private_fund_manager|pfm`n") `
+    -ExpectedStatus "IDENTITY_MISMATCH" -ExitCode 2 `
+    -PsqlCount 0 -ExpectedIdentityRow "" `
+    -ElapsedSec 1).Count -gt 0 -and
+  (Get-SqlOutcomeReasons -Outcome "" `
+    -StdoutText $outcomeAllOk `
+    -ExpectedStatus "VERIFIED_READONLY" -ExitCode 0 `
+    -PsqlCount 3 `
+    -ExpectedIdentityRow "IDENTITY|private_fund_manager|pfm" `
+    -ElapsedSec 1).Count -gt 0)
 Add-StaticCheck "main_stderr_logged_exit_decides" `
   ($mainText.Contains("docker_stderr[") -and
-   $mainText.Contains("docker_timeout"))
+   $mainText.Contains("docker_timeout") -and
+   $outcomePositivesOk -and $outcomeNegativesOk)
 Add-StaticCheck "main_readonly_sql_contract" `
   ($mainText.Contains("BEGIN TRANSACTION READ ONLY") -and
    $mainText.Contains("ROLLBACK") -and
