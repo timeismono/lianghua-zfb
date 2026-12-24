@@ -111,8 +111,8 @@ manifest 白名单+must+C02 证据上下文（6→7 文件，
 | 脚本 | LF SHA256 |
 |---|---|
 | D02-B-C02-Docker-PG-Acceptance.ps1 | `43251e0c9580b78efa7eff2349571ce9e56cd4c64083345543c30abe938bf1ab` |
-| D02-B-C02-R2A-R1-Business-DB-ReadOnly-Verify.ps1 | `4e135ff2481f346fba016a3b94b15035ee2a4a4e16c5817cf256794aca6cee88` |
-| D02-B-C02-R2A-R1-P1-Business-DB-Verify-SelfTest.ps1 | `e3618cb45f066004ac2630ac00cc60efb47c1166c91a3f6b39b24f0078b405ea` |
+| D02-B-C02-R2A-R1-Business-DB-ReadOnly-Verify.ps1 | `2ffbc2d2e5ca65692c54d30e43cb3b0ec628e0f28ff649d9fc18dd2c1aaaa105` |
+| D02-B-C02-R2A-R1-P1-Business-DB-Verify-SelfTest.ps1 | `bc22b3a659a1d259cba5cffe3b23e5928ae58f4c46fd43fa6aaf8e5c15884ef0` |
 | D02-B-C02-W1-Acceptance-Entry.ps1 | `0682965191ae7070b68a201ebf8bb272269c9d6f1ac4818ab29203a105576ff9` |
 
 四脚本纯 ASCII、LF、无 BOM。Windows 实测 NOT_RUN，
@@ -242,3 +242,42 @@ head 0025、217 节点零增删、manifest 七文件不变，
 ReadOnly 脚本字节不变（LF SHA256 见上表）；其余
 三脚本新 LF SHA256 见上表。Win PS5.1/Docker 217/
 业务库 NOT_RUN，停独立复审。
+
+## 实机失败修复轮（入口 aea1a494，shim_bad_exec_argv）
+
+所有者 PS5.1 实测：探针过、env 过，第一次 psql exec
+被垫片以 shim_bad_exec_argv/exit 8 拒绝（exec=3、
+env_args=0、stdin 块=0）。根因见根因报告续节：
+cmd 批处理参数分隔符含 equals，未加引号的
+`ON_ERROR_STOP=1` 到达 docker.cmd 时拆为
+ON_ERROR_STOP 与 1 两个位置参数（共 12 个），旧垫片
+按 11 参数 exe 模型查 %~6 合并形，永不通过且在读
+stdin 前拒绝。中文+空格路径/引号已被实机证明无误。
+
+本轮定向修复（业务逻辑/PIT/迁移/main 未改，head
+0025、217 节点零增删、manifest 七文件不变，仅加强
+既有合同节点断言）：
+
+1. SelfTest 垫片 dexecpsql 按 cmd 真实位置检查
+   %~4=psql、%~5=-v、%~6=ON_ERROR_STOP、%~7=1、
+   %~8=-At、%~9=-U，四次 SHIFT 依次取 user（非空）、
+   核 -d、取 db（非空）、核无多余参数，全部通过后
+   才记录 user|db 并读 stdin。参数/SQL 检查一项不跳；
+   `%*` argv 行原形与 harness 逐行核对不变。拒绝只
+   输出固定 reason token 标明失败检查项，不输出
+   参数值（垫片仅合成场景存在）。
+2. 主脚本安全 argv 白名单收紧：删除 comma（批处理
+   分隔符同类，当前无调用点使用，未来含 comma 参数
+   启动前 fail-closed）；equals 仅保留固定
+   ON_ERROR_STOP=1 一处。容器身份、只读事务、
+   ROLLBACK、ON_ERROR_STOP、statement_timeout、
+   退出码/stderr 语义全部不变。
+3. 静态检查计数不变（27 场景/51 静态/27 名集锁
+   保留）：垫片拆分合同断言折入既有
+   selftest_shim_guard_probe（拆分 token 位置、四次
+   SHIFT、reason token、合并形缺席，针拼接防自匹配）；
+   Python 合同节点同加垫片行序、reason 全集、白名单
+   与等价 SHIFT 模拟正负例（无新增节点）。
+4. Docker 验收/入口脚本字节不变；SelfTest 与
+   ReadOnly 新 LF SHA256 见上表。Win PS5.1 动态
+   NOT_RUN（等价模拟不冒充实机），停独立复审。

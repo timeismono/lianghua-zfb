@@ -661,6 +661,152 @@ def test_c02r2ar1p2_ps_selftest_thirteen_scenarios_contract():
         assert f'"{name}"' in entry, name
     assert entry.index("selftest scenarios exactly 27") < \
         entry.index('$preflight = Invoke-EntryChild')
+    # Owner-PC aea1a494 shim_bad_exec_argv: cmd.exe batch
+    # parameter delimiters are space, tab, comma, semicolon
+    # AND equals, so the unquoted psql ON_ERROR_STOP=1
+    # argument reaches the docker.cmd shim as two positional
+    # parameters (12 total, not 11). The old shim checked
+    # %~6 against the joined form, which can never match:
+    # %~6 is ON_ERROR_STOP and %~7 is 1, so the first psql
+    # exec was rejected (exit 8) before stdin was read,
+    # while ps/inspect/printenv (no equals) passed. The
+    # shim now checks both split tokens at their real
+    # positions and shifts four times; %* still records the
+    # original argv line. A rejection reports only a fixed
+    # reason token, never an argument value.
+    assert 'ON_ERROR_STOP=1`" goto' not in selftest
+    _shim_seq = (
+        '"set `"SHIM_BAD_REASON=psql_token`""',
+        '"if not `"%~4`"==`"psql`" goto dbadargv"',
+        '"if not `"%~5`"==`"-v`" goto dbadargv"',
+        '"if not `"%~6`"==`"ON_ERROR_STOP`" goto dbadargv"',
+        '"if not `"%~7`"==`"1`" goto dbadargv"',
+        '"if not `"%~8`"==`"-At`" goto dbadargv"',
+        '"if not `"%~9`"==`"-U`" goto dbadargv"',
+        '"shift"',
+        '"set `"SHIM_EXEC_USER=%~9`""',
+        '"if `"%~9`"==`"`" goto dbadargv"',
+        '"shift"',
+        '"if not `"%~9`"==`"-d`" goto dbadargv"',
+        '"shift"',
+        '"set `"SHIM_EXEC_DB=%~9`""',
+        '"if `"%~9`"==`"`" goto dbadargv"',
+        '"shift"',
+        '"if not `"%~9`"==`"`" goto dbadargv"',
+        '"echo %SHIM_EXEC_USER%^|%SHIM_EXEC_DB%>>',
+    )
+    _pos = selftest.index('":dexecpsql"')
+    for _line in _shim_seq:
+        _pos = selftest.index(_line, _pos) + len(_line)
+    assert selftest.count('"shift",') == 4
+    for _reason in ("exec_shape", "psql_token", "psql_v_flag",
+                    "psql_on_error_stop_name",
+                    "psql_on_error_stop_value", "psql_at_flag",
+                    "psql_u_flag", "psql_user_missing",
+                    "psql_d_flag", "psql_db_missing",
+                    "psql_extra_arg"):
+        assert "SHIM_BAD_REASON=" + _reason in selftest, _reason
+    assert "echo shim_bad_exec_argv " \
+        "reason=%SHIM_BAD_REASON% 1>&2" in selftest
+    # Same delimiter class in the main whitelist: comma is
+    # no longer admitted (semicolon/space/tab never were);
+    # equals remains only for the fixed ON_ERROR_STOP=1.
+    assert r"'^[A-Za-z0-9_][A-Za-z0-9_.\-:/=+@]*$'" in main
+    assert "=+@,]" not in main
+    # Executed equivalent-logic simulation of cmd batch
+    # parameter splitting + SHIFT (development evidence
+    # only, never a Windows/PS5.1 run): the old joined-form
+    # check rejects the exact owner argv tail at %~6 before
+    # stdin, the split-token check accepts it and extracts
+    # the synthetic user/db, and every token stays enforced
+    # under mutation.
+    def _batch_params(tail):
+        params, cur, inq = [], "", False
+        for ch in tail:
+            if ch == '"':
+                inq = not inq
+                cur += ch
+            elif not inq and ch in " \t,;=":
+                if cur:
+                    params.append(cur)
+                    cur = ""
+            else:
+                cur += ch
+        if cur:
+            params.append(cur)
+        return params
+
+    def _shim_psql(tail, joined):
+        params = _batch_params(tail)
+        shifts = [0]
+
+        def p(n):
+            i = shifts[0] + n - 1
+            if not 0 <= i < len(params):
+                return ""
+            v = params[i]
+            if len(v) >= 2 and v[0] == '"' and v[-1] == '"':
+                return v[1:-1]
+            return v
+
+        if joined:
+            checks = [(4, "psql"), (5, "-v"),
+                      (6, "ON_ERROR_STOP=1"), (7, "-At"),
+                      (8, "-U")]
+            for pos, want in checks:
+                if p(pos) != want:
+                    return ("BAD", pos)
+            user = p(9)
+            shifts[0] += 2
+            if p(8) != "-d":
+                return ("BAD", 8)
+            db = p(9)
+            shifts[0] += 1
+            if p(9) != "":
+                return ("BAD", 9)
+            return ("OK", (user, db))
+        checks = [(4, "psql"), (5, "-v"),
+                  (6, "ON_ERROR_STOP"), (7, "1"),
+                  (8, "-At"), (9, "-U")]
+        for pos, want in checks:
+            if p(pos) != want:
+                return ("BAD", pos)
+        shifts[0] += 1
+        user = p(9)
+        if user == "":
+            return ("BAD", "user")
+        shifts[0] += 1
+        if p(9) != "-d":
+            return ("BAD", "d")
+        shifts[0] += 1
+        db = p(9)
+        if db == "":
+            return ("BAD", "db")
+        shifts[0] += 1
+        if p(9) != "":
+            return ("BAD", "extra")
+        return ("OK", (user, db))
+
+    _tail = ("exec -i lianghua-s023-db-1 psql -v "
+             "ON_ERROR_STOP=1 -At -U synth_user "
+             "-d synth_db")
+    assert _batch_params(_tail) == [
+        "exec", "-i", "lianghua-s023-db-1", "psql", "-v",
+        "ON_ERROR_STOP", "1", "-At", "-U", "synth_user",
+        "-d", "synth_db"]
+    assert _shim_psql(_tail, joined=True) == ("BAD", 6)
+    assert _shim_psql(_tail, joined=False) == (
+        "OK", ("synth_user", "synth_db"))
+    for _mut in (
+            _tail.replace("ON_ERROR_STOP=1",
+                          "ON_ERROR_STOP=0"),
+            _tail.replace(" -At", ""),
+            _tail + " extra",
+            _tail.replace(" -d synth_db", ""),
+            _tail.replace(" -U ", " -X "),
+            _tail.replace("ON_ERROR_STOP=1",
+                          '"ON_ERROR_STOP=1"')):
+        assert _shim_psql(_mut, joined=False)[0] == "BAD", _mut
 
 
 def test_c02r2ar1p2_script_nodes_and_evidence_contract():

@@ -93,3 +93,21 @@ Win NOT_RUN。
 静态+等价执行+Python 合同证据，Win NOT_RUN。
 运行时拼装分隔符/参数字符串不在静态枚举覆盖内，
 如实保留为残余，不以静态 PASS 冒充动态保证。
+
+## 实机失败修复轮反例（入口 aea1a494）
+
+| # | 反例 | 预期 | 机制 |
+|---|---|---|---|
+| 42 | argv 含 equals 被 cmd 批处理拆参，垫片按 exe 位置查合并形永败 | 按真实位置分查 | %~6=ON_ERROR_STOP、%~7=1 分别核，四次 SHIFT 取 user/db；等价模拟旧败新过 |
+| 43 | 为凑 PASS 跳过 ON_ERROR_STOP 检查 | 不跳 | name/value 两 token 全查，变异值 0 被拒（模拟负例）；`%*` 原形 harness 逐行核 |
+| 44 | user/db 缺失或多余参数被放行读 stdin | 拒绝 | user/db 非空 + 第四次 SHIFT 后 %~9 须空，全部在 stdin 读取前 |
+| 45 | 诊断输出泄漏真实 user/db/路径 | 不泄 | 只输出固定 reason token 词表，无参数值；垫片仅合成场景，真实路径无垫片 |
+| 46 | comma/semicolon 参数未来被批处理静默拆分 | 启动前拒绝 | 白名单删 comma，semicolon/space/tab 本就拒绝；equals 仅固定 ON_ERROR_STOP=1 |
+| 47 | 给参数加引号绕拆分、破坏 argv 无引号不变量 | 不采用 | 垫片按 cmd 语义建模，主 argv 对 docker.exe 原样正确 |
+| 48 | 日志唯一性被误判为本轮故障 | 不误判 | 实机 log 4/4 唯一已成立，状态非预期为 psql 首错下游 |
+| 49 | timeout/stderr 等下游假定同因已解 | 不假定 | hang/stderr/fail 分支在 stdin 后、此前不可达，逐分支静态审计 + 实测 NOT_RUN 明示 |
+
+残余：垫片拆分检查、stdin findstr 读取、timeout
+孤儿 ping 持管道、并发日志状态在 PS5.1 的真实执行
+仍只能由所有者实测证明；开发侧静态+等价模拟+
+Python 合同证据，Win NOT_RUN。

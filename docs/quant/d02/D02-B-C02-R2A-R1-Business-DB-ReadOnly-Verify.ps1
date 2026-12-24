@@ -127,7 +127,13 @@ function Test-SafeDockerArg($Arg) {
   if ($null -eq $Arg) { return $false }
   $text = [string]$Arg
   if ($text -match '^-[A-Za-z]+$') { return $true }
-  return ($text -match '^[A-Za-z0-9_][A-Za-z0-9_.\-:/=+@,]*$')
+  # No comma: comma, semicolon, space and tab are cmd.exe
+  # batch parameter delimiters and would silently split an
+  # argument for a .cmd target. Equals is admitted only
+  # for the fixed psql ON_ERROR_STOP=1 argument, whose
+  # split into two batch parameters the SelfTest shim
+  # checks token by token; no other call site uses it.
+  return ($text -match '^[A-Za-z0-9_][A-Za-z0-9_.\-:/=+@]*$')
 }
 function Resolve-DockerCommand {
   $found = @(Get-Command docker -All -CommandType Application -ErrorAction SilentlyContinue)

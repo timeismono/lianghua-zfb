@@ -167,3 +167,77 @@ passed=3 failed=24 static_checks=40 static_failed=0`；
 
 证据边界：字节往返与变体/负例均为静态或等价执行
 证据，不称 PS5.1 子进程实测；Win 动态 NOT_RUN。
+
+## 续：所有者实机失败 aea1a494（shim_bad_exec_argv）
+
+实机（Windows PS5.1.26100.10248，中文用户名、中文+空格
+路径）：探针解析已过，进入业务库核验；
+`container_env_user_db=present_validated_not_printed` 后
+`docker_stderr[psql]: shim_bad_exec_argv`、
+`docker_exit step=psql exit_code=8`、
+`BUSINESS_DB_AUDIT_STATUS=QUERY_FAILED
+reason=identity_query_failed`。unique_correct 计数
+exec_count=3、psql_count=1、exec_env_args_count=0、
+stdin_sql_blocks=0（成功预期 5 次 exec）；多场景第一次
+psql 同失败。日志唯一性 log_count=4、unique=4 已成立，
+四次查询状态非预期是本故障下游，不是日志重复。
+
+### 逐项对账（确定结论，非推测）
+
+主脚本 psql 调用 argv（Invoke-ReadOnlySql，11 个参数）：
+`exec -i <container> psql -v ON_ERROR_STOP=1 -At -U
+<user> -d <db>`，经 ProcessStartInfo 以
+`cmd.exe /c ""<中文+空格路径>\docker.cmd" <joinedArgs>"`
+启动垫片。cmd.exe 批处理参数分隔符为 space、tab、
+comma、semicolon **与 equals**（引号外），故未加引号的
+`ON_ERROR_STOP=1` 到达 docker.cmd 时被拆成两个位置
+参数，垫片实际收到 **12 个参数**：
+
+| 位置 | %1 | %2 | %3 | %4 | %5 | %6 | %7 | %8 | %9 | 10 | 11 | 12 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 实际 | exec | -i | 容器 | psql | -v | ON_ERROR_STOP | 1 | -At | -U | user | -d | db |
+| 旧垫片预期 | exec | -i | 容器 | psql | -v | ON_ERROR_STOP=1 | -At | -U | user | -d | db | — |
+
+旧垫片 dexecpsql 第一处分歧即
+`if not "%~6"=="ON_ERROR_STOP=1" goto dbadargv`：
+%~6 恒为 `ON_ERROR_STOP`，永不等于合并形，必然跳
+dbadargv 输出 shim_bad_exec_argv 并 exit 8，且在读
+stdin 之前拒绝——与实机 exec_env_args_count=0、
+stdin_sql_blocks=0、第一次 psql 即失败逐项吻合。
+ps/inspect/printenv 参数无 equals，故探针、身份发现、
+env 读取全部通过，中文+空格路径与引号包裹已被实机
+证明无误；触发项是参数个数/位置（equals 分隔符拆分），
+不是中文、空格或引号。主脚本 argv 对真实 docker.exe
+正确（CRT 按空格分参，`ON_ERROR_STOP=1` 为一个参数）；
+错在垫片按 exe 位置模型检查 .cmd 位置参数。
+
+修复后垫片按真实位置检查：%~4=psql、%~5=-v、
+%~6=ON_ERROR_STOP、%~7=1、%~8=-At、%~9=-U；
+SHIFT 后 %~9=user（非空），SHIFT 后 %~9=-d，
+SHIFT 后 %~9=db（非空），第四次 SHIFT 后 %~9 须空
+（无多余参数），随后才记录 user|db 并读 stdin。
+name/value 两 token 分别检查，信息量与合并形相等，
+不跳任何参数/SQL 检查；`%*` 记录的 argv 行仍含
+`ON_ERROR_STOP=1` 原形，harness 逐行核对不变。
+拒绝时只输出固定 reason token（如
+`shim_bad_exec_argv reason=psql_on_error_stop_value`，
+标明哪项检查失败），从不输出参数值；垫片仅存在于
+合成 SelfTest，真实业务路径无此输出。同类扫描：
+主脚本全部 docker 调用参数中 equals 仅此一处；
+白名单此前还放行 comma（另一批处理分隔符，当前无
+调用点使用），已收紧为拒绝，semicolon/space/tab
+本就拒绝；equals 仅保留给固定 ON_ERROR_STOP=1。
+
+替代方案（主脚本给该参数加引号使 .cmd 收到合并形）
+被否：会改变 `%*` 记录形态并引入 argv 引号，破坏
+W1「argv 无引号」不变量，且真实 docker.exe 路径
+本就正确；正确层是垫片按 cmd 语义建模。
+
+证据边界：本 VM 无 Windows/PS5.1，动态复现 NOT_RUN。
+开发证据为等价逻辑模拟（Python 复刻 cmd 批处理分隔符
+与 SHIFT 语义：旧检查在 %~6 拒绝且 stdin 未读，新检查
+通过并提取合成 user/db，六类变异全部拒绝）+ 源码
+静态合同，不冒充实机；timeout 等此前被首错遮蔽的
+下游场景（hang/stderr/fail 分支在 stdin 读取之后）
+修复后首次可达，须所有者实测逐项确认，不假定同因
+已全解。停独立复审。

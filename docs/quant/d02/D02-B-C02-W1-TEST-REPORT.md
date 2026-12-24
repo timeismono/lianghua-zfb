@@ -96,3 +96,28 @@ static_failed=0`，子进程 `GetExtension(; ...)`
 
 开发 PASS 不替代所有者 Windows/Docker 验收；
 结论 CONDITIONAL_PASS（开发侧），停独立复审。
+
+## 实机失败修复轮（入口 aea1a494，shim_bad_exec_argv）
+
+所有者实机（PS5.1.26100.10248，中文+空格路径）：
+探针/env 过，第一次 psql 被垫片拒绝
+（shim_bad_exec_argv、exit 8、QUERY_FAILED/
+identity_query_failed；unique_correct exec=3、
+psql=1、env_args=0、stdin 块=0；日志 4/4 唯一，
+状态非预期为本故障下游）。此为真实失败证据。
+
+证据三列分列，互不替代：
+
+| 项目 | 源码静态 | 开发运行 | Win PS5.1 动态 |
+|---|---|---|---|
+| 根因对账（equals 为 cmd 批处理分隔符，12 参数位置表，旧查 %~6 合并形永败、stdin 未读） | PASS（主脚本 argv/垫片检查逐项对账，与实机计数吻合） | 等价模拟：旧检查 %~6 拒绝、新检查通过提取合成 user/db | 实机失败已证（aea1a494） |
+| 垫片拆分 token 检查（%~6/%~7 分查 name/value、四次 SHIFT、user/db 非空、无多余参数） | PASS（行序断言 + 静态折入既有检查，针拼接防自匹配） | 合同节点内等价模拟正例 + 六变异（值改 0/缺 -At/多余参数/缺 db/错 -U/引号合并形）全拒绝 | **NOT_RUN** |
+| bad-argv reason token（固定词表、不输出参数值） | PASS（11 token 全集断言） | 合同节点含于 C02 专项 | **NOT_RUN** |
+| 主白名单删 comma（分隔符同类收紧） | PASS（正则断言；全部调用点参数无 comma） | 合同节点含于 C02 专项 | **NOT_RUN** |
+| 此前被首错遮蔽的下游（stdin 读取、hang/timeout、stderr 成功/失败、计数 SQL、日志场景状态） | 逐分支静态审计（findstr stdin、ping hang、findstr 分流） | — | **NOT_RUN**（修复后首次可达，待实测，不假定同因全解） |
+| C02 专项 9 文件单轮 | — | **83 passed** / 0 failed（无新增节点，JUnit 见证据包） | — |
+| 场景/静态计数 | 27 场景唯一、静态 51 不变（断言折入既有检查） | 静态审计 PASS | **NOT_RUN**（期望 `scenarios=27 passed=27 failed=0 static_checks=51 static_failed=0`） |
+| 217 节点差集 | removed=∅、added=∅、217 唯一 | — | Docker 217 **NOT_RUN** |
+
+开发 PASS 不替代所有者 Windows/Docker 验收；
+结论 CONDITIONAL_PASS（开发侧），停独立复审。

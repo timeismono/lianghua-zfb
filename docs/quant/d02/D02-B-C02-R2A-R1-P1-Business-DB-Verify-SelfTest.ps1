@@ -39,8 +39,20 @@
 #   on legacy-code-page mojibake on the success path.
 # - The shim asserts the exact exec argv shape (printenv form
 #   and psql form) and records every exec target, argv line,
-#   user/db argument pair and the full stdin SQL. The harness
-#   verifies target, parameter values, exec count, SQL
+#   user/db argument pair and the full stdin SQL. Batch
+#   parameter delimiters in cmd.exe are space, tab, comma,
+#   semicolon AND equals, so the unquoted psql argument
+#   ON_ERROR_STOP=1 reaches this .cmd shim as TWO positional
+#   parameters (ON_ERROR_STOP, then 1): 12 parameters, not
+#   11. The shim checks both tokens at their real positions
+#   (%~6, %~7) and shifts four times; %* still records the
+#   original argv line with the equals sign intact, which
+#   the harness verifies. Checking %~6 against the joined
+#   form can never pass (owner-PC shim_bad_exec_argv at
+#   aea1a494: first psql exec rejected before stdin read).
+#   A rejected shape reports only a fixed reason token
+#   (which check failed), never an argument value. The
+#   harness verifies target, parameter values, exec count, SQL
 #   completeness (read-only begin, timeout, rollback, pipes
 #   and quotes intact as stdin data) and that no argv line
 #   contains a pipe, quote, dollar sign or shell token.
@@ -103,6 +115,7 @@ $shimLines = @(
   "if errorlevel 1 exit /b 1",
   "exit /b 0",
   ":dexec",
+  "set `"SHIM_BAD_REASON=exec_shape`"",
   "echo %*>>`"%SHIM_DIR%\exec_args_all.txt`"",
   "if `"%~2`"==`"-i`" goto dexecpsql",
   "echo %~2>>`"%SHIM_DIR%\exec_targets_all.txt`"",
@@ -117,18 +130,37 @@ $shimLines = @(
   "type `"%SHIM_DIR%\env_db.txt`"",
   "exit /b 0",
   ":dexecpsql",
+  "rem cmd batch delimiters include equals: the psql",
+  "rem variable assignment arrives as two parameters,",
+  "rem ON_ERROR_STOP then 1, so positions are exec=1",
+  "rem -i=2 container=3 psql=4 -v=5 name=6 value=7",
+  "rem -At=8 -U=9 user=10 -d=11 db=12, four shifts.",
   "echo %~3>>`"%SHIM_DIR%\exec_targets_all.txt`"",
+  "set `"SHIM_BAD_REASON=psql_token`"",
   "if not `"%~4`"==`"psql`" goto dbadargv",
+  "set `"SHIM_BAD_REASON=psql_v_flag`"",
   "if not `"%~5`"==`"-v`" goto dbadargv",
-  "if not `"%~6`"==`"ON_ERROR_STOP=1`" goto dbadargv",
-  "if not `"%~7`"==`"-At`" goto dbadargv",
-  "if not `"%~8`"==`"-U`" goto dbadargv",
+  "set `"SHIM_BAD_REASON=psql_on_error_stop_name`"",
+  "if not `"%~6`"==`"ON_ERROR_STOP`" goto dbadargv",
+  "set `"SHIM_BAD_REASON=psql_on_error_stop_value`"",
+  "if not `"%~7`"==`"1`" goto dbadargv",
+  "set `"SHIM_BAD_REASON=psql_at_flag`"",
+  "if not `"%~8`"==`"-At`" goto dbadargv",
+  "set `"SHIM_BAD_REASON=psql_u_flag`"",
+  "if not `"%~9`"==`"-U`" goto dbadargv",
+  "shift",
   "set `"SHIM_EXEC_USER=%~9`"",
+  "set `"SHIM_BAD_REASON=psql_user_missing`"",
+  "if `"%~9`"==`"`" goto dbadargv",
   "shift",
+  "set `"SHIM_BAD_REASON=psql_d_flag`"",
+  "if not `"%~9`"==`"-d`" goto dbadargv",
   "shift",
-  "if not `"%~8`"==`"-d`" goto dbadargv",
   "set `"SHIM_EXEC_DB=%~9`"",
+  "set `"SHIM_BAD_REASON=psql_db_missing`"",
+  "if `"%~9`"==`"`" goto dbadargv",
   "shift",
+  "set `"SHIM_BAD_REASON=psql_extra_arg`"",
   "if not `"%~9`"==`"`" goto dbadargv",
   "echo %SHIM_EXEC_USER%^|%SHIM_EXEC_DB%>>`"%SHIM_DIR%\exec_env_args_all.txt`"",
   "findstr /R `"^`" > `"%SHIM_DIR%\stdin.txt`"",
@@ -156,7 +188,9 @@ $shimLines = @(
   "type `"%SHIM_DIR%\discover.txt`"",
   "exit /b 0",
   ":dbadargv",
-  "echo shim_bad_exec_argv 1>&2",
+  "rem Fixed reason token only, never an argument value:",
+  "rem this shim exists only in synthetic SelfTest runs.",
+  "echo shim_bad_exec_argv reason=%SHIM_BAD_REASON% 1>&2",
   "exit /b 8"
 )
 [System.IO.File]::WriteAllText(
@@ -1167,10 +1201,35 @@ Add-StaticCheck "main_unique_status_guard" `
   ($mainText.Contains('$script:Finished') -and
    $mainText.Contains("unexpected_exception"))
 $selfText = Get-Content -LiteralPath $PSCommandPath -Raw
+# Shim argv contract folded into this check so the locked
+# static total stays 51: cmd batch delimiters include
+# equals, so the shim must check the split ON_ERROR_STOP
+# name/value tokens at %~6/%~7, -At at %~8, -U at %~9,
+# shift exactly four times, report a fixed bad-argv reason
+# token, and never check %~6 against the joined form.
+# Needles are concatenated so this check cannot match its
+# own source text instead of the shim lines.
 Add-StaticCheck "selftest_shim_guard_probe" `
   ($selfText.Contains("Assert-ShimHit") -and
    $selfText.Contains("SHIM_PROBE_OK") -and
-   $selfText.Contains("LIANGHUA_DOCKER_SHIM_W1"))
+   $selfText.Contains("LIANGHUA_DOCKER_SHIM_W1") -and
+   $selfText.Contains(
+     ('if not `' + '"%~6`' + '"==`"' +
+      'ON_ERROR_STOP`' + '"')) -and
+   $selfText.Contains(
+     ('if not `' + '"%~7`' + '"==`"' + '1`' + '"')) -and
+   $selfText.Contains(
+     ('if not `' + '"%~8`' + '"==`"' + '-At`' + '"')) -and
+   $selfText.Contains(
+     ('if not `' + '"%~9`' + '"==`"' + '-U`' + '"')) -and
+   -not $selfText.Contains(
+     ('ON_ERROR_STOP' + '=1`' + '" goto')) -and
+   $selfText.Contains(
+     ('shim_bad_exec_argv' + ' reason=')) -and
+   $selfText.Contains(
+     ('psql_on_error_' + 'stop_value')) -and
+   ([regex]::Matches($selfText,
+     [regex]::Escape(('"' + 'shift' + '",')))).Count -eq 4)
 Add-StaticCheck "selftest_no_merged_stderr" `
   (-not $selfText.Contains("2>" + "&1"))
 # Literal-needle checks are EXECUTED, not merely present in

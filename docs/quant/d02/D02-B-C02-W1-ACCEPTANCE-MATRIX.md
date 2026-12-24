@@ -51,3 +51,17 @@ Windows/Docker 验收 NOT_RUN。
 
 结论不变：开发侧 CONDITIONAL_PASS，停独立复审；
 Windows/Docker 验收 NOT_RUN。
+
+## 实机失败修复轮（入口 aea1a494，shim_bad_exec_argv）
+
+| # | 验收项 | 证据 | 状态 |
+|---|---|---|---|
+| P11 | 根因：equals 为 cmd 批处理分隔符，ON_ERROR_STOP=1 拆两参数（12 个），旧垫片查 %~6 合并形永败于 stdin 前；中文+空格/引号无误 | 根因报告续节位置对账表 + 实机计数吻合 | 开发已证；实机失败已证 |
+| P12 | 垫片按真实位置分查 name/value、四次 SHIFT、user/db 非空、无多余参数后才读 stdin；检查不跳 | SelfTest 垫片 + 行序/等价模拟合同断言 | 开发 PASS / Win NOT_RUN |
+| P13 | bad-argv 只报固定 reason token、不泄参数值 | 11 token 全集断言 | 开发 PASS / Win NOT_RUN |
+| P14 | 主白名单删 comma（分隔符同类），equals 仅固定一处 | 主脚本 + 合同断言 | 开发 PASS / Win NOT_RUN |
+| P15 | 27/27/51+名集锁保留，217 零增删，head/main 不变 | 入口不变 + 节点差集 | PASS（静态） |
+| W4 | 所有者 PS5.1 入口复测（期望 static_checks=51；下游 stdin/timeout/stderr 分支首次可达） | 待回传 | **NOT_RUN** |
+
+结论不变：开发侧 CONDITIONAL_PASS，停独立复审；
+Windows/Docker 验收 NOT_RUN。
