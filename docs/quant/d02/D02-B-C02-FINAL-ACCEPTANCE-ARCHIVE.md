@@ -35,12 +35,16 @@
   `C:\Users\曹天赐\AppData\Local\lianghua-asset-verify\business-db-readonly-20261224154744-af3de43b0fc1457fafab7efa00861f5c.log`
   SHA256 `7a10c7eb1e38f51d2a1a6284a930e81709b66f396d4dc8445b32750e9516d04e`。
 
-### 原始文件归档状态（如实）
+### 原始文件归档状态（2026-12-24 更新）
 
-JUnit 原件、Manifest 原件、业务库日志原件均未进入本证据包，
-开发环境未直接读取；上列哈希为所有者提供值，待原件上传后
-逐字节复核。在此之前，相关 PASS 为「所有者实测回报」等级，
-不升级为开发侧独立复核。
+三原件（manifest.txt / junit.xml / 业务库日志）已由所有者提供
+并完成独立复核（哈希与上列一致；JUnit 217 testcase 0/0/0
+无重复标识；Manifest 四脚本哈希与候选证据包一致；日志含
+身份回读、0011 合同、计数、ROLLBACK、VERIFIED_READONLY）。
+原件不在开发环境工作区内，本节为**引用所有者及独立复核回报**，
+不假装开发侧已读。W1 入口日志与 Docker acceptance.log 原件
+仍未提供，相关 PASS 保持所有者终端回报等级。证据四分与
+B5/B6 设计见 `D02-B-C02-B5-B6-READONLY-DESIGN.md`。
 
 ## 2. 验收矩阵（更新版）
 
