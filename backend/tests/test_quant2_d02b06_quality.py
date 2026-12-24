@@ -509,7 +509,7 @@ def test_b06_migration_roundtrip_nonempty_blocked(tmp_path):
     assert run("upgrade", "head").returncode == 0
     assert "0027_quant2_c04_observation_log" in run("current").stdout
     assert run("check").returncode == 0
-    assert run("heads").stdout.count("0026") == 1
+    assert run("heads").stdout.count("0027") == 1
     assert run("downgrade", "0024_quant2_d02b05_xsrc").returncode == 0
     assert run("upgrade", "head").returncode == 0
     from sqlalchemy import create_engine, text
@@ -519,6 +519,17 @@ def test_b06_migration_roundtrip_nonempty_blocked(tmp_path):
             "INSERT INTO quant2_quality_runs VALUES ('1','stock_daily',"
             "'b06-v1','2026-12-19','" + "a" * 64 + "','PASS','{}','op',"
             "'2026-12-19','2026-12-19','2026-12-19')"))
+        c.execute(text(
+            "INSERT INTO quant2_observation_log VALUES ('o1','fund_nav',"
+            "'110011','" + "b" * 64 + "','akshare','2026-12-24',NULL,"
+            "NULL,NULL,'NEW','{}','2026-12-24')"))
+    eng.dispose()
+    # 0027 nonempty: downgrade past it must be blocked too.
+    assert run("downgrade",
+               "0026_quant2_c02_r5_fund_policy").returncode != 0
+    eng = create_engine(f"sqlite:///{db_path}")
+    with eng.begin() as c:
+        c.execute(text("DELETE FROM quant2_observation_log"))
     eng.dispose()
     assert run("downgrade", "0024_quant2_d02b05_xsrc").returncode != 0
 
