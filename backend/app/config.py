@@ -66,6 +66,9 @@ class Settings(BaseSettings):
     # no backfill) in a separate transaction after the collection commit;
     # registration failure never rolls back collected data.
     quant2_observation_enabled: bool = False
+    # S03 capital allocation engine: default off, computation only,
+    # never places orders or touches holdings.
+    quant2_allocation_enabled: bool = False
 
 
 settings = Settings()
