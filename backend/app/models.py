@@ -2269,3 +2269,53 @@ class Quant2ObservationLog(Base):
         CheckConstraint("change_kind IN ('NEW','CHANGED')", name="ck_q2_obs_change_kind"),
         CheckConstraint("claimed_available_at IS NULL OR claimed_available_at <= first_observed_at", name="ck_q2_obs_claimed_not_future"),
     )
+
+
+# --- S09 simulated holdings ledger (physically isolated sim_* tables) ---
+class SimAccount(Base):
+    """Simulated account. Never references real holdings/ledger tables."""
+    __tablename__ = "sim_accounts"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    name: Mapped[str] = mapped_column(String(80), nullable=False)
+    initial_cash_cny: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    __table_args__ = (
+        CheckConstraint("initial_cash_cny > 0", name="ck_sim_account_cash"),
+        CheckConstraint("length(trim(name)) > 0", name="ck_sim_account_name"),
+    )
+
+
+class SimOrder(Base):
+    """Simulated subscribe/redeem order; timing fields mirror OrderTiming.
+    Formal simulated holdings derive ONLY from confirmed orders."""
+    __tablename__ = "sim_orders"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    account_id: Mapped[str] = mapped_column(
+        ForeignKey("sim_accounts.id", ondelete="RESTRICT"), nullable=False)
+    fund_code: Mapped[str] = mapped_column(String(6), nullable=False)
+    order_type: Mapped[str] = mapped_column(String(12), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending")
+    amount_cny: Mapped[Decimal | None] = mapped_column(Numeric(18, 2), nullable=True)
+    shares: Mapped[Decimal | None] = mapped_column(Numeric(18, 2), nullable=True)
+    nav: Mapped[Decimal | None] = mapped_column(Numeric(18, 6), nullable=True)
+    fee_cny: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False, default=Decimal("0"))
+    fee_rate: Mapped[Decimal] = mapped_column(Numeric(10, 6), nullable=False, default=Decimal("0"))
+    submitted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    trade_date: Mapped[date] = mapped_column(Date, nullable=False)
+    nav_date: Mapped[date] = mapped_column(Date, nullable=False)
+    confirm_date: Mapped[date] = mapped_column(Date, nullable=False)
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    cash_arrival_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    calendar_basis: Mapped[str] = mapped_column(String(80), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    __table_args__ = (
+        Index("ix_sim_orders_account", "account_id"),
+        Index("ix_sim_orders_account_status", "account_id", "status"),
+        CheckConstraint("order_type IN ('subscribe','redeem')", name="ck_sim_order_type"),
+        CheckConstraint("status IN ('pending','confirmed','cash_arrived')", name="ck_sim_order_status"),
+        CheckConstraint("length(fund_code) = 6", name="ck_sim_order_code"),
+        CheckConstraint("fee_cny >= 0 AND fee_rate >= 0", name="ck_sim_order_fee"),
+        CheckConstraint("(order_type = 'subscribe' AND amount_cny > 0) OR (order_type = 'redeem' AND shares > 0)", name="ck_sim_order_amount"),
+        CheckConstraint("nav IS NULL OR nav > 0", name="ck_sim_order_nav"),
+        CheckConstraint("confirm_date > trade_date", name="ck_sim_order_t1"),
+    )

@@ -7,7 +7,7 @@
 #   2. Candidate lock: git HEAD equals the externally supplied
 #      full SHA and no tracked file is modified.
 #   3. Alembic head expectation is exactly
-#      0027_quant2_c04_observation_log.
+#      0028_quant2_s09_sim_ledger.
 #   4. LF-normalized SHA256 of the three acceptance scripts
 #      (Docker acceptance, business DB read-only verify,
 #      business DB verify selftest) equals the externally
@@ -33,13 +33,13 @@
 # pass; every other path prints W1_ENTRY_FAIL exactly once and
 # exits nonzero. There is no unconditional PASS.
 # Scope honesty: this entry proves the PS5.1 selftest and the
-# Docker preflight only. It does NOT run the full 238-node
+# Docker preflight only. It does NOT run the full 246-node
 # Docker acceptance and does NOT verify the business database;
 # those remain separate owner steps after review.
 param(
   [string]$ProjectDir = "",
   [string]$ExpectedGitSha = "",
-  [string]$ExpectedHead = "0027_quant2_c04_observation_log",
+  [string]$ExpectedHead = "0028_quant2_s09_sim_ledger",
   [string]$ExpectedDockerScriptSha256 = "",
   [string]$ExpectedReadOnlyScriptSha256 = "",
   [string]$ExpectedSelfTestScriptSha256 = ""
@@ -193,8 +193,8 @@ function Invoke-W1AcceptanceEntry {
   Assert-Entry ($ExpectedGitSha -match '^[0-9a-fA-F]{40}$') `
     "ExpectedGitSha is a full 40-hex commit SHA"
   Assert-Entry ($ExpectedHead -eq
-    "0027_quant2_c04_observation_log") `
-    "ExpectedHead is exactly 0027_quant2_c04_observation_log"
+    "0028_quant2_s09_sim_ledger") `
+    "ExpectedHead is exactly 0028_quant2_s09_sim_ledger"
   foreach ($pair in @(
       @("ExpectedDockerScriptSha256",
         $ExpectedDockerScriptSha256),
@@ -369,7 +369,7 @@ function Invoke-W1AcceptanceEntry {
   Assert-Entry ($preflightLogText.ToLowerInvariant().Contains(
     "manifest_sha256=" + $manifestSha)) `
     "preflight log manifest SHA256 matches child output"
-  Log-Line "scope=selftest_and_preflight_only_not_full_238_not_business_db"
+  Log-Line "scope=selftest_and_preflight_only_not_full_246_not_business_db"
   return (Finish-Entry $true "all_w1_entry_gates_passed")
 }
 try {

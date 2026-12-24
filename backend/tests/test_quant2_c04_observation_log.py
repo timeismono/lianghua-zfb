@@ -113,7 +113,7 @@ def test_c04_migration_head_and_nonempty_downgrade_blocked(tmp_path):
 
     assert run("upgrade", "head").returncode == 0
     out = run("current")
-    assert "0027_quant2_c04_observation_log" in out.stdout
+    assert "0028_quant2_s09_sim_ledger" in out.stdout
     import sqlite3
     con = sqlite3.connect(tmp_path / "c04.db")
     con.execute(

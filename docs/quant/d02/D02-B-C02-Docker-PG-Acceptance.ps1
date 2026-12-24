@@ -1,5 +1,5 @@
 # D02-B-C02 Docker PostgreSQL acceptance (owner PC, PS 5.1)
-# Stage: D02-B-C02 + R1 + R1-P1 + R2a + R2a-R1 + R2a-R1-P1 + R2a-R1-P2 + R2a-R1-P2.1 + R2a-R1-P2.2 + W1 PS5.1 quoting fix + R5 fund policy (224 prior + 7 C04 + 7 C04 wiring = 238 nodes)
+# Stage: D02-B-C02 + R1 + R1-P1 + R2a + R2a-R1 + R2a-R1-P1 + R2a-R1-P2 + R2a-R1-P2.1 + R2a-R1-P2.2 + W1 PS5.1 quoting fix + R5 fund policy (224 prior + 7 C04 + 7 C04 wiring + 8 S09 = 246 nodes)
 # DOCKER_POSTGRESQL_GATE=BLOCKED / NOT_RUN until run on the owner PC
 # and the log is returned. Embedded pgserver does NOT substitute:
 # the test image deliberately does not install pgserver, so an
@@ -44,7 +44,7 @@ param(
   [string]$ProjectDir = (Join-Path $env:USERPROFILE "lianghua-s023-review"),
   [string]$PgImage = "postgres:16",
   [string]$ExpectedGitSha = "",
-  [string]$ExpectedHead = "0027_quant2_c04_observation_log",
+  [string]$ExpectedHead = "0028_quant2_s09_sim_ledger",
   [string]$ExpectedScriptSha256 = "",
   [switch]$PreflightOnly
 )
@@ -687,7 +687,15 @@ $script:RequiredNodes = @(
   "tests/test_quant2_c04_observation_wiring.py::test_wiring_news_observed_idempotent",
   "tests/test_quant2_c04_observation_wiring.py::test_wiring_collection_failure_registers_nothing",
   "tests/test_quant2_c04_observation_wiring.py::test_wiring_registration_failure_keeps_collection",
-  "tests/test_quant2_c04_observation_wiring.py::test_wiring_canonical_hash_content_only"
+  "tests/test_quant2_c04_observation_wiring.py::test_wiring_canonical_hash_content_only",
+  "tests/test_quant2_s09_sim_ledger.py::test_s09_default_off_rejects",
+  "tests/test_quant2_s09_sim_ledger.py::test_s09_cutoff_before_after_and_weekend",
+  "tests/test_quant2_s09_sim_ledger.py::test_s09_unconfirmed_not_in_positions_and_cash_reserved",
+  "tests/test_quant2_s09_sim_ledger.py::test_s09_confirm_t1_fee_and_missing_nav_stays_pending",
+  "tests/test_quant2_s09_sim_ledger.py::test_s09_redeem_freeze_confirm_cash_arrival_separate",
+  "tests/test_quant2_s09_sim_ledger.py::test_s09_insufficient_and_unknown_cash_lag_never_settles",
+  "tests/test_quant2_s09_sim_ledger.py::test_s09_curve_drawdown_benchmark_and_isolation",
+  "tests/test_quant2_s09_sim_ledger.py::test_s09_migration_head_and_nonempty_downgrade_blocked"
 )
 $script:NodesFile = Join-Path $script:HelperDir "required_nodes.txt"
 Set-Content -Path $script:NodesFile -Encoding ASCII `
@@ -817,9 +825,11 @@ function Build-Manifest {
                       "backend/alembic/versions/0025_quant2_d02b06_quality.py",
                       "backend/alembic/versions/0026_quant2_c02_r5_fund_policy.py",
                       "backend/tests/test_quant2_d02bc02_r5_fund_policy.py",
-                      "backend/alembic/versions/0027_quant2_c04_observation_log.py",
+                      "backend/alembic/versions/0028_quant2_s09_sim_ledger.py",
                       "backend/tests/test_quant2_c04_observation_log.py",
                       "backend/tests/test_quant2_c04_observation_wiring.py",
+                      "backend/alembic/versions/0028_quant2_s09_sim_ledger.py",
+                      "backend/tests/test_quant2_s09_sim_ledger.py",
                       "backend/pyproject.toml",
                       "backend/requirements-dev.txt",
                       "backend/alembic/script.py.mako",
@@ -1116,7 +1126,7 @@ function Assert-CandidateLock {
   # Missing or malformed expectations fail closed in both modes.
   Assert-True ($ExpectedGitSha -match '^[0-9a-fA-F]{40}$') "ExpectedGitSha is a full 40-hex commit SHA"
   Assert-True ($ExpectedScriptSha256 -match '^[0-9a-fA-F]{64}$') "ExpectedScriptSha256 is a full 64-hex SHA256"
-  Assert-True ($ExpectedHead -eq "0027_quant2_c04_observation_log") "ExpectedHead is exactly 0027_quant2_c04_observation_log"
+  Assert-True ($ExpectedHead -eq "0028_quant2_s09_sim_ledger") "ExpectedHead is exactly 0028_quant2_s09_sim_ledger"
   $head = Invoke-Native "candidate git HEAD" "git" @("-C", $ProjectDir, "rev-parse", "HEAD")
   $actualGitSha = $head.StdOut.Trim().ToLower()
   Log-Line ("candidate_git_sha=" + $actualGitSha)
@@ -1162,7 +1172,7 @@ try {
                       "backend/alembic/versions/0025_quant2_d02b06_quality.py",
                      "backend/alembic/versions/0026_quant2_c02_r5_fund_policy.py",
                      "backend/tests/test_quant2_d02bc02_r5_fund_policy.py",
-                     "backend/alembic/versions/0027_quant2_c04_observation_log.py",
+                     "backend/alembic/versions/0028_quant2_s09_sim_ledger.py",
                      "backend/tests/test_quant2_c04_observation_log.py",
                      "backend/tests/test_quant2_c04_observation_wiring.py")) {
     Assert-True (Test-Path (Join-Path $ProjectDir $rel)) `
@@ -1194,7 +1204,7 @@ try {
     -SimpleMatch "D02BC01_PG_TEST_URL"
   Assert-True ($null -ne $hitC01) `
     "C01 test file reads D02BC01_PG_TEST_URL"
-  Assert-True (@($script:RequiredNodes).Count -eq 238) "exactly 238 required D02-B-C02 nodes (231 prior + 7 C04 wiring)"
+  Assert-True (@($script:RequiredNodes).Count -eq 246) "exactly 246 required D02-B-C02 nodes (238 prior + 8 S09 sim ledger)"
   $dockerVer = Invoke-Native "docker version" "docker" @(
     "version", "--format", "{{.Server.Version}}")
   $script:DockerOk = $true

@@ -119,7 +119,12 @@ CROSS_SOURCE_VERIFIED/FORMAL_RESEARCH/A03_ML/实盘=BLOCKED。
   D级整单拒绝、开关 quant2_simulation_enabled 默认关，未接 API/页面，
   非收益承诺）；S05/S06 分钟级（无合规源冻结）；
   S07 操作建议（默认 NO_ACTION，用户确认）；S08 十页面集成；
-  S09 模拟账本与真实账本物理隔离；S10 系统级验收。
+  S09 模拟账本已实施（2026-12-24，sim_ledger_service + 迁移 0028
+  sim_accounts/sim_orders 与真实账本物理隔离，T+1 走 trading_rules
+  统一规则层：15:00 截止、T+1 确认、未确认不入持仓、现金预留防
+  重复使用、赎回冻结/到账分离、费用扣除、收益曲线/最大回撤/基准
+  对比，开关 quant2_sim_enabled 默认关，未接 API/页面，Docker 节点
+  246）；S10 系统级验收。
 
 ## 6. 每阶段验收标准
 

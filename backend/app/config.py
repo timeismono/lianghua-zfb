@@ -57,6 +57,10 @@ class Settings(BaseSettings):
     # Writes/tasks additionally require an operator username allowlist
     # (empty = nobody, fail-closed) plus login + CSRF.
     quant2_cross_source_enabled: bool = False
+    # S09 simulated ledger: independent switch, default off. Simulated
+    # accounts/orders live in sim_* tables, physically isolated from
+    # real holdings; no live trading interface exists.
+    quant2_sim_enabled: bool = False
     cross_source_operator_usernames: str = ""
     # D02-B06 quality governance: default off, operator allowlist fail-closed.
     quant2_quality_enabled: bool = False

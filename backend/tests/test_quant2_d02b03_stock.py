@@ -337,7 +337,7 @@ def test_b03_migration_head_and_downgrade_blocked():
             env=env, capture_output=True, text=True)
     assert run("upgrade", "head").returncode == 0
     out = run("current")
-    assert "0027_quant2_c04_observation_log" in out.stdout
+    assert "0028_quant2_s09_sim_ledger" in out.stdout
     assert run("check").returncode == 0
     # empty downgrade/upgrade roundtrip
     assert run("downgrade", "0021_quant2_d02b02_r1").returncode == 0

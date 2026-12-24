@@ -150,8 +150,8 @@ def test_r5_migration_head_and_nonempty_downgrade_blocked():
                               cwd=backend, env=env, capture_output=True,
                               text=True)
     assert run("upgrade", "head").returncode == 0
-    assert "0027_quant2_c04_observation_log" in run("current").stdout
-    assert run("heads").stdout.count("0027") == 1
+    assert "0028_quant2_s09_sim_ledger" in run("current").stdout
+    assert run("heads").stdout.count("0028") == 1
     conn = sqlite3.connect(db_path)
     conn.execute(
         "INSERT INTO quant2_fund_calendar_policies (id, fund_code,"
