@@ -1,0 +1,10 @@
+probe_result=TIMEOUT
+timeout_seconds=60
+exit_code=124
+stdout_empty=true (python buffered output lost on kill; no login_error_code observed)
+login_attempts=1
+query_attempts=0_or_unknown (login did not return within 60s, query line unreachable if login hung)
+retry=none
+python=C:\Python314\python.exe Python 3.14.0
+baostock=0.9.4 (was NOT_INSTALLED; pip install baostock single package per task authorization, pandas/numpy already present)
+target=sh.600519 date,close 2026-12-01..2026-12-24 frequency=d

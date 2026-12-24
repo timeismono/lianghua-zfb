@@ -1,0 +1,1113 @@
+{
+  "task": "C03基金净值双源小样本采集",
+  "generated_at_utc": "2026-12-24T13:48:57.047609Z",
+  "window": "最近20披露日（两源日期并集的最近20个nav_date；日期须相等才比较）",
+  "tolerance": {
+    "exact": "diff == 0",
+    "within_precision": "0 < diff <= 0.00005",
+    "conflict": "diff > 0.00005"
+  },
+  "available_at_rule": "available_at = 本次观察时间（UTC），不倒填披露时间；真实披露时刻未知",
+  "source_a": {
+    "name": "东方财富（天天基金）pingzhongdata",
+    "interface": "AKShare fund_open_fund_info_em(symbol, indicator='单位净值走势') 等价接口：VM未安装akshare==1.20.81，直连其东财上游 https://fund.eastmoney.com/pingzhongdata/{code}.js 解析 Data_netWorthTrend/Data_ACWorthTrend",
+    "evidence_grade": "THIRD_PARTY_AGGREGATOR",
+    "rate": "每只1次请求，间隔>=3.5s，失败即停（本次5/5成功）"
+  },
+  "funds": [
+    {
+      "fund_code": "110011",
+      "fund_name": "易方达优质精选混合(QDII)A",
+      "manager": "易方达基金管理有限公司",
+      "source_a": {
+        "url": "https://fund.eastmoney.com/pingzhongdata/110011.js",
+        "observed_at_utc": "2026-12-24T13:12:44.228392Z",
+        "available_at_utc": "2026-12-24T13:12:44.228392Z",
+        "http_status": 200,
+        "sha256": "16363ee58d53ef9ec8c5ab96c7fb8c5b992a730da7c3d3238766dcbe10be3d76",
+        "total_points": 4466,
+        "latest_nav_date": "2026-12-24"
+      },
+      "source_b": {
+        "status": "OK",
+        "manager": "易方达基金管理有限公司",
+        "url": "https://cdn.efunds.com.cn/market/2.0/110011_1y.js",
+        "fund_page_url": "https://www.efunds.com.cn/fund/110011.shtml",
+        "observed_at_utc": "2026-12-24T13:25:08Z",
+        "available_at_utc": "2026-12-24T13:25:08Z",
+        "sha256": "df7d7f0237abc543348b968c4912ecd0d45690d106724ede1633f77fdb33f9f2",
+        "evidence_grade": "MANAGER_OFFICIAL_CDN",
+        "note": "官网基金页引用的官方CDN净值序列（日期_累计收益_单位净值_累计净值_日涨跌%）；官网净值API api.efunds.com.cn/xcowch/front/fund/nav 三只均25s超时0字节，未重试。110011官网基金页净值表（2026-12-24T13:13:37Z抓取）近10日与CDN逐日一致。"
+      },
+      "window_dates": [
+        "2026-11-27",
+        "2026-12-24"
+      ],
+      "counts": {
+        "EXACT": 20
+      },
+      "rows": [
+        {
+          "nav_date": "2026-11-27",
+          "source_a_unit_nav": "4.002",
+          "source_b_unit_nav": "4.0020",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "5.792",
+          "source_b_accumulated_nav": "5.7920"
+        },
+        {
+          "nav_date": "2026-11-30",
+          "source_a_unit_nav": "4.0281",
+          "source_b_unit_nav": "4.0281",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "5.8181",
+          "source_b_accumulated_nav": "5.8181"
+        },
+        {
+          "nav_date": "2026-12-01",
+          "source_a_unit_nav": "4.0276",
+          "source_b_unit_nav": "4.0276",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "5.8176",
+          "source_b_accumulated_nav": "5.8176"
+        },
+        {
+          "nav_date": "2026-12-02",
+          "source_a_unit_nav": "4.0362",
+          "source_b_unit_nav": "4.0362",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "5.8262",
+          "source_b_accumulated_nav": "5.8262"
+        },
+        {
+          "nav_date": "2026-12-03",
+          "source_a_unit_nav": "4.0339",
+          "source_b_unit_nav": "4.0339",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "5.8239",
+          "source_b_accumulated_nav": "5.8239"
+        },
+        {
+          "nav_date": "2026-12-04",
+          "source_a_unit_nav": "4.0524",
+          "source_b_unit_nav": "4.0524",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "5.8424",
+          "source_b_accumulated_nav": "5.8424"
+        },
+        {
+          "nav_date": "2026-12-07",
+          "source_a_unit_nav": "4.1365",
+          "source_b_unit_nav": "4.1365",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "5.9265",
+          "source_b_accumulated_nav": "5.9265"
+        },
+        {
+          "nav_date": "2026-12-08",
+          "source_a_unit_nav": "4.1123",
+          "source_b_unit_nav": "4.1123",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "5.9023",
+          "source_b_accumulated_nav": "5.9023"
+        },
+        {
+          "nav_date": "2026-12-09",
+          "source_a_unit_nav": "4.1158",
+          "source_b_unit_nav": "4.1158",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "5.9058",
+          "source_b_accumulated_nav": "5.9058"
+        },
+        {
+          "nav_date": "2026-12-10",
+          "source_a_unit_nav": "4.1627",
+          "source_b_unit_nav": "4.1627",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "5.9527",
+          "source_b_accumulated_nav": "5.9527"
+        },
+        {
+          "nav_date": "2026-12-11",
+          "source_a_unit_nav": "4.1487",
+          "source_b_unit_nav": "4.1487",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "5.9387",
+          "source_b_accumulated_nav": "5.9387"
+        },
+        {
+          "nav_date": "2026-12-14",
+          "source_a_unit_nav": "4.1661",
+          "source_b_unit_nav": "4.1661",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "5.9561",
+          "source_b_accumulated_nav": "5.9561"
+        },
+        {
+          "nav_date": "2026-12-15",
+          "source_a_unit_nav": "4.1556",
+          "source_b_unit_nav": "4.1556",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "5.9456",
+          "source_b_accumulated_nav": "5.9456"
+        },
+        {
+          "nav_date": "2026-12-16",
+          "source_a_unit_nav": "4.1159",
+          "source_b_unit_nav": "4.1159",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "5.9059",
+          "source_b_accumulated_nav": "5.9059"
+        },
+        {
+          "nav_date": "2026-12-17",
+          "source_a_unit_nav": "4.092",
+          "source_b_unit_nav": "4.0920",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "5.882",
+          "source_b_accumulated_nav": "5.8820"
+        },
+        {
+          "nav_date": "2026-12-18",
+          "source_a_unit_nav": "4.1076",
+          "source_b_unit_nav": "4.1076",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "5.8976",
+          "source_b_accumulated_nav": "5.8976"
+        },
+        {
+          "nav_date": "2026-12-21",
+          "source_a_unit_nav": "4.0938",
+          "source_b_unit_nav": "4.0938",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "5.8838",
+          "source_b_accumulated_nav": "5.8838"
+        },
+        {
+          "nav_date": "2026-12-22",
+          "source_a_unit_nav": "4.137",
+          "source_b_unit_nav": "4.1370",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "5.927",
+          "source_b_accumulated_nav": "5.9270"
+        },
+        {
+          "nav_date": "2026-12-23",
+          "source_a_unit_nav": "4.1761",
+          "source_b_unit_nav": "4.1761",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "5.9661",
+          "source_b_accumulated_nav": "5.9661"
+        },
+        {
+          "nav_date": "2026-12-24",
+          "source_a_unit_nav": "4.1562",
+          "source_b_unit_nav": "4.1562",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "5.9462",
+          "source_b_accumulated_nav": "5.9462"
+        }
+      ]
+    },
+    {
+      "fund_code": "110020",
+      "fund_name": "易方达沪深300ETF联接A",
+      "manager": "易方达基金管理有限公司",
+      "source_a": {
+        "url": "https://fund.eastmoney.com/pingzhongdata/110020.js",
+        "observed_at_utc": "2026-12-24T13:12:49.110507Z",
+        "available_at_utc": "2026-12-24T13:12:49.110507Z",
+        "http_status": 200,
+        "sha256": "1d5467469fc3183d4225948d1b81a83c3e93e79fc73c2cb8625b7d0a5df66466",
+        "total_points": 4212,
+        "latest_nav_date": "2026-12-24"
+      },
+      "source_b": {
+        "status": "OK",
+        "manager": "易方达基金管理有限公司",
+        "url": "https://cdn.efunds.com.cn/market/2.0/110020_1y.js",
+        "fund_page_url": "https://www.efunds.com.cn/fund/110020.shtml",
+        "observed_at_utc": "2026-12-24T13:25:18Z",
+        "available_at_utc": "2026-12-24T13:25:18Z",
+        "sha256": "a8d6af57a20d5966c83c2ff4fa2699fdae70b9df675631f83a19639ea8510002",
+        "evidence_grade": "MANAGER_OFFICIAL_CDN",
+        "note": "官网基金页引用的官方CDN净值序列（日期_累计收益_单位净值_累计净值_日涨跌%）；官网净值API api.efunds.com.cn/xcowch/front/fund/nav 三只均25s超时0字节，未重试。110011官网基金页净值表（2026-12-24T13:13:37Z抓取）近10日与CDN逐日一致。"
+      },
+      "window_dates": [
+        "2026-11-27",
+        "2026-12-24"
+      ],
+      "counts": {
+        "EXACT": 20
+      },
+      "rows": [
+        {
+          "nav_date": "2026-11-27",
+          "source_a_unit_nav": "1.6849",
+          "source_b_unit_nav": "1.6849",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "1.6849",
+          "source_b_accumulated_nav": "1.6849"
+        },
+        {
+          "nav_date": "2026-11-30",
+          "source_a_unit_nav": "1.7049",
+          "source_b_unit_nav": "1.7049",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "1.7049",
+          "source_b_accumulated_nav": "1.7049"
+        },
+        {
+          "nav_date": "2026-12-01",
+          "source_a_unit_nav": "1.6924",
+          "source_b_unit_nav": "1.6924",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "1.6924",
+          "source_b_accumulated_nav": "1.6924"
+        },
+        {
+          "nav_date": "2026-12-02",
+          "source_a_unit_nav": "1.69",
+          "source_b_unit_nav": "1.6900",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "1.69",
+          "source_b_accumulated_nav": "1.6900"
+        },
+        {
+          "nav_date": "2026-12-03",
+          "source_a_unit_nav": "1.6837",
+          "source_b_unit_nav": "1.6837",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "1.6837",
+          "source_b_accumulated_nav": "1.6837"
+        },
+        {
+          "nav_date": "2026-12-04",
+          "source_a_unit_nav": "1.6623",
+          "source_b_unit_nav": "1.6623",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "1.6623",
+          "source_b_accumulated_nav": "1.6623"
+        },
+        {
+          "nav_date": "2026-12-07",
+          "source_a_unit_nav": "1.6576",
+          "source_b_unit_nav": "1.6576",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "1.6576",
+          "source_b_accumulated_nav": "1.6576"
+        },
+        {
+          "nav_date": "2026-12-08",
+          "source_a_unit_nav": "1.6657",
+          "source_b_unit_nav": "1.6657",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "1.6657",
+          "source_b_accumulated_nav": "1.6657"
+        },
+        {
+          "nav_date": "2026-12-09",
+          "source_a_unit_nav": "1.6588",
+          "source_b_unit_nav": "1.6588",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "1.6588",
+          "source_b_accumulated_nav": "1.6588"
+        },
+        {
+          "nav_date": "2026-12-10",
+          "source_a_unit_nav": "1.6672",
+          "source_b_unit_nav": "1.6672",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "1.6672",
+          "source_b_accumulated_nav": "1.6672"
+        },
+        {
+          "nav_date": "2026-12-11",
+          "source_a_unit_nav": "1.6556",
+          "source_b_unit_nav": "1.6556",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "1.6556",
+          "source_b_accumulated_nav": "1.6556"
+        },
+        {
+          "nav_date": "2026-12-14",
+          "source_a_unit_nav": "1.659",
+          "source_b_unit_nav": "1.6590",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "1.659",
+          "source_b_accumulated_nav": "1.6590"
+        },
+        {
+          "nav_date": "2026-12-15",
+          "source_a_unit_nav": "1.6564",
+          "source_b_unit_nav": "1.6564",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "1.6564",
+          "source_b_accumulated_nav": "1.6564"
+        },
+        {
+          "nav_date": "2026-12-16",
+          "source_a_unit_nav": "1.6581",
+          "source_b_unit_nav": "1.6581",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "1.6581",
+          "source_b_accumulated_nav": "1.6581"
+        },
+        {
+          "nav_date": "2026-12-17",
+          "source_a_unit_nav": "1.657",
+          "source_b_unit_nav": "1.6570",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "1.657",
+          "source_b_accumulated_nav": "1.6570"
+        },
+        {
+          "nav_date": "2026-12-18",
+          "source_a_unit_nav": "1.6574",
+          "source_b_unit_nav": "1.6574",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "1.6574",
+          "source_b_accumulated_nav": "1.6574"
+        },
+        {
+          "nav_date": "2026-12-21",
+          "source_a_unit_nav": "1.6565",
+          "source_b_unit_nav": "1.6565",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "1.6565",
+          "source_b_accumulated_nav": "1.6565"
+        },
+        {
+          "nav_date": "2026-12-22",
+          "source_a_unit_nav": "1.6442",
+          "source_b_unit_nav": "1.6442",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "1.6442",
+          "source_b_accumulated_nav": "1.6442"
+        },
+        {
+          "nav_date": "2026-12-23",
+          "source_a_unit_nav": "1.6337",
+          "source_b_unit_nav": "1.6337",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "1.6337",
+          "source_b_accumulated_nav": "1.6337"
+        },
+        {
+          "nav_date": "2026-12-24",
+          "source_a_unit_nav": "1.6335",
+          "source_b_unit_nav": "1.6335",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "1.6335",
+          "source_b_accumulated_nav": "1.6335"
+        }
+      ]
+    },
+    {
+      "fund_code": "160119",
+      "fund_name": "南方中证500ETF联接(LOF)A",
+      "manager": "南方基金管理股份有限公司",
+      "source_a": {
+        "url": "https://fund.eastmoney.com/pingzhongdata/160119.js",
+        "observed_at_utc": "2026-12-24T13:12:53.289988Z",
+        "available_at_utc": "2026-12-24T13:12:53.289988Z",
+        "http_status": 200,
+        "sha256": "47b59f7e9426b154d2501506d1441eb00205afb363c8e6589756cfe635fbf70f",
+        "total_points": 4181,
+        "latest_nav_date": "2026-12-23"
+      },
+      "source_b": {
+        "status": "BLOCKED",
+        "manager": "南方基金管理股份有限公司",
+        "fund_page_url": "https://www.nffund.com/new/personal-financing/detail.html?fundCode=160119",
+        "evidence_grade": "BLOCKED_NO_DATA",
+        "attempts": [
+          {
+            "url": "https://www.nffund.com/nfwebApi/fund/newValueList",
+            "method": "POST fundCode=160119&curPage=1&pageSize=25",
+            "observed_at_utc": "2026-12-24T13:26:23Z",
+            "result": "curl 25s超时0字节；requests POST 2026-12-24T13:37:31Z ReadTimeout(20s)"
+          },
+          {
+            "url": "https://www.nffund.com/nfwebApi/fund/historyNewValue?startDate=2026-11-20&endDate=2026-12-24&fundCode=160119",
+            "method": "GET（官网历史净值下载）",
+            "observed_at_utc": "2026-12-24T13:36:32Z",
+            "result": "HTTP200 application/vnd.ms-excel，但XLS在4096字节处截断（curl/requests/identity/Range/southernfund.com域名均一致），不可解析"
+          },
+          {
+            "url": "https://www.nffund.com/nfwebApi/fund/newValueList?fundCode=160119&curPage=1&pageSize=25",
+            "method": "GET",
+            "observed_at_utc": "2026-12-24T13:37:22Z",
+            "result": "HTTP200 {code:ETS-5BP99999,message:系统异常}，该接口须POST"
+          }
+        ],
+        "note": "未绕验证码/限流；官网首页与详情页shell可达（200），净值数据接口不可用，如实BLOCKED。"
+      },
+      "window_dates": [
+        "2026-11-26",
+        "2026-12-23"
+      ],
+      "counts": {
+        "MISSING_B": 20
+      },
+      "rows": [
+        {
+          "nav_date": "2026-11-26",
+          "source_a_unit_nav": "1.6959",
+          "source_b_unit_nav": null,
+          "abs_diff": null,
+          "verdict": "MISSING_B",
+          "source_a_accumulated_nav": "1.7959",
+          "source_b_accumulated_nav": null
+        },
+        {
+          "nav_date": "2026-11-27",
+          "source_a_unit_nav": "1.8199",
+          "source_b_unit_nav": null,
+          "abs_diff": null,
+          "verdict": "MISSING_B",
+          "source_a_accumulated_nav": "1.9199",
+          "source_b_accumulated_nav": null
+        },
+        {
+          "nav_date": "2026-11-30",
+          "source_a_unit_nav": "1.8907",
+          "source_b_unit_nav": null,
+          "abs_diff": null,
+          "verdict": "MISSING_B",
+          "source_a_accumulated_nav": "1.9907",
+          "source_b_accumulated_nav": null
+        },
+        {
+          "nav_date": "2026-12-01",
+          "source_a_unit_nav": "1.87",
+          "source_b_unit_nav": null,
+          "abs_diff": null,
+          "verdict": "MISSING_B",
+          "source_a_accumulated_nav": "1.97",
+          "source_b_accumulated_nav": null
+        },
+        {
+          "nav_date": "2026-12-02",
+          "source_a_unit_nav": "1.8905",
+          "source_b_unit_nav": null,
+          "abs_diff": null,
+          "verdict": "MISSING_B",
+          "source_a_accumulated_nav": "1.9905",
+          "source_b_accumulated_nav": null
+        },
+        {
+          "nav_date": "2026-12-03",
+          "source_a_unit_nav": "1.8965",
+          "source_b_unit_nav": null,
+          "abs_diff": null,
+          "verdict": "MISSING_B",
+          "source_a_accumulated_nav": "1.9965",
+          "source_b_accumulated_nav": null
+        },
+        {
+          "nav_date": "2026-12-04",
+          "source_a_unit_nav": "1.8474",
+          "source_b_unit_nav": null,
+          "abs_diff": null,
+          "verdict": "MISSING_B",
+          "source_a_accumulated_nav": "1.9474",
+          "source_b_accumulated_nav": null
+        },
+        {
+          "nav_date": "2026-12-07",
+          "source_a_unit_nav": "1.8308",
+          "source_b_unit_nav": null,
+          "abs_diff": null,
+          "verdict": "MISSING_B",
+          "source_a_accumulated_nav": "1.9308",
+          "source_b_accumulated_nav": null
+        },
+        {
+          "nav_date": "2026-12-08",
+          "source_a_unit_nav": "1.8766",
+          "source_b_unit_nav": null,
+          "abs_diff": null,
+          "verdict": "MISSING_B",
+          "source_a_accumulated_nav": "1.9766",
+          "source_b_accumulated_nav": null
+        },
+        {
+          "nav_date": "2026-12-09",
+          "source_a_unit_nav": "1.8689",
+          "source_b_unit_nav": null,
+          "abs_diff": null,
+          "verdict": "MISSING_B",
+          "source_a_accumulated_nav": "1.9689",
+          "source_b_accumulated_nav": null
+        },
+        {
+          "nav_date": "2026-12-10",
+          "source_a_unit_nav": "1.8872",
+          "source_b_unit_nav": null,
+          "abs_diff": null,
+          "verdict": "MISSING_B",
+          "source_a_accumulated_nav": "1.9872",
+          "source_b_accumulated_nav": null
+        },
+        {
+          "nav_date": "2026-12-11",
+          "source_a_unit_nav": "1.8693",
+          "source_b_unit_nav": null,
+          "abs_diff": null,
+          "verdict": "MISSING_B",
+          "source_a_accumulated_nav": "1.9693",
+          "source_b_accumulated_nav": null
+        },
+        {
+          "nav_date": "2026-12-14",
+          "source_a_unit_nav": "1.8776",
+          "source_b_unit_nav": null,
+          "abs_diff": null,
+          "verdict": "MISSING_B",
+          "source_a_accumulated_nav": "1.9776",
+          "source_b_accumulated_nav": null
+        },
+        {
+          "nav_date": "2026-12-15",
+          "source_a_unit_nav": "1.8875",
+          "source_b_unit_nav": null,
+          "abs_diff": null,
+          "verdict": "MISSING_B",
+          "source_a_accumulated_nav": "1.9875",
+          "source_b_accumulated_nav": null
+        },
+        {
+          "nav_date": "2026-12-16",
+          "source_a_unit_nav": "1.8892",
+          "source_b_unit_nav": null,
+          "abs_diff": null,
+          "verdict": "MISSING_B",
+          "source_a_accumulated_nav": "1.9892",
+          "source_b_accumulated_nav": null
+        },
+        {
+          "nav_date": "2026-12-17",
+          "source_a_unit_nav": "1.8822",
+          "source_b_unit_nav": null,
+          "abs_diff": null,
+          "verdict": "MISSING_B",
+          "source_a_accumulated_nav": "1.9822",
+          "source_b_accumulated_nav": null
+        },
+        {
+          "nav_date": "2026-12-18",
+          "source_a_unit_nav": "1.8661",
+          "source_b_unit_nav": null,
+          "abs_diff": null,
+          "verdict": "MISSING_B",
+          "source_a_accumulated_nav": "1.9661",
+          "source_b_accumulated_nav": null
+        },
+        {
+          "nav_date": "2026-12-21",
+          "source_a_unit_nav": "1.8923",
+          "source_b_unit_nav": null,
+          "abs_diff": null,
+          "verdict": "MISSING_B",
+          "source_a_accumulated_nav": "1.9923",
+          "source_b_accumulated_nav": null
+        },
+        {
+          "nav_date": "2026-12-22",
+          "source_a_unit_nav": "1.8684",
+          "source_b_unit_nav": null,
+          "abs_diff": null,
+          "verdict": "MISSING_B",
+          "source_a_accumulated_nav": "1.9684",
+          "source_b_accumulated_nav": null
+        },
+        {
+          "nav_date": "2026-12-23",
+          "source_a_unit_nav": "1.8384",
+          "source_b_unit_nav": null,
+          "abs_diff": null,
+          "verdict": "MISSING_B",
+          "source_a_accumulated_nav": "1.9384",
+          "source_b_accumulated_nav": null
+        }
+      ]
+    },
+    {
+      "fund_code": "118001",
+      "fund_name": "易方达亚洲精选股票(QDII)A",
+      "manager": "易方达基金管理有限公司",
+      "source_a": {
+        "url": "https://fund.eastmoney.com/pingzhongdata/118001.js",
+        "observed_at_utc": "2026-12-24T13:12:57.666248Z",
+        "available_at_utc": "2026-12-24T13:12:57.666248Z",
+        "http_status": 200,
+        "sha256": "4e5a9a0db6df3e8db6c51d7560fcb3deeaebd9562f4c2fbaf3954018620b64ad",
+        "total_points": 3956,
+        "latest_nav_date": "2026-12-23"
+      },
+      "source_b": {
+        "status": "OK",
+        "manager": "易方达基金管理有限公司",
+        "url": "https://cdn.efunds.com.cn/market/2.0/118001_1y.js",
+        "fund_page_url": "https://www.efunds.com.cn/fund/118001.shtml",
+        "observed_at_utc": "2026-12-24T13:25:24Z",
+        "available_at_utc": "2026-12-24T13:25:24Z",
+        "sha256": "c7b9988170bb10eb95863af4fb176c4c5fda23fc40b33c3a86c1698e88acb80f",
+        "evidence_grade": "MANAGER_OFFICIAL_CDN",
+        "note": "官网基金页引用的官方CDN净值序列（日期_累计收益_单位净值_累计净值_日涨跌%）；官网净值API api.efunds.com.cn/xcowch/front/fund/nav 三只均25s超时0字节，未重试。110011官网基金页净值表（2026-12-24T13:13:37Z抓取）近10日与CDN逐日一致。"
+      },
+      "window_dates": [
+        "2026-11-26",
+        "2026-12-23"
+      ],
+      "counts": {
+        "EXACT": 20
+      },
+      "rows": [
+        {
+          "nav_date": "2026-11-26",
+          "source_a_unit_nav": "1.298",
+          "source_b_unit_nav": "1.2980",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "1.298",
+          "source_b_accumulated_nav": "1.2980"
+        },
+        {
+          "nav_date": "2026-11-27",
+          "source_a_unit_nav": "1.336",
+          "source_b_unit_nav": "1.3360",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "1.336",
+          "source_b_accumulated_nav": "1.3360"
+        },
+        {
+          "nav_date": "2026-11-30",
+          "source_a_unit_nav": "1.387",
+          "source_b_unit_nav": "1.3870",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "1.387",
+          "source_b_accumulated_nav": "1.3870"
+        },
+        {
+          "nav_date": "2026-12-01",
+          "source_a_unit_nav": "1.404",
+          "source_b_unit_nav": "1.4040",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "1.404",
+          "source_b_accumulated_nav": "1.4040"
+        },
+        {
+          "nav_date": "2026-12-02",
+          "source_a_unit_nav": "1.401",
+          "source_b_unit_nav": "1.4010",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "1.401",
+          "source_b_accumulated_nav": "1.4010"
+        },
+        {
+          "nav_date": "2026-12-03",
+          "source_a_unit_nav": "1.421",
+          "source_b_unit_nav": "1.4210",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "1.421",
+          "source_b_accumulated_nav": "1.4210"
+        },
+        {
+          "nav_date": "2026-12-04",
+          "source_a_unit_nav": "1.373",
+          "source_b_unit_nav": "1.3730",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "1.373",
+          "source_b_accumulated_nav": "1.3730"
+        },
+        {
+          "nav_date": "2026-12-07",
+          "source_a_unit_nav": "1.366",
+          "source_b_unit_nav": "1.3660",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "1.366",
+          "source_b_accumulated_nav": "1.3660"
+        },
+        {
+          "nav_date": "2026-12-08",
+          "source_a_unit_nav": "1.375",
+          "source_b_unit_nav": "1.3750",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "1.375",
+          "source_b_accumulated_nav": "1.3750"
+        },
+        {
+          "nav_date": "2026-12-09",
+          "source_a_unit_nav": "1.37",
+          "source_b_unit_nav": "1.3700",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "1.37",
+          "source_b_accumulated_nav": "1.3700"
+        },
+        {
+          "nav_date": "2026-12-10",
+          "source_a_unit_nav": "1.357",
+          "source_b_unit_nav": "1.3570",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "1.357",
+          "source_b_accumulated_nav": "1.3570"
+        },
+        {
+          "nav_date": "2026-12-11",
+          "source_a_unit_nav": "1.334",
+          "source_b_unit_nav": "1.3340",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "1.334",
+          "source_b_accumulated_nav": "1.3340"
+        },
+        {
+          "nav_date": "2026-12-14",
+          "source_a_unit_nav": "1.33",
+          "source_b_unit_nav": "1.3300",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "1.33",
+          "source_b_accumulated_nav": "1.3300"
+        },
+        {
+          "nav_date": "2026-12-15",
+          "source_a_unit_nav": "1.308",
+          "source_b_unit_nav": "1.3080",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "1.308",
+          "source_b_accumulated_nav": "1.3080"
+        },
+        {
+          "nav_date": "2026-12-16",
+          "source_a_unit_nav": "1.324",
+          "source_b_unit_nav": "1.3240",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "1.324",
+          "source_b_accumulated_nav": "1.3240"
+        },
+        {
+          "nav_date": "2026-12-17",
+          "source_a_unit_nav": "1.362",
+          "source_b_unit_nav": "1.3620",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "1.362",
+          "source_b_accumulated_nav": "1.3620"
+        },
+        {
+          "nav_date": "2026-12-18",
+          "source_a_unit_nav": "1.367",
+          "source_b_unit_nav": "1.3670",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "1.367",
+          "source_b_accumulated_nav": "1.3670"
+        },
+        {
+          "nav_date": "2026-12-21",
+          "source_a_unit_nav": "1.385",
+          "source_b_unit_nav": "1.3850",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "1.385",
+          "source_b_accumulated_nav": "1.3850"
+        },
+        {
+          "nav_date": "2026-12-22",
+          "source_a_unit_nav": "1.357",
+          "source_b_unit_nav": "1.3570",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "1.357",
+          "source_b_accumulated_nav": "1.3570"
+        },
+        {
+          "nav_date": "2026-12-23",
+          "source_a_unit_nav": "1.367",
+          "source_b_unit_nav": "1.3670",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "1.367",
+          "source_b_accumulated_nav": "1.3670"
+        }
+      ]
+    },
+    {
+      "fund_code": "008969",
+      "fund_name": "睿远均衡价值三年持有混合A",
+      "manager": "睿远基金管理有限公司",
+      "source_a": {
+        "url": "https://fund.eastmoney.com/pingzhongdata/008969.js",
+        "observed_at_utc": "2026-12-24T13:13:09.461543Z",
+        "available_at_utc": "2026-12-24T13:13:09.461543Z",
+        "http_status": 200,
+        "sha256": "0cf3903cae1821ffd9c825079ba663c0568d0aebf398d186e055d9b7a6f8d696",
+        "total_points": 1619,
+        "latest_nav_date": "2026-12-23"
+      },
+      "source_b": {
+        "status": "OK",
+        "manager": "睿远基金管理有限公司",
+        "url": "https://www.foresightfund.com/common-web/chart/fundnettable/getFundNetTableJson?fundcode=008969&from=2026-11-20&to=2026-12-24&pages=1-25&siteId=53caa63a917043aa9b3ac92b20d5540a",
+        "fund_page_url": "https://www.foresightfund.com/funds/hunhe/008969/index.html",
+        "observed_at_utc": "2026-12-24T13:48:35Z",
+        "available_at_utc": "2026-12-24T13:48:35Z",
+        "sha256": "586dac90e19db1d9c7addd6ed2f3ce814dc3b66b119b6883a0bae706d67e9dce",
+        "evidence_grade": "MANAGER_OFFICIAL_SITE_API",
+        "note": "官网基金页历史净值表接口（GET）；B已披露2026-12-24净值，A观察时（13:12Z）最新为2026-12-23，属披露时滞/观察时点差，非数值冲突。"
+      },
+      "window_dates": [
+        "2026-11-27",
+        "2026-12-24"
+      ],
+      "counts": {
+        "EXACT": 19,
+        "MISSING_A": 1
+      },
+      "rows": [
+        {
+          "nav_date": "2026-11-27",
+          "source_a_unit_nav": "1.4829",
+          "source_b_unit_nav": "1.4829",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "1.4829",
+          "source_b_accumulated_nav": "1.4829"
+        },
+        {
+          "nav_date": "2026-11-30",
+          "source_a_unit_nav": "1.4961",
+          "source_b_unit_nav": "1.4961",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "1.4961",
+          "source_b_accumulated_nav": "1.4961"
+        },
+        {
+          "nav_date": "2026-12-01",
+          "source_a_unit_nav": "1.4906",
+          "source_b_unit_nav": "1.4906",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "1.4906",
+          "source_b_accumulated_nav": "1.4906"
+        },
+        {
+          "nav_date": "2026-12-02",
+          "source_a_unit_nav": "1.4813",
+          "source_b_unit_nav": "1.4813",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "1.4813",
+          "source_b_accumulated_nav": "1.4813"
+        },
+        {
+          "nav_date": "2026-12-03",
+          "source_a_unit_nav": "1.4756",
+          "source_b_unit_nav": "1.4756",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "1.4756",
+          "source_b_accumulated_nav": "1.4756"
+        },
+        {
+          "nav_date": "2026-12-04",
+          "source_a_unit_nav": "1.4597",
+          "source_b_unit_nav": "1.4597",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "1.4597",
+          "source_b_accumulated_nav": "1.4597"
+        },
+        {
+          "nav_date": "2026-12-07",
+          "source_a_unit_nav": "1.4734",
+          "source_b_unit_nav": "1.4734",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "1.4734",
+          "source_b_accumulated_nav": "1.4734"
+        },
+        {
+          "nav_date": "2026-12-08",
+          "source_a_unit_nav": "1.4843",
+          "source_b_unit_nav": "1.4843",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "1.4843",
+          "source_b_accumulated_nav": "1.4843"
+        },
+        {
+          "nav_date": "2026-12-09",
+          "source_a_unit_nav": "1.47",
+          "source_b_unit_nav": "1.4700",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "1.47",
+          "source_b_accumulated_nav": "1.4700"
+        },
+        {
+          "nav_date": "2026-12-10",
+          "source_a_unit_nav": "1.4781",
+          "source_b_unit_nav": "1.4781",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "1.4781",
+          "source_b_accumulated_nav": "1.4781"
+        },
+        {
+          "nav_date": "2026-12-11",
+          "source_a_unit_nav": "1.476",
+          "source_b_unit_nav": "1.4760",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "1.476",
+          "source_b_accumulated_nav": "1.4760"
+        },
+        {
+          "nav_date": "2026-12-14",
+          "source_a_unit_nav": "1.4825",
+          "source_b_unit_nav": "1.4825",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "1.4825",
+          "source_b_accumulated_nav": "1.4825"
+        },
+        {
+          "nav_date": "2026-12-15",
+          "source_a_unit_nav": "1.4782",
+          "source_b_unit_nav": "1.4782",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "1.4782",
+          "source_b_accumulated_nav": "1.4782"
+        },
+        {
+          "nav_date": "2026-12-16",
+          "source_a_unit_nav": "1.4754",
+          "source_b_unit_nav": "1.4754",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "1.4754",
+          "source_b_accumulated_nav": "1.4754"
+        },
+        {
+          "nav_date": "2026-12-17",
+          "source_a_unit_nav": "1.4734",
+          "source_b_unit_nav": "1.4734",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "1.4734",
+          "source_b_accumulated_nav": "1.4734"
+        },
+        {
+          "nav_date": "2026-12-18",
+          "source_a_unit_nav": "1.4728",
+          "source_b_unit_nav": "1.4728",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "1.4728",
+          "source_b_accumulated_nav": "1.4728"
+        },
+        {
+          "nav_date": "2026-12-21",
+          "source_a_unit_nav": "1.4803",
+          "source_b_unit_nav": "1.4803",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "1.4803",
+          "source_b_accumulated_nav": "1.4803"
+        },
+        {
+          "nav_date": "2026-12-22",
+          "source_a_unit_nav": "1.4794",
+          "source_b_unit_nav": "1.4794",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "1.4794",
+          "source_b_accumulated_nav": "1.4794"
+        },
+        {
+          "nav_date": "2026-12-23",
+          "source_a_unit_nav": "1.4881",
+          "source_b_unit_nav": "1.4881",
+          "abs_diff": "0",
+          "verdict": "EXACT",
+          "source_a_accumulated_nav": "1.4881",
+          "source_b_accumulated_nav": "1.4881"
+        },
+        {
+          "nav_date": "2026-12-24",
+          "source_a_unit_nav": null,
+          "source_b_unit_nav": "1.4940",
+          "abs_diff": null,
+          "verdict": "MISSING_A",
+          "source_a_accumulated_nav": null,
+          "source_b_accumulated_nav": "1.4940"
+        }
+      ]
+    }
+  ],
+  "totals": {
+    "EXACT": 79,
+    "MISSING_B": 20,
+    "MISSING_A": 1,
+    "compared": 79,
+    "cells": 100
+  }
+}

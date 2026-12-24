@@ -1,0 +1,271 @@
+{
+  "generated_at": "2026-12-24T13:12:48.159556+00:00",
+  "scope": "C03 calendar reconciliation, read-only, 2026",
+  "evidence_files": {
+    "bse": {
+      "path": "docs/quant/d02/evidence/bse-2026-notice-200027428.txt",
+      "sha256": "18b692b0b31076f637ab15a4916e6742d883428cf542c0a509ecfd86fe8e0e1a",
+      "level": "TRANSCRIPTION_OF_OFFICIAL_NOTICE (北证公告〔2025〕58号, dated 2025-12-22 in text); original not in repo, not VERIFIED"
+    },
+    "nasdaq": {
+      "path": "docs/quant/d02/evidence/nasdaq-2026-holiday-schedule.txt",
+      "sha256": "5606db16b562cd04c790b6f0dbf8a395f85a60fb1a9acd700b66d4d670b0d882",
+      "level": "TRANSCRIPTION_OF_OFFICIAL_PAGE_TABLE; original not in repo, not VERIFIED"
+    },
+    "sina": {
+      "source": "AKShare 1.20.81 calendar_trade_date_hist_sina (renamed from tool_trade_date_hist_sina), single GET https://finance.sina.com.cn/realstock/company/klc_td_sh.txt",
+      "level": "THIRD_PARTY / sina_calendar_unverified; A-share (Shanghai klc_td_sh) trading-day list, NOT BSE-specific",
+      "requests_made": 1,
+      "coverage": [
+        "1990-12-19",
+        "2026-12-31"
+      ],
+      "raw_sha256": "d5112e08726ecc435092fb63547a34fc514b071b1a4a84f9e2c29fb9023726a9",
+      "raw_bytes": 508,
+      "trading_days_2026": 242,
+      "note": "akshare not preinstalled; installed --no-deps to /tmp and replicated its exact decode (hk_js_decode + MiniRacer) to avoid full dependency install; upstream request identical"
+    }
+  },
+  "BSE_2026": {
+    "holiday_ranges": [
+      {
+        "name": "元旦",
+        "closed_start": "2026-01-01",
+        "closed_end": "2026-01-03",
+        "resume": "2026-01-05"
+      },
+      {
+        "name": "春节",
+        "closed_start": "2026-02-15",
+        "closed_end": "2026-02-23",
+        "resume": "2026-02-24"
+      },
+      {
+        "name": "清明节",
+        "closed_start": "2026-04-04",
+        "closed_end": "2026-04-06",
+        "resume": "2026-04-07"
+      },
+      {
+        "name": "劳动节",
+        "closed_start": "2026-05-01",
+        "closed_end": "2026-05-05",
+        "resume": "2026-05-06"
+      },
+      {
+        "name": "端午节",
+        "closed_start": "2026-06-19",
+        "closed_end": "2026-06-21",
+        "resume": "2026-06-22"
+      },
+      {
+        "name": "中秋节",
+        "closed_start": "2026-09-25",
+        "closed_end": "2026-09-27",
+        "resume": "2026-09-28"
+      },
+      {
+        "name": "国庆节",
+        "closed_start": "2026-10-01",
+        "closed_end": "2026-10-07",
+        "resume": "2026-10-08"
+      }
+    ],
+    "explicit_weekend_closed": [
+      "2026-01-04",
+      "2026-02-14",
+      "2026-02-28",
+      "2026-05-09",
+      "2026-09-20",
+      "2026-10-10"
+    ],
+    "explicit_closed_days": 39,
+    "weekday_annotation_mismatches": [],
+    "implied_open_days": 242,
+    "implied_closed_days": 123,
+    "early_close_days": [],
+    "derivation": "weekends closed + holiday ranges closed + other weekdays open (derived, not per-day explicit); notice titled 部分节假日 but lists all 7 national holiday blocks for 2026",
+    "vs_sina": {
+      "compared_days": 365,
+      "consistent": 365,
+      "conflict": 0,
+      "missing_no_sina_coverage": 0,
+      "missing_dates": [],
+      "conflicts": [],
+      "calibre_note": "Sina list is mainland A-share (Shanghai) unified calendar; repo SinaCalendarAdapter supports SSE only and blocks BSE. Agreement here is cross-market corroboration, not BSE-authoritative; any conflict could be BSE-vs-SSE calibre difference or transcription/third-party error, cannot adjudicate from these two sources alone"
+    }
+  },
+  "NASDAQ_2026": {
+    "second_source": "NONE (no Sina/AKShare counterpart used; exchange site not revisited per task)",
+    "closed": [
+      {
+        "name": "New Year's Day",
+        "date": "2026-01-01"
+      },
+      {
+        "name": "MLK, Jr. Day",
+        "date": "2026-01-19"
+      },
+      {
+        "name": "Presidents Day",
+        "date": "2026-02-16"
+      },
+      {
+        "name": "Good Friday",
+        "date": "2026-04-03"
+      },
+      {
+        "name": "Memorial Day",
+        "date": "2026-05-25"
+      },
+      {
+        "name": "Juneteenth",
+        "date": "2026-06-19"
+      },
+      {
+        "name": "Independence Day (Observed)",
+        "date": "2026-07-03"
+      },
+      {
+        "name": "Labor Day",
+        "date": "2026-09-07"
+      },
+      {
+        "name": "Thanksgiving Day",
+        "date": "2026-11-26"
+      },
+      {
+        "name": "Christmas Day",
+        "date": "2026-12-25"
+      }
+    ],
+    "early_close": [
+      {
+        "name": "Early Close (day after Thanksgiving)",
+        "date": "2026-11-27",
+        "time": "13:00"
+      },
+      {
+        "name": "Early Close (Christmas Eve)",
+        "date": "2026-12-24",
+        "time": "13:00"
+      }
+    ],
+    "closed_count": 10,
+    "early_close_count": 2,
+    "implied_open_days_incl_early": 251,
+    "self_consistency_checks": [
+      {
+        "name": "New Year's Day",
+        "date": "2026-01-01",
+        "weekday": "Thursday",
+        "is_weekday": true,
+        "federal_rule_match": true,
+        "note": ""
+      },
+      {
+        "name": "MLK, Jr. Day",
+        "date": "2026-01-19",
+        "weekday": "Monday",
+        "is_weekday": true,
+        "federal_rule_match": true,
+        "note": ""
+      },
+      {
+        "name": "Presidents Day",
+        "date": "2026-02-16",
+        "weekday": "Monday",
+        "is_weekday": true,
+        "federal_rule_match": true,
+        "note": ""
+      },
+      {
+        "name": "Good Friday",
+        "date": "2026-04-03",
+        "weekday": "Friday",
+        "is_weekday": true,
+        "federal_rule_match": null,
+        "note": "Good Friday: not a federal holiday; Easter Sunday 2026-04-05 => Good Friday 2026-04-03"
+      },
+      {
+        "name": "Memorial Day",
+        "date": "2026-05-25",
+        "weekday": "Monday",
+        "is_weekday": true,
+        "federal_rule_match": true,
+        "note": ""
+      },
+      {
+        "name": "Juneteenth",
+        "date": "2026-06-19",
+        "weekday": "Friday",
+        "is_weekday": true,
+        "federal_rule_match": true,
+        "note": ""
+      },
+      {
+        "name": "Independence Day (Observed)",
+        "date": "2026-07-03",
+        "weekday": "Friday",
+        "is_weekday": true,
+        "federal_rule_match": true,
+        "note": ""
+      },
+      {
+        "name": "Labor Day",
+        "date": "2026-09-07",
+        "weekday": "Monday",
+        "is_weekday": true,
+        "federal_rule_match": true,
+        "note": ""
+      },
+      {
+        "name": "Thanksgiving Day",
+        "date": "2026-11-26",
+        "weekday": "Thursday",
+        "is_weekday": true,
+        "federal_rule_match": true,
+        "note": ""
+      },
+      {
+        "name": "Christmas Day",
+        "date": "2026-12-25",
+        "weekday": "Friday",
+        "is_weekday": true,
+        "federal_rule_match": true,
+        "note": ""
+      },
+      {
+        "name": "Early Close (day after Thanksgiving)",
+        "date": "2026-11-27",
+        "weekday": "Friday",
+        "is_weekday": true,
+        "early_close": "13:00",
+        "federal_rule_match": null,
+        "note": "day after Thanksgiving"
+      },
+      {
+        "name": "Early Close (Christmas Eve)",
+        "date": "2026-12-24",
+        "weekday": "Thursday",
+        "is_weekday": true,
+        "early_close": "13:00",
+        "federal_rule_match": null,
+        "note": "Christmas Eve"
+      }
+    ],
+    "federal_holidays_market_open_expected_absent": [
+      {
+        "name": "Columbus Day",
+        "date": "2026-10-12"
+      },
+      {
+        "name": "Veterans Day",
+        "date": "2026-11-11"
+      }
+    ],
+    "consistent": 12,
+    "conflict": 0,
+    "missing": "UNKNOWN - completeness cannot be proven without second source (e.g. an omitted closure/early-close would not be detected)"
+  }
+}

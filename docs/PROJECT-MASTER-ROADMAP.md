@@ -79,8 +79,11 @@ CROSS_SOURCE_VERIFIED/FORMAL_RESEARCH/A03_ML/实盘=BLOCKED。
 - C03 跨源闭环：可行性完成（2026-12-24，
   `D02-C03-CROSS-SOURCE-FEASIBILITY.md`）：基金域推荐管理人
   官网为第二源、指数域中证/国证、日历域交易所官方、
-  股票域暂无合格第二源维持 BLOCKED；小样本双源方案已备，
-  执行待所有者批准（采集范围/Tushare 注册/Baostock PC 探针）。
+  股票域暂无合格第二源维持 BLOCKED。小样本已执行
+  （2026-12-24，`D02-C03-SMALL-SAMPLE-REPORT.md`）：净值
+  79/79 可比格 EXACT、0 冲突、南方官网 BLOCKED；BSE 日历
+  与新浪 365/365 一致（跨市场佐证）；Baostock PC 探针超时；
+  无谱系登记不产生 VERIFIED，VERIFIED 仍 0。
 - C04 历史 PIT：首次可观察时间持续记录机制上线观察，
   不倒填历史。
 - S02.3 封存与人工标签 0/260（人工，AI 不得代标）。
