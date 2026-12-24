@@ -83,7 +83,11 @@ CROSS_SOURCE_VERIFIED/FORMAL_RESEARCH/A03_ML/实盘=BLOCKED。
   （2026-12-24，`D02-C03-SMALL-SAMPLE-REPORT.md`）：净值
   79/79 可比格 EXACT、0 冲突、南方官网 BLOCKED；BSE 日历
   与新浪 365/365 一致（跨市场佐证）；Baostock PC 探针超时；
-  无谱系登记不产生 VERIFIED，VERIFIED 仍 0。
+  谱系登记已补 4 条 FUND_NAV（目录 13 条，隔离库 seed
+  13/13），独立性评估四对全 UNKNOWN（东财生产链/授权/
+  修订政策缺口），79 格维持 PENDING_VERIFICATION，
+  VERIFIED 仍 0。R6 重试补录 110017（录入 10/16），
+  005215/南方净值接口仍 BLOCKED。
 - C04 历史 PIT：首次可观察时间持续记录机制上线观察，
   不倒填历史。
 - S02.3 封存与人工标签 0/260（人工，AI 不得代标）。

@@ -277,6 +277,109 @@ SOURCE_LINEAGE = [
          independence_status="UNKNOWN",
          detail={"candidate": "not collected; availability and "
                               "independence unverified"}),
+    # C03 fund-NAV lineage (2026-12-24 small sample). Manager sites
+    # are the NAV producer/discloser, eastmoney republishes; but
+    # pairwise independence stays UNKNOWN: eastmoney's production
+    # chain (whether it republishes the same manager disclosure)
+    # is not evidenced, authorization terms are UNVERIFIED on
+    # every side, and revision policies are UNKNOWN. Numeric
+    # agreement therefore stays PENDING_VERIFICATION.
+    dict(provider_id="eastmoney_fund_nav",
+         upstream_source_id="eastmoney", source_family="eastmoney",
+         data_domain="FUND_NAV",
+         interface="fund.eastmoney.com/pingzhongdata/{code}.js",
+         source_role="AGGREGATOR",
+         source_ref="direct eastmoney upstream of akshare "
+                    "fund_open_fund_info_em; C03 probe 2026-12-24 "
+                    "5/5 OK, evidence/c03/nav-summary.md",
+         authorization_status="UNVERIFIED",
+         supported_markets=["CN_FUND"],
+         supported_security_types=["FUND"],
+         supported_fields=["nav_date", "unit_nav",
+                           "accumulated_nav"],
+         time_precision="DATE", update_frequency="UNKNOWN",
+         revision_policy="UNKNOWN",
+         semantic_basis="MANAGER_DISCLOSED_NAV_REPUBLISHED",
+         units={"unit_nav": "CNY_PER_SHARE",
+                "accumulated_nav": "CNY_PER_SHARE"},
+         independence_status="UNKNOWN",
+         detail={"gaps": "production chain vs manager disclosure "
+                         "not evidenced; authorization UNVERIFIED; "
+                         "revision policy UNKNOWN"}),
+    dict(provider_id="efunds_official_nav",
+         upstream_source_id="efunds", source_family="efunds",
+         data_domain="FUND_NAV",
+         interface="cdn.efunds.com.cn/market/2.0/{code}_1y.js",
+         source_role="OFFICIAL",
+         source_ref="E Fund official site CDN NAV series linked "
+                    "from fund pages; C03 probe 2026-12-24 "
+                    "110011/110020/118001 OK, fund-page table "
+                    "cross-checked 110011 10d",
+         authorization_status="UNVERIFIED",
+         supported_markets=["CN_FUND"],
+         supported_security_types=["FUND"],
+         supported_fields=["nav_date", "unit_nav",
+                           "accumulated_nav"],
+         time_precision="DATE", update_frequency="UNKNOWN",
+         revision_policy="UNKNOWN",
+         semantic_basis="MANAGER_DISCLOSED_NAV",
+         units={"unit_nav": "CNY_PER_SHARE",
+                "accumulated_nav": "CNY_PER_SHARE"},
+         independence_status="UNKNOWN",
+         detail={"producer": "manager is NAV calculator/discloser "
+                             "per prospectus disclosure clauses "
+                             "(evidence/r6)",
+                 "gaps": "site terms for systematic collection "
+                         "not evidenced; revision policy UNKNOWN; "
+                         "pairwise independence vs eastmoney "
+                         "republication chain not evidenced"}),
+    dict(provider_id="foresightfund_official_nav",
+         upstream_source_id="foresightfund",
+         source_family="foresightfund", data_domain="FUND_NAV",
+         interface="foresightfund.com/common-web/chart/"
+                   "fundnettable/getFundNetTableJson",
+         source_role="OFFICIAL",
+         source_ref="Foresight Fund official site NAV table API; "
+                    "C03 probe 2026-12-24 008969 OK",
+         authorization_status="UNVERIFIED",
+         supported_markets=["CN_FUND"],
+         supported_security_types=["FUND"],
+         supported_fields=["nav_date", "unit_nav",
+                           "accumulated_nav"],
+         time_precision="DATE", update_frequency="UNKNOWN",
+         revision_policy="UNKNOWN",
+         semantic_basis="MANAGER_DISCLOSED_NAV",
+         units={"unit_nav": "CNY_PER_SHARE",
+                "accumulated_nav": "CNY_PER_SHARE"},
+         independence_status="UNKNOWN",
+         detail={"producer": "manager is NAV calculator/discloser "
+                             "per fund contract (evidence/r6/008969)",
+                 "gaps": "site terms not evidenced; revision "
+                         "policy UNKNOWN; pairwise independence "
+                         "vs eastmoney not evidenced"}),
+    dict(provider_id="nffund_official_nav",
+         upstream_source_id="nffund", source_family="nffund",
+         data_domain="FUND_NAV",
+         interface="nffund.com/nfwebApi/fund/newValueList",
+         source_role="OFFICIAL",
+         source_ref="China Southern official site NAV API; C03 "
+                    "probe 2026-12-24 BLOCKED (POST timeout, XLS "
+                    "truncated at 4096 bytes, retry same)",
+         authorization_status="UNVERIFIED",
+         supported_markets=["CN_FUND"],
+         supported_security_types=["FUND"],
+         supported_fields=["nav_date", "unit_nav",
+                           "accumulated_nav"],
+         time_precision="DATE", update_frequency="UNKNOWN",
+         revision_policy="UNKNOWN",
+         semantic_basis="MANAGER_DISCLOSED_NAV",
+         units={"unit_nav": "CNY_PER_SHARE",
+                "accumulated_nav": "CNY_PER_SHARE"},
+         independence_status="UNKNOWN",
+         detail={"availability": "BLOCKED 2026-12-24, two "
+                                 "low-frequency retries failed",
+                 "gaps": "no successful observation; terms and "
+                         "revision policy UNKNOWN"}),
 ]
 
 

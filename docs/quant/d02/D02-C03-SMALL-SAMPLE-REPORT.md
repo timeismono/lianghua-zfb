@@ -81,3 +81,53 @@ Baostock 再探与 Tushare 注册待所有者决策。
 - calendar-result.json f3ac37a2…b1c
 - calendar-summary.md 776c4b44…514
 - baostock-probe.txt ff2feeea…c58
+
+## 5. 谱系登记与 VERIFIED 评审（2026-12-24 续）
+
+按 B05 谱系结构在 `SOURCE_LINEAGE` 目录新增 4 条 FUND_NAV
+登记（目录 9→13 条），隔离 PostgreSQL（alembic head 0026）
+seed 13/13 INSERTED，observed_at=2026-12-24T13:56:07Z：
+
+| provider_id | upstream | 角色 | 授权 | 独立性 |
+|---|---|---|---|---|
+| eastmoney_fund_nav | eastmoney | AGGREGATOR | UNVERIFIED | UNKNOWN |
+| efunds_official_nav | efunds | OFFICIAL | UNVERIFIED | UNKNOWN |
+| foresightfund_official_nav | foresightfund | OFFICIAL | UNVERIFIED | UNKNOWN |
+| nffund_official_nav | nffund | OFFICIAL | UNVERIFIED | UNKNOWN（接口 BLOCKED） |
+
+登记含域/接口/口径（管理人披露净值 vs 转载）/单位/观察证据
+引用（evidence/c03、evidence/r6）与缺口 detail。
+`independence_assessment` 实测四对（东财 vs 易方达/睿远/
+南方、易方达 vs 睿远）全部 UNKNOWN、独立源数 NULL。
+
+**VERIFIED 评审结论：79 格维持 PENDING_VERIFICATION，
+不产生 VERIFIED。** 缺口（任一未齐即不升）：
+1. 东财生产链未证：其净值是否转载同一管理人披露未经
+   证据证明，与管理人官网可能同源，数值一致不能排除
+   同源转载；
+2. 四方授权条款均 UNVERIFIED（官网系统性采集条款、
+   东财上游许可均未取得原文）；
+3. 修订政策四方 UNKNOWN（净值更正/重述如何传播未登记）。
+管理人是净值计算/披露者有招募说明书条款支撑，但 B05
+规则要求双方 INDEPENDENT_EVIDENCED+证据引用，当前不齐，
+禁止以品牌/角色制造 VERIFIED。真实 VERIFIED 仍 0，
+CROSS_SOURCE_VERIFIED 维持 BLOCKED，门禁不变。
+回归：test_quant2_d02b05_cross_source 33 passed，
+1 failed 为既有保留的 300750 B04 FAIL。
+
+## 6. R6 BLOCKED 低频重试（2026-12-24，每只 ≤2 次）
+
+- 110017 易方达增强回报债券A：官网基金页 200 → 官网 CDN
+  招募说明书 PDF（2026-11-30 更新，118 页）200，
+  SHA256 788ce232…267b。原文核定第九节（三）开放日
+  SSE+SZSE 同时开放、T+1 日内公告。证据升级
+  OFFICIAL_ORIGINAL，隔离库补录 version=1
+  （available_at=2026-12-24T13:49:50Z 不倒填，
+  raw_payload_hash=证据文件 SHA256 1ff84ded…e833），
+  PIT 选版通过、cutoff=available_at 不可见。R6 录入
+  9→10 只。
+- 005215 南方全天候策略(FOF)A：官网详情页仅 shell、
+  官网定向搜索无招募说明书；保持 BLOCKED。
+- 160119 南方净值接口：POST 25s 超时、XLS 仍截断
+  4096 B；净值源维持 BLOCKED（政策 R6 已录入）。
+业务库 0011 未动。
