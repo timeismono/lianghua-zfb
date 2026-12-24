@@ -106,6 +106,32 @@
 # table and 0011 missing a news column SCHEMA_MISMATCH,
 # and unknown 9999 VERSION_MISMATCH (retained). A version
 # string alone never verifies.
+# Owner-PC 8d24f7e: scenarios=34 passed=31 failed=3
+# static_checks=52, entry exit 1. The three failures were
+# exactly the missing-table/column scenarios: expected and
+# actual SCHEMA_MISMATCH exit 2, but discover_row_missing /
+# expected_substring_missing. Root cause is harness row
+# construction, not the main script: Get-DiscoverRows0010/
+# 0011 return with the comma operator (return ,$rows) so
+# assignment and argument passing keep the row array, but
+# piping the call directly into Where-Object delivers the
+# whole array as ONE pipeline object, so the filter never
+# sees individual rows. The single-equality filters passed
+# the unfiltered array through as one nested element
+# (discover.txt became one space-joined garbled line) and
+# the impacts filter (equality plus StartsWith) rejected
+# the array outright (discover.txt empty). Either way the
+# main script's earlier missing_required_tables check
+# finished SCHEMA_MISMATCH exit 2 before the version
+# contract, masking the intended defect: status/exit were
+# coincidentally right, the specific missing table/column
+# reason never printed. Fix: assign first, then filter the
+# variable (pipeline enumerates its elements), and assert
+# the full specific reason including the alembic version,
+# so each scenario proves it failed for the designated
+# defect, never an earlier schema check. The generic
+# all_sql_returned discover/count row protection is
+# unchanged and still applies to all three.
 # Simulated JSON is UTF-8 without BOM, as real docker inspect
 # emits. ASCII only in this file.
 param(
@@ -1609,9 +1635,15 @@ Write-Inspect "idgood" $Good "postgres:16" $true `
   "alembic_contract=0010_quant2_s023d" `
   -SqlOutcome "all_sql_returned")
 # 28 alembic 0010 missing holdings.market column: the
-# version string alone never verifies
+# version string alone never verifies. Assign first, then
+# filter the variable: piping the comma-returning call
+# directly would hand Where-Object the whole array as one
+# object (owner-PC 8d24f7e). The expected substring is the
+# full specific reason, proving the designated column
+# defect, not an earlier missing-required-table finish.
 Reset-Rows
-$rows0010Missing = @(Get-DiscoverRows0010 |
+$rows0010All = Get-DiscoverRows0010
+$rows0010Missing = @($rows0010All |
   Where-Object {
     $_ -ne "COLUMN|quant2_fund_holdings|market" })
 Write-Rows "discover.txt" $rows0010Missing
@@ -1620,7 +1652,7 @@ $env:SHIM_ID_LIST = "idgood"
 [void](Run-Scenario "alembic_0010_missing_holdings_column" `
   $ProjDir `
   "SCHEMA_MISMATCH" 2 $Good 5 `
-  "quant2_fund_holdings.market" `
+  "missing_version_contract_columns=quant2_fund_holdings.market alembic=0010_quant2_s023d" `
   -SqlOutcome "all_sql_returned")
 # 29 alembic 0011 complete cumulative schema verified,
 # narrowed explicitly to the business DB baseline
@@ -1634,9 +1666,11 @@ $env:SHIM_ID_LIST = "idgood"
   "private_fund_manager" `
   @("-ExpectedAlembic", "0011_quant2_s023e") `
   -SqlOutcome "all_sql_returned")
-# 30 alembic 0011 missing impacts table
+# 30 alembic 0011 missing impacts table (assign first,
+# then filter the variable; full specific reason asserted)
 Reset-Rows
-$rows0011NoImpacts = @(Get-DiscoverRows0011 |
+$rows0011All = Get-DiscoverRows0011
+$rows0011NoImpacts = @($rows0011All |
   Where-Object {
     $_ -ne "TABLE|quant2_news_fund_impacts" -and
     -not $_.StartsWith(
@@ -1647,11 +1681,13 @@ $env:SHIM_ID_LIST = "idgood"
 [void](Run-Scenario "alembic_0011_missing_impacts_table" `
   $ProjDir `
   "SCHEMA_MISMATCH" 2 $Good 5 `
-  "missing_version_contract_tables=" `
+  "missing_version_contract_tables=quant2_news_fund_impacts alembic=0011_quant2_s023e" `
   -SqlOutcome "all_sql_returned")
 # 31 alembic 0011 missing news ingestion_mode column
+# (assign first, then filter; full specific reason)
 Reset-Rows
-$rows0011MissingCol = @(Get-DiscoverRows0011 |
+$rows0011AllCol = Get-DiscoverRows0011
+$rows0011MissingCol = @($rows0011AllCol |
   Where-Object {
     $_ -ne "COLUMN|quant2_news_items|ingestion_mode" })
 Write-Rows "discover.txt" $rows0011MissingCol
@@ -1659,7 +1695,7 @@ Write-CountRows "0011_quant2_s023e"
 $env:SHIM_ID_LIST = "idgood"
 [void](Run-Scenario "alembic_0011_missing_column" `
   $ProjDir "SCHEMA_MISMATCH" 2 $Good 5 `
-  "quant2_news_items.ingestion_mode" `
+  "missing_version_contract_columns=quant2_news_items.ingestion_mode alembic=0011_quant2_s023e" `
   -SqlOutcome "all_sql_returned")
 # 32 narrowing mismatch: allowed 0009 actual vs explicit
 # 0011 expectation is VERSION_MISMATCH, never verified
@@ -2150,6 +2186,54 @@ Add-StaticCheck "main_log_name_guid_unique" `
 # allowed versions, cumulative 0010/0011 tables/columns,
 # unknown-version and narrowing rejection tokens, expanded
 # discovery table list, and no stale single-version default.
+# Folded in (static total stays 52): the owner-PC 8d24f7e
+# row-construction regression. The synthetic assign-then-
+# filter below is EXECUTED here: a comma-returned row array
+# assigned to a variable, then filtered element by element,
+# must drop exactly the designated row and keep the rest.
+# Source needles are concatenated so this check cannot
+# match its own text: the direct-pipe forms must be absent,
+# the assign-then-filter forms and the three full specific
+# reason substrings must be present in the scenarios.
+function Get-SyntheticDiscoverRows {
+  return ,@("TABLE|quant2_funds",
+    "COLUMN|quant2_fund_holdings|market",
+    "COLUMN|quant2_fund_holdings|exchange")
+}
+$syntheticAll = Get-SyntheticDiscoverRows
+$syntheticFiltered = @($syntheticAll |
+  Where-Object {
+    $_ -ne "COLUMN|quant2_fund_holdings|market" })
+$constructionOk = (
+  $syntheticAll.Count -eq 3 -and
+  $syntheticFiltered.Count -eq 2 -and
+  $syntheticFiltered -contains "TABLE|quant2_funds" -and
+  $syntheticFiltered -contains
+    "COLUMN|quant2_fund_holdings|exchange" -and
+  -not ($syntheticFiltered -contains
+    "COLUMN|quant2_fund_holdings|market") -and
+  -not $selfText.Contains(
+    ('@(Get-DiscoverRows' + '0010 |')) -and
+  -not $selfText.Contains(
+    ('@(Get-DiscoverRows' + '0011 |')) -and
+  $selfText.Contains(
+    ('$rows0010All = ' + 'Get-DiscoverRows0010')) -and
+  $selfText.Contains(
+    ('$rows0011All = ' + 'Get-DiscoverRows0011')) -and
+  $selfText.Contains(
+    ('$rows0011AllCol = ' + 'Get-DiscoverRows0011')) -and
+  $selfText.Contains(
+    ('missing_version_contract_columns=' +
+     'quant2_fund_holdings.market ' +
+     'alembic=0010_quant2_s023d')) -and
+  $selfText.Contains(
+    ('missing_version_contract_tables=' +
+     'quant2_news_fund_impacts ' +
+     'alembic=0011_quant2_s023e')) -and
+  $selfText.Contains(
+    ('missing_version_contract_columns=' +
+     'quant2_news_items.ingestion_mode ' +
+     'alembic=0011_quant2_s023e')))
 Add-StaticCheck "main_alembic_allowed_set_contract" `
   ($mainText.Contains("0009_quant2_s023") -and
    $mainText.Contains("0010_quant2_s023d") -and
@@ -2172,6 +2256,7 @@ Add-StaticCheck "main_alembic_allowed_set_contract" `
    $mainText.Contains("'quant2_news_fetch_runs'") -and
    $mainText.Contains("'quant2_news_events'") -and
    $mainText.Contains('if ($versionContract.Tables)') -and
+   $constructionOk -and
    -not $mainText.Contains(
      ('ExpectedAlembic = ' + '"0009_quant2_s023"')))
 $entryPath = Join-Path $PSScriptRoot `

@@ -122,3 +122,23 @@ powershell -NoProfile -ExecutionPolicy Bypass -File '.\docs\quant\d02\D02-B-C02-
 计数）。失败保留日志停审，不改参数、不迁移、不启动
 服务。available_at/PIT/日历适用性仍不在脚本覆盖内，
 NOT_RUN；387,768 仍 NOT_ACCESSIBLE。
+
+## 实机失败修复轮（候选 8d24f7e，三缺表/缺列场景）
+
+所有者实机：34 场景 passed=31 failed=3、静态 52、
+入口 exit 1；三失败预期/实际均 SCHEMA_MISMATCH
+exit 2，但 discover_row_missing /
+expected_substring_missing。根因是 SelfTest 行构造：
+逗号返回的行数组被直接管道给 Where-Object，过滤器
+收到整个数组而非逐行，discover 行乱行/为空，主脚本
+更早的 missing_required_tables 先行结束，指定缺失
+reason 被掩盖。修复为先赋值再过滤变量，三场景
+期望子串强化为完整具体 reason（含 alembic 版本）。
+主脚本/入口/Docker 脚本字节不变；场景 34、静态 52
+不变。复测顺序不变：先一键入口（期望
+`SELFTEST_RESULT=PASS scenarios=34 passed=34 failed=0 static_checks=52 static_failed=0`），
+入口 PASS 并经复审后才跑 Docker 217 全量与业务库
+只读核验（-ExpectedAlembic 0011 收窄）；入口未过
+不跑后两者。若三场景仍失败，原样回传 scenario 行
+与 failure_reason 及入口日志全文，不要改断言凑
+PASS。停独立复审，复审通过前勿跑入口。

@@ -199,3 +199,65 @@ ingestion_mode、news_events 加 direction/intensity，
 开发 PASS 不替代所有者 Windows/Docker/业务库验收；
 1481539 证据不转移。结论 CONDITIONAL_PASS
 （开发侧），停独立复审。
+
+## 实机失败修复轮（候选 8d24f7e，三缺表/缺列场景）
+
+所有者实机（PS5.1）：`scenarios=34 passed=31 failed=3
+static_checks=52`，入口 exit 1。三失败为
+alembic_0010_missing_holdings_column、
+alembic_0011_missing_impacts_table、
+alembic_0011_missing_column：预期与实际均
+SCHEMA_MISMATCH exit 2，但 failure_reason 含
+discover_row_missing / expected_substring_missing
+（分别缺 quant2_fund_holdings.market、
+missing_version_contract_tables=、
+quant2_news_items.ingestion_mode）。日志在所有者 PC，
+本轮不可得，如实记录，不冒充已核日志原文。
+
+根因（源码对账）：harness 行构造缺陷，非主脚本。
+Get-DiscoverRows0010/0011 以逗号运算符返回
+（return ,$rows），赋值/传参保留行数组（0010/0011
+完整场景实机通过佐证），但把调用直接管道给
+Where-Object 时整个数组作为单个管道对象交付，
+过滤器从不见逐行。单等值过滤把未过滤数组作为
+单个嵌套元素放行，discover.txt 成一行空格拼接的
+乱行；impacts 过滤（等值加 StartsWith）把数组
+整体拒绝，discover.txt 为空、无 TABLE| 行。主脚本
+更早的 missing_required_tables 检查先行
+SCHEMA_MISMATCH exit 2，版本合同的具体缺失 reason
+从未打印：状态/退出码巧合正确，指定缺陷被掩盖。
+主脚本本身会报告具体缺失（missing_version_
+contract_tables=/columns= 加表/列名与 alembic），
+顺序为 required 表 → 版本允许集/收窄 → 合同表 →
+合同列，本轮不改主脚本。
+
+修复：三场景先赋值再过滤变量（管道逐元素枚举）；
+期望子串强化为完整具体 reason（含 alembic 版本）：
+missing_version_contract_columns=
+quant2_fund_holdings.market alembic=0010_quant2_s023d、
+missing_version_contract_tables=
+quant2_news_fund_impacts alembic=0011_quant2_s023e、
+missing_version_contract_columns=
+quant2_news_items.ingestion_mode
+alembic=0011_quant2_s023e，证明每场景因指定缺陷
+失败而非仅状态/退出码。通用 all_sql_returned 的
+discover/count 返回行保护不变，三场景仍适用；
+不移除任何有效断言。构造回归折入既有 alembic
+静态检查（合成 assign-then-filter 在 PS 内执行 +
+直管道形态缺席/赋值形态与完整 reason 在位，针拼接
+防自匹配），静态仍 52，场景仍 34，原 27 场景与
+正向/未知版本场景不变。同类扫描四脚本：逗号返回
+直管道仅此三处，其余管道均为变量/-split/cmdlet
+输出，逐元素枚举正确。
+
+| 项目 | 源码静态 | 开发运行 | Win PS5.1 动态 |
+|---|---|---|---|
+| 根因对账（三失败恰为仅有三处直管道过滤；完整场景通过；更早 required 检查掩盖合同 reason） | PASS | 等价模拟旧构造复现掩盖（乱行/空 discover → missing_required_tables，状态同为 SCHEMA_MISMATCH） | 实机失败已证（8d24f7e）；日志不可得 |
+| 修复构造 + 完整 reason 断言（指定缺陷 + alembic） | PASS（形态缺席/在位 + 合成执行折入既有静态） | 模拟新构造恰删指定行、TABLE| 行保留、三 reason 逐字命中；完整行仍 VERIFIED | **NOT_RUN** |
+| 场景/静态计数 | 34 名集不变、静态 52 不变、入口锁不变 | 合同节点 outcome 映射全表不变 | **NOT_RUN**（期望 scenarios=34 passed=34 static_checks=52） |
+| C02 专项 9 文件 | — | **83 passed** / 0 failed（无新增节点，折入既有合同节点） | — |
+| 主脚本/入口/Docker 脚本 | 字节不变（仅 SelfTest 改） | — | Docker 217/业务库 **NOT_RUN**，W1 入口过前不跑 |
+
+开发 PASS 不替代所有者 Windows/Docker/业务库验收；
+8d24f7e 证据不转移。结论 CONDITIONAL_PASS
+（开发侧），停独立复审。

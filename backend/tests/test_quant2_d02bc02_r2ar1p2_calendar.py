@@ -1309,6 +1309,230 @@ def test_c02r2ar1p2_ps_selftest_thirteen_scenarios_contract():
     for _case in _negatives:
         assert _outcome_reasons(*_case) != [], _case
 
+    # Owner-PC 8d24f7e: scenarios=34 passed=31 failed=3
+    # static_checks=52, entry exit 1 (log on owner PC, not
+    # available here; failure summary as reported). The
+    # three failures were exactly the missing-table/column
+    # scenarios: expected and actual SCHEMA_MISMATCH exit
+    # 2, but discover_row_missing / expected_substring_
+    # missing for quant2_fund_holdings.market,
+    # missing_version_contract_tables= and
+    # quant2_news_items.ingestion_mode. Root cause is
+    # harness row construction, not the main script:
+    # Get-DiscoverRows0010/0011 return with the comma
+    # operator (return ,$rows), so assignment/argument
+    # passing keep the row array (the complete scenarios
+    # passed), but piping the call directly into
+    # Where-Object delivers the whole array as ONE
+    # pipeline object and the filter never sees rows.
+    # Single-equality filters passed the unfiltered array
+    # through as one nested element (discover.txt one
+    # space-joined garbled line); the impacts filter
+    # (equality plus StartsWith) rejected the array
+    # outright (discover.txt empty, no TABLE| row). The
+    # main script's earlier missing_required_tables check
+    # then finished SCHEMA_MISMATCH exit 2 before the
+    # version contract, masking the designated defect.
+    # Fix: assign first, then filter the variable, and
+    # assert the full specific reason with the alembic
+    # version. Generic all_sql_returned discover/count
+    # protection, 34 scenarios and 52 static checks are
+    # unchanged (construction regression folded into the
+    # existing alembic static check, executed synthetic).
+    assert "@(Get-DiscoverRows0010 |" not in selftest
+    assert "@(Get-DiscoverRows0011 |" not in selftest
+    for _token in ("$rows0010All = Get-DiscoverRows0010",
+                   "$rows0011All = Get-DiscoverRows0011",
+                   "$rows0011AllCol = Get-DiscoverRows0011",
+                   "@($rows0010All |",
+                   "@($rows0011All |",
+                   "@($rows0011AllCol |",
+                   "Get-SyntheticDiscoverRows",
+                   "constructionOk",
+                   "missing_version_contract_columns="
+                   "quant2_fund_holdings.market "
+                   "alembic=0010_quant2_s023d",
+                   "missing_version_contract_tables="
+                   "quant2_news_fund_impacts "
+                   "alembic=0011_quant2_s023e",
+                   "missing_version_contract_columns="
+                   "quant2_news_items.ingestion_mode "
+                   "alembic=0011_quant2_s023e"):
+        assert _token in selftest, _token
+    # Main script reports the specific missing table/
+    # column and checks required tables before the
+    # version contract (the masking order), unchanged.
+    assert main.index("missing_required_tables=") < \
+        main.index("missing_version_contract_tables=") < \
+        main.index("missing_version_contract_columns=")
+    # Executed equivalent-logic simulation of the PS
+    # pipeline semantics + main status order (development
+    # evidence only, never a Windows/PS5.1 run). Old
+    # direct-pipe construction: filter receives the whole
+    # array once; equality-only passes it nested (one
+    # garbled space-joined discover line), equality-plus-
+    # StartsWith drops it (empty discover). Both reach
+    # missing_required_tables SCHEMA_MISMATCH before the
+    # contract reason. New assign-then-filter removes
+    # exactly the designated rows and reaches the full
+    # specific contract reason for each scenario.
+    _rows0010 = [
+        "TABLE|alembic_version",
+        "TABLE|quant2_fund_holdings", "TABLE|quant2_fund_nav",
+        "TABLE|quant2_funds",
+        "TABLE|quant2_news_entity_links",
+        "TABLE|quant2_news_items",
+        "COLUMN|quant2_funds|code", "COLUMN|quant2_funds|name",
+        "COLUMN|quant2_fund_holdings|raw_security_code",
+        "COLUMN|quant2_fund_holdings|market",
+        "COLUMN|quant2_fund_holdings|exchange",
+        "COLUMN|quant2_fund_holdings|security_id"]
+    _rows0011 = _rows0010 + [
+        "TABLE|quant2_news_events",
+        "TABLE|quant2_news_fetch_runs",
+        "TABLE|quant2_news_fund_impacts",
+        "COLUMN|quant2_news_items|available_at_basis",
+        "COLUMN|quant2_news_items|ingestion_mode",
+        "COLUMN|quant2_news_fetch_runs|retry_count",
+        "COLUMN|quant2_news_fetch_runs|failure_reason",
+        "COLUMN|quant2_news_events|direction",
+        "COLUMN|quant2_news_events|intensity"] + [
+        "COLUMN|quant2_news_fund_impacts|" + _c for _c in (
+            "id", "news_id", "fund_code", "security_id",
+            "industry", "direction", "impact_score",
+            "confidence", "signal_eligible", "components",
+            "signal_created_at", "available_at",
+            "available_at_basis", "execution_date",
+            "confirm_date", "calendar_basis", "model_name",
+            "model_version", "created_at")]
+    _contracts = {
+        "0010_quant2_s023d": ([], [
+            ("quant2_fund_holdings", _c) for _c in (
+                "raw_security_code", "market", "exchange",
+                "security_id")]),
+        "0011_quant2_s023e": (
+            ["quant2_news_fund_impacts"],
+            [("quant2_fund_holdings", _c) for _c in (
+                "raw_security_code", "market", "exchange",
+                "security_id")]
+            + [("quant2_news_items", _c) for _c in (
+                "available_at_basis", "ingestion_mode")]
+            + [("quant2_news_fetch_runs", _c) for _c in (
+                "retry_count", "failure_reason")]
+            + [("quant2_news_events", _c) for _c in (
+                "direction", "intensity")]
+            + [("quant2_news_fund_impacts", _c) for _c in (
+                "id", "news_id", "fund_code", "security_id",
+                "industry", "direction", "impact_score",
+                "confidence", "signal_eligible", "components",
+                "signal_created_at", "available_at",
+                "available_at_basis", "execution_date",
+                "confirm_date", "calendar_basis", "model_name",
+                "model_version", "created_at")]),
+    }
+
+    def _main_reason(discover_lines, alembic):
+        tables, columns = set(), {}
+        for _line in discover_lines:
+            _f = _line.split("|")
+            if _f[0] == "TABLE" and len(_f) > 1:
+                tables.add(_f[1])
+            if _f[0] == "COLUMN" and len(_f) > 2:
+                columns.setdefault(_f[1], set()).add(_f[2])
+        _missing_req = [x for x in (
+            "alembic_version", "quant2_funds",
+            "quant2_fund_nav") if x not in tables]
+        if _missing_req:
+            return ("SCHEMA_MISMATCH",
+                    "missing_required_tables="
+                    + ",".join(_missing_req))
+        _ct, _cc = _contracts[alembic]
+        _missing_t = [x for x in _ct if x not in tables]
+        if _missing_t:
+            return ("SCHEMA_MISMATCH",
+                    "missing_version_contract_tables="
+                    + ",".join(_missing_t)
+                    + " alembic=" + alembic)
+        _missing_c = sorted(
+            tbl + "." + col for tbl, col in _cc
+            if col not in columns.get(tbl, set()))
+        if _missing_c:
+            return ("SCHEMA_MISMATCH",
+                    "missing_version_contract_columns="
+                    + ",".join(_missing_c)
+                    + " alembic=" + alembic)
+        return ("VERIFIED_READONLY", "")
+
+    def _old_direct_pipe(rows, drop_exact, drop_prefix=""):
+        # Where-Object receives the whole array once:
+        # array -ne scalar filters elements (truthy when
+        # any remain); -not array.StartsWith(...) is
+        # False for a multi-element array.
+        _kept_by_ne = [r for r in rows if r != drop_exact]
+        if drop_prefix:
+            return []
+        if _kept_by_ne:
+            return [" ".join(rows)]
+        return []
+
+    _cases = [
+        (_rows0010, "0010_quant2_s023d",
+         "COLUMN|quant2_fund_holdings|market", "",
+         "missing_version_contract_columns="
+         "quant2_fund_holdings.market "
+         "alembic=0010_quant2_s023d"),
+        (_rows0011, "0011_quant2_s023e",
+         "TABLE|quant2_news_fund_impacts",
+         "COLUMN|quant2_news_fund_impacts|",
+         "missing_version_contract_tables="
+         "quant2_news_fund_impacts "
+         "alembic=0011_quant2_s023e"),
+        (_rows0011, "0011_quant2_s023e",
+         "COLUMN|quant2_news_items|ingestion_mode", "",
+         "missing_version_contract_columns="
+         "quant2_news_items.ingestion_mode "
+         "alembic=0011_quant2_s023e"),
+    ]
+    for _rows, _ver, _drop, _prefix, _want in _cases:
+        # Old construction masks the designated defect
+        # behind the earlier required-table check, with
+        # the same SCHEMA_MISMATCH status (exit 2).
+        _old_lines = _old_direct_pipe(_rows, _drop, _prefix)
+        _old_status, _old_reason = _main_reason(
+            _old_lines, _ver)
+        assert _old_status == "SCHEMA_MISMATCH"
+        assert _old_reason.startswith(
+            "missing_required_tables="), _old_reason
+        assert _want not in _old_reason
+        if _prefix:
+            assert _old_lines == []
+            assert sum(
+                line.count("TABLE|")
+                for line in _old_lines) == 0
+        # New assign-then-filter removes exactly the
+        # designated rows, keeps discover TABLE| rows,
+        # and reaches the full specific reason.
+        _new_lines = [
+            r for r in _rows
+            if r != _drop
+            and not (_prefix and r.startswith(_prefix))]
+        assert len(_new_lines) < len(_rows)
+        assert _drop not in _new_lines
+        assert sum(
+            line.count("TABLE|") for line in _new_lines) >= 1
+        _new_status, _new_reason = _main_reason(
+            _new_lines, _ver)
+        assert _new_status == "SCHEMA_MISMATCH"
+        assert _new_reason == _want, _new_reason
+    # Complete rows still verify under the same model
+    # (positive scenarios unchanged).
+    assert _main_reason(
+        _rows0010, "0010_quant2_s023d")[0] == \
+        "VERIFIED_READONLY"
+    assert _main_reason(
+        _rows0011, "0011_quant2_s023e")[0] == \
+        "VERIFIED_READONLY"
+
 
 def test_c02r2ar1p2_script_nodes_and_evidence_contract():
     from tests.test_quant2_d02bc02_r1_calendar import _script_text

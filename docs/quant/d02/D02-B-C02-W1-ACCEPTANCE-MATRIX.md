@@ -108,3 +108,17 @@ Windows/Docker 验收 NOT_RUN。
 
 1481539 的 SelfTest/Docker 证据不转移到本候选；
 结论 CONDITIONAL_PASS（开发侧），停独立复审。
+
+## 实机失败修复轮（候选 8d24f7e，三缺表/缺列场景）
+
+| # | 验收项 | 证据 | 状态 |
+|---|---|---|---|
+| V10 | 根因：逗号返回行数组直管道 Where-Object，过滤不见逐行，discover 乱行/空，更早 missing_required_tables 掩盖合同 reason（状态/退出巧合正确） | 源码对账 + 等价模拟旧构造复现；实机 31/34、静态 52、入口 exit 1（日志在所有者 PC 不可得） | 开发已证；实机失败已证 |
+| V11 | 修复：先赋值再过滤变量；三场景断言完整具体 reason（缺失表/列 + alembic），通用 discover/count 行保护保留 | SelfTest 三场景 + 静态折入合成执行/形态针 + 合同节点模拟新构造逐字命中、完整行 VERIFIED | 开发 PASS / Win NOT_RUN |
+| V12 | 34 场景/52 静态/入口名集锁不变，原 27 与正向/未知版本场景不变；主脚本/入口/Docker 脚本字节不变 | 静态审计/哈希表 | PASS（静态） |
+| V13 | C02 Python 合同 83（折入既有节点，无新增） | pytest 83 passed | PASS（开发） |
+| W10 | 所有者 PS5.1 入口复测（期望 scenarios=34 passed=34 static_checks=52） | 待回传 | **NOT_RUN** |
+| W11 | Docker 217 全量 + 业务库只读（入口 PASS 且复审后才跑） | 待回传 | **NOT_RUN** |
+
+8d24f7e 证据不转移；结论 CONDITIONAL_PASS
+（开发侧），停独立复审。
