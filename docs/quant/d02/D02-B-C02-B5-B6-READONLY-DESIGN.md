@@ -1,173 +1,162 @@
-# D02-B-C02 B5/B6 只读核验设计（修订版）
+# D02-B-C02 B5/B6 只读核验：最终合同核对与隔离实现
 
-日期：2026-12-24 修订。工程候选 `d51fbe940f3798870f83c7d02e184caf4f312341`。
-总体 **CONDITIONAL_PASS**；B5/B6 **NOT_RUN**，本轮不执行真实业务库新查询。
+日期：2026-12-24（最后一轮合同核对）。工程验收候选
+`d51fbe940f3798870f83c7d02e184caf4f312341`，上一文档提交
+`3a1d2a31d131832a35d8ca5d8562f349d2f2588f`。总体保持
+**CONDITIONAL_PASS**；B5/B6 真实业务库 **NOT_RUN**，本轮未对
+真实业务库执行任何新查询、迁移、写入或回填，未合并 main。
+d51fbe9 的 W1/Docker/业务库实测证据不转移到本轮新代码提交；
+新候选须经独立复审 + 所有者 PS5.1 自测后，才可讨论真实
+业务库运行。
 
-修订说明：本版修正上一版三处过度判断——(1) 时间比较不再统一称
-「违规」，逐项按合同依据分三类；(2) NULL/basis 逐表逐来源定规则；
-(3) B6 不再以「0011 无日历表」推出总体 NOT_APPLICABLE。
-本文件与归档文档均为文档提交，**不构成新代码候选**；d51fbe9 的
-W1/Docker/业务库实测结果不自动归属于后续任何代码提交。
+本轮交付实现（隔离可测）：
+`D02-B-C02-B5-B6-ReadOnly-Audit.ps1`（只读审计脚本）、
+`D02-B-C02-B5-B6-ReadOnly-Audit-SelfTest.ps1`（docker 垫片
+13 场景自测）、`backend/tests/test_quant2_d02bc02_b5b6_readonly.py`
+（抽取脚本 SQL 原文在嵌入式真实 PostgreSQL 执行）。
 
-## 1. 证据等级（与归档一致，无矛盾表述）
+## 1. 证据等级（不变）
 
-- 三原件 manifest.txt（`172f58c1…`）、junit.xml（`771457f2…`）、
-  业务库日志（`7a10c7eb…`）：**已由所有者提供、独立审核读取复核**，
-  SHA256 与登记一致。开发环境未实际取得原件，故本环境登记为
-  「引用独立复核回报」，不假装已读；不得再声称三原件未提供。
-- W1 入口日志、Docker acceptance.log 原件：仍待获取，相关 PASS
-  保持所有者终端回报等级。
-- B5/B6：未运行。计数 funds=30915、nav=0、holdings=268、news=40、
-  entity_links=97、fund_impacts=0 为所有者实测（B4）。
+- manifest/junit/业务库日志三原件：所有者提供、独立审核
+  读取复核，SHA256 与登记一致；开发环境引用独立复核回报。
+- W1 入口日志、Docker acceptance.log 原件：仍待获取。
+- B5/B6：未运行。计数 funds=30915、nav=0、holdings=268、
+  news=40、entity_links=97、fund_impacts=0 为所有者实测（B4）。
 
-## 2. B5 合同依据总表
+## 2. 逐表字段类型核对（模型 + 迁移，0011 时点）
 
-依据文件：`docs/quant/s02-4/A02-PIT-DATA-SPEC.md` §2（basis 枚举/
-分级/取值规则，冻结规范）、`backend/app/models.py`（0011 时点字段
-类型）、`backend/app/quant2/services/time_engine.py`（新闻五时间）、
-`news_impact.py`（派生 available 继承）、`sync_service.py`（净值
-存量写入）。所有时刻字段为 `timestamptz`；日期字段为 `date`，
-与时刻比较必须先声明时区口径（Asia/Shanghai 日界），禁止裸比。
+全部时刻字段为 `timestamptz`、全部日字段为 `date`，但这是
+逐字段核对的结果而非假设；审计脚本在发现阶段逐列核对目录
+`data_type`，`timestamp without time zone` 等任何偏差记
+SCHEMA_MISSING 并停止该表指标。
 
-basis 取值与 available_at 合同（A02 §2）：DISCLOSED_AT=disclosed_at
-本身（A）；DISCLOSED_DATE_ONLY=disclosed_on 当日 23:59:59 上海（A-）；
-FIRST_OBSERVED=fetched_at（A）；BACKFILL_FIRST_OBSERVED=fetched_at
-（B）；FIRST_OBSERVED_PUBLISHED_UNKNOWN=fetched_at（B）；
-MARKET_CLOSE=trade_date 16:00 上海（A-，净值不适用）；
-ASSUMED_T_PLUS_N=event+N 交易日 09:00 上海（C，假设）；
-UNKNOWN_DISCLOSED_ON / UNKNOWN=NULL（D）；DERIVED=max(实际使用
-输入)（继承最低级）。新闻 holding link 另有小写 `disclosed_on`
-basis（time_engine.BASIS_DISCLOSED_ON，available=max(新闻 available,
-disclosed_on 当日 00:00 上海)——注意与 A02 日期级 23:59:59 口径
-不同，属既存实现差异，只登记不判定，待合同裁决）。
-
-### 2.1 时间比较三分类（逐项）
-
-**甲类：合同明确禁止，出现即合同不一致行（仍只计数，不自动修复）**
-
-| 比较 | 适用范围 | 依据 |
-|---|---|---|
-| basis∈{UNKNOWN,UNKNOWN_DISCLOSED_ON,unknown} 且 available_at 非空 | 全部有 basis 表 | A02 §2 D 级恒 NULL |
-| basis 为 A/B/C 枚举且 available_at 为空 | 同上 | A02 §2 取值表；同生同灭 |
-| basis∈{FIRST_OBSERVED,BACKFILL_FIRST_OBSERVED,FIRST_OBSERVED_PUBLISHED_UNKNOWN} 且 available_at ≠ fetched_at | news_items（及同 basis 的 links/impacts 须与来源新闻 fetched_at 比，跨表） | time_engine classify_availability 定义 |
-| basis=MARKET_CLOSE 且 available_at ≠ trade_date 16:00 上海 | 行情表（若出现该 basis） | A02 §2.2 |
-| available_at < nav_date 当日 00:00 上海 | fund_nav | 净值在净值日开始前不存在（事件语义） |
-| signal_created_at < available_at（两者非空） | fund_impacts | A02 §4 信号不早于输入 available |
-| valid_from > valid_to（两者非空） | entity_links | 区间逻辑 |
-
-**乙类：仅分布/异常候选，须人工解释，不得标 PIT 违规**
-
-| 比较 | 合法场景说明 |
-|---|---|
-| available_at > fetched_at（非甲类 basis） | **可合法**：DISCLOSED_DATE_ONLY 取披露日 23:59:59 可晚于抓取；holding link available=max(新闻,披露) 可晚于新闻抓取与 link 创建；impacts 继承 link；ASSUMED_T_PLUS_N 为假设未来时刻可晚于抓取；MARKET_CLOSE 16:00 可晚于盘中抓取。仅当 basis 声称 FIRST_OBSERVED 类时才落甲类 |
-| available_at < published_at（news） | 源站时钟超前/未来日期稿：time_engine 对 lag<0 明确按 fetched_at 定 available 并降可信度，属已处理异常，非违规 |
-| fetched_at < published_at | 同上，源时钟问题分布 |
-| available_at 落在 nav_date 当日内 | 披露时刻未知时无法判定盘中前视，只报分布 |
-| disclosed_on 日期 > fetched_at 日期（holdings） | 无合同禁止；可能预告/口径差，人工解释 |
-| available_at > now() | 假设/日期级规则可产生未来 available（尚未可用≠错误）；仅报分布。fetched_at > now() 为时钟异常候选 |
-| published_at 为空但 basis 非 UNKNOWN 等标签不一致 | 标签质量问题，不直接等于 PIT 违规 |
-
-**丙类：无合同依据，不作判断（不查或只报原始分布）**
-
-- event_time 与 available_at/fetched_at 的先后（0011 legacy 表
-  event_time 语义未在合同中定义到可判定程度）。
-- report_period 与 disclosed_on 的间隔长短（无合同时限）。
-- execution_date/confirm_date 与 available_at 的自然日差
-  （须经交易日历判定，B6 未通前不判）。
-- 跨来源同一业务键 available_at 谁先谁后（无预声明优先级证据时）。
-
-### 2.2 NULL 与 basis 逐表逐来源规则
-
-| 表（0011） | available_at NULL 含义 | basis 允许值/空值规则 | 非空能证明什么 |
+| 表 | 时刻字段（timestamptz） | 日字段（date） | 来源 |
 |---|---|---|---|
-| quant2_fund_nav | 存量预期状态：AKShare 无真实披露时刻，恒 NULL（models 注释、sync 写 basis=`unknown` 小写） | `unknown`（小写，存量）；A02 枚举为治理目标，出现大写枚举须核来源。NULL+unknown=合规 D 级，不计缺陷 | 非空只证明有值；basis=unknown 时反属甲类不一致 |
-| quant2_etf/index/stock_daily | legacy 表**无 basis 列**；NULL=可用时刻未知 | 无 basis 可核；非空 available 无依据标签，等级不可判（不得默认 A/B） | 仅分布 |
-| quant2_fund_holdings | 无 available_at 列；disclosed_on NULL=披露日未知（D 级语义，268 行待测分布） | source 分组报 disclosed_on 空值率；不得用 fetched_at/report_period 替代 | disclosed_on 非空只证明有日期，无时刻精度 |
-| quant2_news_items | legacy 未修复行可为 NULL（basis=UNKNOWN）；新摄入应非空 | FIRST_OBSERVED/BACKFILL_FIRST_OBSERVED/FIRST_OBSERVED_PUBLISHED_UNKNOWN/UNKNOWN；published_at_basis∈{source,UNKNOWN}；ingestion_mode∈{realtime,backfill,published_unknown,unknown(legacy)}。逐 source_id 分组 | 非空+basis 只证明系统自报规则被声称执行，不证明源站时间真实 |
-| quant2_news_entity_links | UNKNOWN_DISCLOSED_ON 时必须 NULL（合规）；UNKNOWN 时 NULL 为 legacy 待修复 | 上列三类 + `disclosed_on`（小写）+ UNKNOWN_DISCLOSED_ON + UNKNOWN；逐 entity_type/relation_type 分组 | 同上；holding 类非空不证明披露真实 |
-| quant2_news_fund_impacts | 继承 link：link 不可用时 NULL 合规 | 继承 link basis 全集；当前 0 行 | 同上 |
+| quant2_fund_nav | event_time, available_at, fetched_at | nav_date | 0005；models Quant2FundNav |
+| quant2_etf_daily / index_daily / stock_daily | event_time, available_at, fetched_at | trade_date | 0005 / 0005 / 0009 |
+| quant2_fund_holdings | fetched_at（无 available_at 列） | disclosed_on | 0005 + 0010 身份列 |
+| quant2_news_items | published_at, fetched_at, available_at | — | 0009 + 0011 basis/mode 列 |
+| quant2_news_entity_links | valid_from, valid_to, available_at, created_at | data_as_of | 0009 |
+| quant2_news_fund_impacts | signal_created_at, available_at, created_at | execution_date, confirm_date | 0011 建表 |
+| quant2_calendar_snapshots / trading_calendar | published_at, fetched_at, available_at, created_at | coverage_start/end, trade_date | 0012（业务库 0011 不存在） |
 
-通则：NULL 分三等——合规 D 级（basis 说明原因）、legacy 待治理、
-合同不一致（A/B/C basis 却为空）；不得一律计缺陷，也不得把
-「非空率=100%」当 PIT 通过。
+比较语义：
+- timestamptz 之间是绝对时刻比较，源市场 DST 不影响结果
+  （例：2026-03-08 America/New_York 春跳 01:30-05:00 与
+  14:30+08:00 为同一时刻，相等不产生异常；已在嵌入式 PG
+  测试实证）。
+- date 与 timestamptz 比较一律显式
+  `date::timestamp AT TIME ZONE 'Asia/Shanghai'` 转换
+  （nav/trade/disclosed 日均为中国业务日；现代日期上海无
+  DST）。禁止裸比（PG 会按会话时区隐式转换，结果随会话变）。
+- NULL 不满足任何比较，单独计分布；空值含义逐表逐 basis
+  见 §3 矩阵与上一版 §2.2（不变）。
+- 临界：available 恰为 nav_date 上海零点不算「净值日前」
+  （硬计数用严格 `<`）；恰为 trade_date 16:00 上海不算
+  16:00 前。两临界均有种子测试。
 
-### 2.3 状态枚举（精确定义）
+## 3. 逐指标「规则—源码依据—适用条件—合法反例—状态」矩阵
 
-每表每指标独立记录三层：行数分布、异常候选计数、结论状态；
-部分失败不抹去已观测层，也不产生全局 PASS。**不设 B5 PASS**。
+分类原则：只有源码能证明「写入路径必然如此」的关系才记
+`hard_*`（CONTRACT_INCONSISTENCY_FOUND）；存在合法写入
+路径或历史写入者不可证的关系降为 `anomaly_*` 异常候选；
+无合同依据的关系不查或只报分布（NOT_EVALUATED）。
+派生表绝不与新闻 fetched_at 做无条件相等检查。
 
-| 状态 | 定义 |
-|---|---|
-| NO_DATA | 表存在且行数=0（nav、fund_impacts 当前预期）；不通过、不判质量 |
-| INSUFFICIENT_SAMPLE | 行数>0 但低于审查批准的最小样本（阈值待批准，未批准前只报行数并标此状态候选） |
-| OBSERVED | 指标已测且无甲类不一致（不等于 PIT 正确） |
-| CONTRACT_INCONSISTENCY_FOUND | 甲类计数>0 |
-| ANOMALY_CANDIDATES | 仅乙类计数>0，待人工解释 |
-| SCHEMA_MISSING | 发现阶段表/列/类型与 0011 合同不符，该表停止 |
-| PERMISSION_DENIED | 权限不足（与表缺失区分，靠发现查询+错误码） |
-| DISCOVERY_FAILED | 发现查询本身失败，后续全部不执行 |
-| QUERY_TIMEOUT | 单查询超时，该指标记此状态，其余已完成指标保留 |
-| QUERY_FAILED | 单查询其他失败，同上保留已观测 |
-| PARTIAL | 汇总层：部分指标失败/超时/缺失时的总状态，附逐项清单 |
-| NOT_RUN | 未执行（当前 B5 全体） |
+| 编号 | 规则 | 源码依据 | 适用条件 | 合法反例（为何不硬判） | 状态 |
+|---|---|---|---|---|---|
+| B5-01 | basis∈{unknown,UNKNOWN,UNKNOWN_DISCLOSED_ON} 且 available 非空 = hard；A02 非 D basis 且 available 空 = hard；available < nav_date 上海零点 = hard | A02 PIT §2 D 级恒 NULL/同生同灭；sync_service.py:155-156 存量写 NULL+小写 unknown；净值事件语义 | nav 表 0011 合同列齐全 | available>fetched 可合法（ASSUMED_T_PLUS_N 假设时刻晚于采集）只报分布；available 落 nav_date 当日只报分布（披露时刻未知） | NO_DATA（当前 0 行预期）/ OBSERVED / CONTRACT_INCONSISTENCY_FOUND |
+| B5-02/03/04 | legacy 行情表无 basis 列：available 非空、available<trade 日、available<当日 16:00 上海均为 anomaly | sync_service.py:227-253 etf/index 写 available=NULL（默认）；news_routes stock 同理；A02 §2.2 MARKET_CLOSE=16:00 是治理目标非存量合同 | etf/index/stock daily | 15:30 上海实时收盘价 available 可合法早于 16:00；美股指数 trade_date 的 available 在次日上海清晨；无 basis 不可判级 | NO_DATA / OBSERVED / ANOMALY_CANDIDATES（无 hard） |
+| B5-05 | disclosed_on 空值率逐 source 分布；disclosed_on 晚于 fetched 上海日期 = anomaly | models holdings disclosed_on NULL=披露未知；holding_quality_status（sync_service） | holdings | 预告/口径差可使 disclosed_on 晚于抓取日期，无合同禁止 | OBSERVED / ANOMALY_CANDIDATES |
+| B5-06 | D basis 非空 / 已知 basis 空 = hard；FIRST_OBSERVED 类 available≠fetched = **anomaly（本轮降级）**；available<published、fetched<published = anomaly；published 标签、mode/basis 不一致 = anomaly | time_engine.classify_availability（73-97）新摄入 available=fetched；news_service.py:205-214；0011 迁移回填 `available=COALESCE(available,fetched)` 且覆盖 basis | news_items | **0011 回填保留 0011 前已存在的 available 并改标 FIRST 类 basis，存量行 available≠fetched 可合法存在**，故不能硬判；源时钟超前（lag<0）time_engine 已处理降可信度 | OBSERVED / ANOMALY_CANDIDATES / CONTRACT_INCONSISTENCY_FOUND |
+| B5-07 | D basis 非空 / 已知 basis 空 / 孤儿 news_id = hard；FIRST 类 link available≠item.fetched、非持仓 link available≠COALESCE(item.available,item.fetched)、holding link available<disclosed 日零点或 <item.available、valid_from>valid_to = anomaly；holding available>item.fetched 只报分布 | news_service._link（293-318）非持仓继承 item；holding_link_availability（time_engine 151-161）max(新闻,disclosed 上海零点)；_holding_time_validity（340-365）；backfill_legacy_link_availability（195-226）；0009 FK | links join items | link 修复（backfill）后 available=fetched 而 item.available 可能不同；既存 link 重跑不更新（_link exists 返回）；ASSUMED_AVAILABLE_AT 为 E 阶段前 holding link 旧 basis（行业映射报告），语义不可证只计数；valid_from/to 0011 代码从不写，无合同 | OBSERVED / ANOMALY_CANDIDATES / CONTRACT_INCONSISTENCY_FOUND |
+| B5-08 | D basis 非空 / 已知 basis 空 / 孤儿 = hard；eligible 且（signal 空或 ≠available 或 execution/confirm 空）= hard；ineligible 且 signal/execution/confirm 任一非空 = hard；无匹配 fund link、execution 早于 available 上海日期、confirm<execution = anomaly；available>item.fetched 只报分布 | news_impact.compute_fund_impacts（86-157）：eligible 才写 signal=available+execution/confirm，ineligible 全 NULL；available/basis 继承 link；signal_timing（time_engine 117-148） | impacts（0011 新表，唯一写入者为 compute_fund_impacts） | impacts 无 link_id，link 后续被修复而 impact 不更新（existing 直接返回）→ 无匹配 link 可合法；execution 经 weekday-only 日历，日期关系只作 anomaly | NO_DATA（当前 0 行预期）/ OBSERVED / ANOMALY_CANDIDATES / CONTRACT_INCONSISTENCY_FOUND |
+| B6-01 | 日历两表发现事实（存在/缺失、权限） | 0012 迁移建表；2026-12-24 业务库只读日志 public 表清单未显示两表 | 发现查询实测并记录时间 | 当次未发现 ≠ 当前保证；表存在 ≠ 覆盖/权威证明 | OBSERVED（发现事实）/ DISCOVERY_FAILED |
+| B6-02 | 日历覆盖/policy/独立性/特殊交易日 | 无表、无权威准入、R5 未实施、R1–R6 未裁决 | — | — | **BLOCKED**（不因 0011 无表记总体 NOT_APPLICABLE） |
 
-### 2.4 fail-closed 执行流程设计（审查后才实施）
+未评估项（NOT_EVALUATED，明确不查）：event_time 先后语义、
+report_period 与 disclosed_on 间隔、execution/confirm 自然日差
+的业务正确性（须权威日历）、跨源同键 available 先后、
+最小样本阈值（未批准，行数只报分布不设 INSUFFICIENT_SAMPLE
+判定）、holding link 日期口径 00:00 vs A02 23:59:59 裁决。
 
-1. 身份：复用 Verify 合同——Compose 标签 project/service/
-   working_dir 精确匹配、容器唯一且 running、DB/user 回读；
-   任一不符退出 2 停止，不启动/重建容器，不读不打印凭据。
-2. 发现：只读事务内查 information_schema 表/列/类型与
-   has_table_privilege；与 0011 合同清单比对，缺失/类型不符
-   记 SCHEMA_MISSING 并停止该表；发现失败整体 DISCOVERY_FAILED。
-3. 白名单查询：仅设计批准的 SELECT（逐指标编号），SQL 走
-   UTF-8 stdin，`BEGIN TRANSACTION READ ONLY` +
-   `SET LOCAL statement_timeout='30s'` + ROLLBACK；禁止任何
-   写语句、禁止 SELECT * 拉明细（只回聚合计数/分布）。
-4. 逐项日志：指标编号、状态、计数、耗时、错误码（脱敏）；
-   GUID 日志文件，退出码：0=全部指标 OBSERVED/NO_DATA 等
-   已定义终态且无失败项；2=任一失败/不一致/部分；不设
-   「B5 PASS」终态字样。
-5. 归档：日志原件+SHA256+候选 SHA+脚本 LF SHA256 一并回传；
-   脚本须先经自测（模拟垫片场景含缺表/权限/超时/部分失败）
-   与设计审查，才可对业务库运行。
+状态枚举（不变）：NO_DATA / OBSERVED / ANOMALY_CANDIDATES /
+CONTRACT_INCONSISTENCY_FOUND / SCHEMA_MISSING /
+PERMISSION_DENIED / DISCOVERY_FAILED / QUERY_TIMEOUT /
+QUERY_FAILED / PARTIAL（汇总）/ NOT_RUN / BLOCKED。
+单项失败保留已完成观测；汇总 PARTIAL；脚本绝不输出全局
+通过字样；退出 0 仅表示审计干净跑完（无不一致/异常/
+schema/权限/查询失败），NO_DATA 与 BLOCKED 是已定义终态，
+退出 0 不是 B5/B6 通过。
 
-## 3. B6 三分（不得合并推断）
+## 4. B6 证据更新（三分不变）
 
-| 层 | 内容 | 当前状态 |
-|---|---|---|
-| (i) 0011 表结构发现 | 业务库 Alembic=0011（已实测 B3）；日历两表由 0012 创建，预期不存在——**发现结果须以未来只读发现查询实测为准并记录时间**，当前为迁移源码推断 | 发现查询 NOT_RUN |
-| (ii) schema 预期适用性 | 「日历表应存在」这一预期不适用于 0011（迁移未批准入业务库），缺表本身不是错误、不是失败 | NOT_APPLICABLE 仅限此单项预期 |
-| (iii) 日历功能/数据验证 | 覆盖、时区、交易日、半日市、policy、双源独立性：无表、无权威准入、R5 未实施、R1–R6 未裁决 | **BLOCKED / NOT_RUN**，不得因 (ii) 记总体 NOT_APPLICABLE 或通过 |
+- (i) 当次观察：2026-12-24 业务库只读日志
+  （`business-db-readonly-20261224154744-…log`，SHA256
+  `7a10c7eb…`，独立复核）列出当次 public 表清单，未显示
+  `quant2_calendar_snapshots` / `quant2_trading_calendar`。
+  这是「当次未发现」的证据，不是当前状态保证；新发现查询
+  仍 NOT_RUN，脚本 B6-01 将在运行时实测并记录时间。
+- (ii) 0011 合同预期：日历表由 0012 创建，「应存在」预期
+  不适用于 0011，缺表不是错误（仅此单项 NOT_APPLICABLE）。
+- (iii) 日历功能/数据能力：无表、无权威准入、R5/R1–R6
+  未决 → **BLOCKED / NOT_RUN**，不合并推断。
 
-证据需求（不变）：权威来源原件与 D01 准入、市场覆盖清单、
-时区/cutoff、特殊交易日样本、available_at/basis_level 分布、
-谱系独立性。执行条件：业务库迁移另行批准+准入+R1–R6 裁决；
-在此之前仅允许 (i) 的只读发现查询（经审查脚本），结果只登记
-发现事实，不产生 B6 结论。
+## 5. 实现与隔离测试记录
 
-## 4. 逐指标「规则—依据—状态」矩阵（摘要）
+实现要点：容器标签+working_dir+DB/user+Alembic 精确校验
+（仅 0011）；先发现表/列/类型/权限（权限优先于列缺失
+判定，因 information_schema 隐藏无权列）；白名单聚合 SQL
+只读事务+30s 超时+ROLLBACK，UTF-8 stdin 安全 argv；
+逐指标状态与 GUID 日志；不读密码、不启停容器。
 
-| 编号 | 指标 | 规则类 | 依据 | 终态取值 |
-|---|---|---|---|---|
-| B5-01 | 每表行数/available 空值率（逐 source） | 分布 | models/A02 §2 | NO_DATA/OBSERVED |
-| B5-02 | basis×available 空/非空交叉 | 甲 | A02 §2 D 级恒 NULL | CONTRACT_INCONSISTENCY_FOUND/OBSERVED |
-| B5-03 | FIRST_OBSERVED 类 available≠fetched | 甲 | time_engine 定义 | 同上 |
-| B5-04 | available>fetched（其余 basis） | 乙 | §2.1 合法场景 | ANOMALY_CANDIDATES/OBSERVED |
-| B5-05 | available<published、fetched<published | 乙 | time_engine lag<0 处理 | 同上 |
-| B5-06 | available<nav_date 日界 | 甲 | 事件语义 | CONTRACT_INCONSISTENCY_FOUND/OBSERVED |
-| B5-07 | disclosed_on 空值率（逐 source） | 分布 | holdings 合同 | OBSERVED/NO_DATA |
-| B5-08 | signal_created<available | 甲 | A02 §4 | CONTRACT_INCONSISTENCY_FOUND/OBSERVED |
-| B5-09 | 未来时间分布 | 乙 | §2.1 | ANOMALY_CANDIDATES/OBSERVED |
-| B6-01 | 日历表发现（表/列/类型/权限） | 发现 | 0012 迁移源码 | OBSERVED(发现事实)/SCHEMA_MISSING/PERMISSION_DENIED |
-| B6-02 | 日历覆盖/policy/独立性 | — | 无数据无准入 | BLOCKED |
+真实执行（开发环境）：
+- Python 合同/SQL 测试 8 项：静态合同、白名单只读、
+  设计矩阵、SelfTest 场景声明 + 嵌入式真实 PostgreSQL
+  （pgserver，非 Docker、非业务库）种子验证——空表
+  NO_DATA 前提、合法 available>fetched（holding link/
+  impact）、派生 link、UNKNOWN/NULL、上海零点临界、
+  DST 同一时刻、孤儿、eligible/ineligible signal 合同、
+  行情表 anomaly-only。结果见证据包。
+- 未运行（环境限制，如实标记）：Windows PS5.1 SelfTest
+  13 场景（无 PowerShell）、Docker 验收（无 Docker）、
+  真实业务库 B5/B6（未授权运行）。SelfTest 覆盖合法
+  晚于 fetched、硬不一致、异常候选、缺表、缺列、类型
+  不符、权限不足、发现失败、单指标超时、部分失败保留
+  已观测、容器身份不符、Alembic 不符、空表 NO_DATA +
+  B6 BLOCKED 汇总 PARTIAL。
 
-## 5. 已解决 / 未解决
+## 6. 所有者 PS5.1 自测方案与真实运行前审查条件
 
-已解决（本修订）：时间比较三分类、available>fetched 合法场景、
-NULL/basis 逐表规则、状态枚举与部分失败语义、B6 三分、
-归档三原件表述矛盾、fail-closed 流程设计。
-未解决（待批准/待证据）：最小样本阈值、holding link 日期口径
-（00:00 vs 23:59:59）合同裁决、B5 执行脚本实施与自测、
-W1 入口/Docker acceptance 原件、B6 迁移与准入决策。
-停止条件：身份不符、发现失败、任一写需求、凭据暴露风险——
-立即停，不改参数重试。
+自测（不连业务库，垫片模拟；逐条等提示符）：
+```powershell
+Set-Location 'C:\Users\曹天赐\lianghua-s023-review'
+git fetch origin feature/d02-b-c02-authoritative-calendar
+git checkout <新候选SHA>
+powershell -NoProfile -ExecutionPolicy Bypass -File 'C:\Users\曹天赐\lianghua-s023-review\docs\quant\d02\D02-B-C02-B5-B6-ReadOnly-Audit-SelfTest.ps1'
+$LASTEXITCODE
+```
+期望 `SELFTEST_RESULT=PASS scenarios=13 passed=13 failed=0`
+且 static_failed=0、退出码 0；任一不符即停，回传完整输出，
+不要改参数重试、不要接着跑业务库。
+
+真实业务库运行前审查条件（全部满足才可运行）：
+1. 新候选经独立复审（合同矩阵、SQL 白名单、身份锁定）；
+2. 所有者 PS5.1 SelfTest 13/13 + 静态全过并回传输出；
+3. 所有者明确批准对业务库执行 B5/B6 只读查询（本轮
+   未批准、未执行）；
+4. 运行命令锁定候选 SHA 与脚本 LF SHA256（证据包给出），
+   -ProjectDir 填容器 working_dir 标签实测值；
+5. 日志原件+SHA256 回传归档；结果只登记观测与状态，
+   不解除正式研究/模型权重/实盘门禁。
+
+停止条件：身份不符、Alembic 非 0011、发现失败、任一写
+需求、凭据暴露风险、SelfTest 未过——立即停，不改参数
+重试，不迁移/回填/启停容器。
+
+## 7. 未解决
+
+最小样本阈值、holding link 日期口径裁决、W1 入口/Docker
+acceptance 原件、B6 迁移与权威准入决策、R1–R6 裁决、
+PS5.1 SelfTest 实测、真实业务库 B5/B6 执行批准。
+总体 CONDITIONAL_PASS，B5/B6 NOT_RUN，门禁不变。
