@@ -1,0 +1,418 @@
+"""S08 product API layer for S03/S04/S07/S09 under /api/v1/quant2/*.
+
+Master QUANT2_ENABLED=false -> 404 (existing quant2 pattern).
+Each feature switch off -> 403 with explicit DISABLED status.
+Reads need login; every POST needs login + CSRF. Compute endpoints
+persist nothing and place no orders; sim-ledger writes only touch
+isolated sim_* tables. Responses carry data time, source, accepted
+grades and the formal-research gate state. D-grade inputs are
+rejected by the services and passed through, never upgraded.
+"""
+from __future__ import annotations
+
+from datetime import date, datetime
+from decimal import Decimal
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy.orm import Session
+
+from app.api.deps import get_current_user, require_csrf
+from app.config import settings
+from app.database import get_db
+from app.models import User
+from ..services import allocation_service as alloc
+from ..services import recommendation_service as rec
+from ..services import research_gate_service as gate
+from ..services import sim_ledger_service as sim
+from ..services import simulation_service as simul
+from .data_routes import require_quant2_enabled
+
+router = APIRouter(tags=["quant2-product"],
+                   dependencies=[Depends(require_quant2_enabled)])
+
+ACCEPTED_GRADES = ["A", "B", "C"]
+
+
+def _meta(data_time=None, source="caller_supplied"):
+    return {
+        "data_time": data_time.isoformat() if isinstance(data_time, datetime)
+        else data_time,
+        "source": source,
+        "accepted_data_grades": ACCEPTED_GRADES,
+        "d_grade_policy": "rejected_never_upgraded",
+        "model_weights": {"qlib": 0, "chronos": 0},
+        "gate": gate.gate_payload(gate.FORMAL_BACKTEST_MODEL),
+    }
+
+
+def _require_switch(enabled: bool, name: str):
+    if not enabled:
+        raise HTTPException(status_code=403, detail={
+            "status": "DISABLED", "switch": name,
+            "reason": f"{name}_is_off", **_meta()})
+
+
+@router.get("/quant2/product/status")
+def product_status(user: User = Depends(get_current_user)):
+    return {
+        "quant2_enabled": settings.quant2_enabled,
+        "switches": {
+            "allocation": settings.quant2_allocation_enabled,
+            "simulation": settings.quant2_simulation_enabled,
+            "recommendation": settings.quant2_recommendation_enabled,
+            "sim_ledger": settings.quant2_sim_enabled,
+        },
+        "pages": "NOT_IMPLEMENTED_THIS_ROUND",
+        **_meta(),
+    }
+
+
+# --- S03 allocation -------------------------------------------------
+
+class AllocCandidateIn(BaseModel):
+    fund_code: str = Field(min_length=6, max_length=6)
+    score: float | None = None
+    data_grade: str | None = None
+    available_at: datetime | None = None
+    industry: str | None = None
+    expected_drawdown: float | None = None
+    liquidity_score: float | None = None
+    annual_fee_rate: float | None = None
+
+
+class AllocIn(BaseModel):
+    amount: Decimal = Field(gt=0)
+    horizon_days: int = Field(gt=0, le=3650)
+    risk_profile: str
+    cutoff: datetime
+    candidates: list[AllocCandidateIn] = Field(min_length=1, max_length=500)
+    max_drawdown_limit: float | None = None
+    max_funds: int = Field(default=10, ge=1, le=100)
+    min_liquidity_score: float | None = None
+    industry_cap: float = 0.40
+    cash_reserve_ratio: float = 0.05
+    fee_budget_rate: float | None = None
+    min_weight: float = 0.03
+    max_weight: float | None = None
+    max_score_age_days: int = Field(default=30, ge=0, le=3650)
+
+
+@router.post("/quant2/allocation/compute")
+def allocation_compute(body: AllocIn, session=Depends(require_csrf)):
+    _require_switch(settings.quant2_allocation_enabled,
+                    "quant2_allocation_enabled")
+    req = alloc.AllocationRequest(
+        amount=body.amount, horizon_days=body.horizon_days,
+        risk_profile=body.risk_profile, cutoff=body.cutoff,
+        max_drawdown_limit=body.max_drawdown_limit,
+        max_funds=body.max_funds,
+        min_liquidity_score=body.min_liquidity_score,
+        industry_cap=body.industry_cap,
+        cash_reserve_ratio=body.cash_reserve_ratio,
+        fee_budget_rate=body.fee_budget_rate,
+        min_weight=body.min_weight, max_weight=body.max_weight,
+        max_score_age_days=body.max_score_age_days)
+    cands = [alloc.AllocationCandidate(**c.model_dump())
+             for c in body.candidates]
+    r = alloc.allocate(req, cands)
+    return {
+        "status": r.status, "reasons": r.reasons,
+        "positions": [{**p, "amount": str(p["amount"])}
+                      for p in r.positions],
+        "cash_weight": r.cash_weight, "cash_amount": str(r.cash_amount),
+        "weighted_drawdown": r.weighted_drawdown,
+        "weighted_fee_rate": r.weighted_fee_rate,
+        "industry_weights": r.industry_weights,
+        "rejected": r.rejected, "note": r.note,
+        **_meta(body.cutoff),
+    }
+
+
+# --- S04 simulation -------------------------------------------------
+
+class ReturnPointIn(BaseModel):
+    date: date
+    daily_return: float
+
+
+class FundSeriesIn(BaseModel):
+    fund_code: str = Field(min_length=6, max_length=6)
+    weight: float
+    data_grade: str | None = None
+    available_at: datetime | None = None
+    daily_returns: list[ReturnPointIn] = Field(min_length=1, max_length=5000)
+    annual_fee_rate: float = 0.0
+
+
+class SimulIn(BaseModel):
+    cutoff: datetime
+    series: list[FundSeriesIn] = Field(min_length=1, max_length=100)
+    cash_weight: float = 0.0
+    horizons: list[int] = Field(default=[7, 30, 90, 180, 365],
+                                min_length=1, max_length=10)
+    n_paths: int = Field(default=2000, ge=100, le=20000)
+    seed: int = 20261224
+    amount: Decimal | None = Field(default=None, gt=0)
+
+
+@router.post("/quant2/simulation/compute")
+def simulation_compute(body: SimulIn, session=Depends(require_csrf)):
+    _require_switch(settings.quant2_simulation_enabled,
+                    "quant2_simulation_enabled")
+    req = simul.SimulationRequest(
+        cutoff=body.cutoff, cash_weight=body.cash_weight,
+        horizons=tuple(body.horizons), n_paths=body.n_paths,
+        seed=body.seed, amount=body.amount)
+    series = [simul.FundReturnSeries(
+        fund_code=s.fund_code, weight=s.weight, data_grade=s.data_grade,
+        available_at=s.available_at,
+        daily_returns=tuple((p.date, p.daily_return)
+                            for p in s.daily_returns),
+        annual_fee_rate=s.annual_fee_rate) for s in body.series]
+    r = simul.simulate(req, series)
+    return {
+        "status": r.status, "reasons": r.reasons, "rejected": r.rejected,
+        "common_days": r.common_days, "sample_start": r.sample_start,
+        "sample_end": r.sample_end,
+        "annualised_volatility": r.annualised_volatility,
+        "horizons": {str(k): v for k, v in r.horizons.items()},
+        "note": r.note, **_meta(body.cutoff),
+    }
+
+
+# --- S07 recommendation ---------------------------------------------
+
+class SignalIn(BaseModel):
+    model_config = ConfigDict(protected_namespaces=())
+    fund_code: str = Field(min_length=6, max_length=6)
+    score: float | None = None
+    data_grade: str | None = None
+    available_at: datetime | None = None
+    source: str | None = None
+    nav_value: Decimal | None = None
+    nav_date: date | None = None
+    model_name: str | None = None
+    model_version: str | None = None
+    model_validated: bool = False
+    model_decision_weight: float = 0.0
+
+
+class HoldingIn(BaseModel):
+    fund_code: str = Field(min_length=6, max_length=6)
+    shares: Decimal = Field(ge=0)
+    market_value: Decimal = Field(ge=0)
+
+
+class AllocPositionIn(BaseModel):
+    fund_code: str = Field(min_length=6, max_length=6)
+    weight: float
+    amount: Decimal
+
+
+class RecIn(BaseModel):
+    cutoff: datetime
+    total_amount: Decimal = Field(gt=0)
+    candidates: list[SignalIn] = Field(default_factory=list, max_length=500)
+    holdings: list[HoldingIn] = Field(default_factory=list, max_length=500)
+    allocation_status: str | None = None
+    allocation_positions: list[AllocPositionIn] = Field(
+        default_factory=list, max_length=100)
+    simulation_status: str | None = None
+    simulation_horizon_days: int = Field(default=90, gt=0, le=3650)
+    min_trade_amount: Decimal = Field(default=Decimal("100"), ge=0)
+    rebalance_threshold_ratio: float = 0.02
+    validity_days: int = Field(default=3, ge=0, le=365)
+    max_signal_age_days: int = Field(default=30, ge=0, le=3650)
+
+
+@router.post("/quant2/recommendation/compute")
+def recommendation_compute(body: RecIn, session=Depends(require_csrf)):
+    _require_switch(settings.quant2_recommendation_enabled,
+                    "quant2_recommendation_enabled")
+    allocation = None
+    if body.allocation_status is not None:
+        allocation = alloc.AllocationResult(
+            status=body.allocation_status,
+            positions=[{"fund_code": p.fund_code, "weight": p.weight,
+                        "amount": p.amount}
+                       for p in body.allocation_positions])
+    simulation = None
+    if body.simulation_status is not None:
+        simulation = simul.SimulationResult(status=body.simulation_status)
+    req = rec.RecommendationRequest(
+        cutoff=body.cutoff, total_amount=body.total_amount,
+        allocation=allocation, simulation=simulation,
+        simulation_horizon_days=body.simulation_horizon_days,
+        min_trade_amount=body.min_trade_amount,
+        rebalance_threshold_ratio=body.rebalance_threshold_ratio,
+        validity_days=body.validity_days,
+        max_signal_age_days=body.max_signal_age_days)
+    r = rec.recommend(
+        req,
+        [rec.CandidateSignal(**c.model_dump()) for c in body.candidates],
+        [rec.CurrentHolding(**h.model_dump()) for h in body.holdings])
+    return {
+        "status": r.status, "reasons": r.reasons, "rejected": r.rejected,
+        "recommendations": [{
+            "fund_code": x.fund_code, "action": x.action,
+            "amount": str(x.amount),
+            "trigger_condition": x.trigger_condition,
+            "data_time": x.data_time, "data_source": x.data_source,
+            "nav_basis": x.nav_basis, "risk_warning": x.risk_warning,
+            "valid_from": x.valid_from, "valid_until": x.valid_until,
+            "invalidation_condition": x.invalidation_condition,
+            "model_version": x.model_version, "basis": x.basis,
+            "requires_confirmation": x.requires_confirmation,
+        } for x in r.recommendations],
+        "note": r.note, **_meta(body.cutoff),
+    }
+
+
+# --- S09 sim ledger ---------------------------------------------------
+# NOTE: sim_accounts has no owner column (0028); access is login+CSRF
+# gated and account ids are UUIDs. Per-user ownership isolation is a
+# recorded gap for a future migration, not silently assumed here.
+
+class SimAccountIn(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    initial_cash_cny: Decimal = Field(gt=0)
+
+
+class SimSubscribeIn(BaseModel):
+    fund_code: str = Field(min_length=6, max_length=6)
+    amount_cny: Decimal = Field(gt=0)
+    submitted_at: datetime
+    fee_rate: Decimal = Field(default=Decimal("0"), ge=0, lt=1)
+
+
+class SimRedeemIn(BaseModel):
+    fund_code: str = Field(min_length=6, max_length=6)
+    shares: Decimal = Field(gt=0)
+    submitted_at: datetime
+    fee_rate: Decimal = Field(default=Decimal("0"), ge=0, lt=1)
+    cash_lag_trading_days: int | None = Field(default=None, ge=0, le=60)
+
+
+class SimNavIn(BaseModel):
+    fund_code: str = Field(min_length=6, max_length=6)
+    nav_date: date
+    nav: Decimal = Field(gt=0)
+
+
+class SimConfirmIn(BaseModel):
+    as_of: date
+    navs: list[SimNavIn] = Field(min_length=1, max_length=500)
+
+
+class SimSettleIn(BaseModel):
+    as_of: date
+
+
+def _sim_guard(fn):
+    try:
+        return fn()
+    except sim.SimDisabledError:
+        raise HTTPException(status_code=403, detail={
+            "status": "DISABLED", "switch": "quant2_sim_enabled",
+            "reason": "quant2_sim_enabled_is_off", **_meta()}) from None
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+
+
+def _order_out(o):
+    return {"id": o.id, "account_id": o.account_id,
+            "fund_code": o.fund_code, "order_type": o.order_type,
+            "status": o.status,
+            "amount_cny": str(o.amount_cny) if o.amount_cny is not None else None,
+            "shares": str(o.shares) if o.shares is not None else None,
+            "nav": str(o.nav) if o.nav is not None else None,
+            "submitted_at": o.submitted_at.isoformat()
+            if o.submitted_at else None,
+            "trade_date": str(o.trade_date), "nav_date": str(o.nav_date),
+            "confirm_date": str(o.confirm_date),
+            "cash_arrival_date": str(o.cash_arrival_date)
+            if o.cash_arrival_date else None,
+            "calendar_basis": o.calendar_basis}
+
+
+@router.post("/quant2/sim/accounts")
+def sim_create_account(body: SimAccountIn, db: Session = Depends(get_db),
+                       session=Depends(require_csrf)):
+    _require_switch(settings.quant2_sim_enabled, "quant2_sim_enabled")
+    acct = _sim_guard(lambda: sim.create_account(
+        db, name=body.name, initial_cash_cny=body.initial_cash_cny))
+    db.commit()
+    return {"id": acct.id, "name": acct.name,
+            "initial_cash_cny": str(acct.initial_cash_cny),
+            "ledger": "simulated_isolated_from_real_holdings",
+            **_meta(source="sim_ledger")}
+
+
+@router.get("/quant2/sim/accounts/{account_id}")
+def sim_account_state(account_id: str, db: Session = Depends(get_db),
+                      user: User = Depends(get_current_user)):
+    _require_switch(settings.quant2_sim_enabled, "quant2_sim_enabled")
+    cash = _sim_guard(lambda: sim.cash_state(db, account_id))
+    pos = _sim_guard(lambda: sim.positions(db, account_id))
+    hist = _sim_guard(lambda: sim.history(db, account_id))
+    return {
+        "account_id": account_id,
+        "cash": {k: str(v) for k, v in cash.items()},
+        "positions": {k: str(v) for k, v in pos.items()},
+        "history": [{k: (str(v) if isinstance(v, (Decimal, date, datetime))
+                         else v) for k, v in h.items()} for h in hist],
+        "ledger": "simulated_isolated_from_real_holdings",
+        **_meta(source="sim_ledger"),
+    }
+
+
+@router.post("/quant2/sim/accounts/{account_id}/subscribe")
+def sim_subscribe(account_id: str, body: SimSubscribeIn,
+                  db: Session = Depends(get_db),
+                  session=Depends(require_csrf)):
+    _require_switch(settings.quant2_sim_enabled, "quant2_sim_enabled")
+    order = _sim_guard(lambda: sim.submit_subscribe(
+        db, account_id, fund_code=body.fund_code,
+        amount_cny=body.amount_cny, submitted_at=body.submitted_at,
+        fee_rate=body.fee_rate))
+    db.commit()
+    return {**_order_out(order), **_meta(body.submitted_at, "sim_ledger")}
+
+
+@router.post("/quant2/sim/accounts/{account_id}/redeem")
+def sim_redeem(account_id: str, body: SimRedeemIn,
+               db: Session = Depends(get_db),
+               session=Depends(require_csrf)):
+    _require_switch(settings.quant2_sim_enabled, "quant2_sim_enabled")
+    order = _sim_guard(lambda: sim.submit_redeem(
+        db, account_id, fund_code=body.fund_code, shares=body.shares,
+        submitted_at=body.submitted_at, fee_rate=body.fee_rate,
+        cash_lag_trading_days=body.cash_lag_trading_days))
+    db.commit()
+    return {**_order_out(order), **_meta(body.submitted_at, "sim_ledger")}
+
+
+@router.post("/quant2/sim/accounts/{account_id}/confirm")
+def sim_confirm(account_id: str, body: SimConfirmIn,
+                db: Session = Depends(get_db),
+                session=Depends(require_csrf)):
+    _require_switch(settings.quant2_sim_enabled, "quant2_sim_enabled")
+    nav_map = {(n.fund_code, n.nav_date): n.nav for n in body.navs}
+    orders = _sim_guard(lambda: sim.confirm_due(
+        db, account_id, as_of=body.as_of, nav_by_fund_date=nav_map))
+    db.commit()
+    return {"confirmed": [_order_out(o) for o in orders],
+            **_meta(str(body.as_of), "caller_supplied_nav")}
+
+
+@router.post("/quant2/sim/accounts/{account_id}/settle-cash")
+def sim_settle(account_id: str, body: SimSettleIn,
+               db: Session = Depends(get_db),
+               session=Depends(require_csrf)):
+    _require_switch(settings.quant2_sim_enabled, "quant2_sim_enabled")
+    total = _sim_guard(lambda: sim.settle_cash_due(
+        db, account_id, as_of=body.as_of))
+    db.commit()
+    return {"settled_cash_cny": str(total),
+            **_meta(str(body.as_of), "sim_ledger")}
