@@ -17,12 +17,19 @@ source, and how it differs from the previous version. Rules:
 """
 from __future__ import annotations
 
+import hashlib
+import json
+import logging
 import re
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
+from decimal import Decimal
 
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.models import Quant2ObservationLog, utc_now
+
+logger = logging.getLogger(__name__)
 
 DOMAINS = frozenset({
     "fund_nav", "calendar", "fund_policy", "fund_profile",
@@ -97,6 +104,80 @@ def register_observation(
     db.add(row)
     db.flush()
     return row
+
+
+def _canonical(value):
+    """Normalize a payload value for hashing: Decimals by numeric value
+    (1.10 == 1.1), dates/datetimes ISO, dict keys sorted by json dump,
+    list order preserved (callers sort set-like rows themselves)."""
+    if isinstance(value, Decimal):
+        return {"$decimal": format(value.normalize(), "f")}
+    if isinstance(value, datetime):
+        return {"$datetime": value.astimezone(timezone.utc).isoformat()
+                if value.tzinfo else value.isoformat()}
+    if isinstance(value, date):
+        return {"$date": value.isoformat()}
+    if isinstance(value, dict):
+        return {str(k): _canonical(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_canonical(v) for v in value]
+    return value
+
+
+def canonical_content_hash(payload) -> str:
+    """SHA256 over the canonical JSON of collected content.
+
+    Payloads must contain content fields only -- never fetched_at or
+    other observation-time metadata, or re-collecting identical content
+    would hash differently and break idempotency."""
+    text = json.dumps(_canonical(payload), sort_keys=True,
+                      ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def observe_collected(db: Session, entries: list[dict]) -> int:
+    """Register observations for already-committed collection writes.
+
+    Call ONLY after the collection transaction has committed: this runs
+    in its own transaction, so a registration failure can never roll
+    back collected data -- it is logged and skipped instead. Gated by
+    settings.quant2_observation_enabled (default off). Each entry:
+    {domain, entity_key, payload, source, diff_summary?,
+    claimed_published_at?, claimed_available_at?}. Returns the number
+    of entries registered (idempotent re-observations included).
+    """
+    if not entries or not settings.quant2_observation_enabled:
+        return 0
+    registered = 0
+    for entry in entries:
+        try:
+            with db.begin_nested():
+                register_observation(
+                    db, domain=entry["domain"],
+                    entity_key=entry["entity_key"],
+                    content_hash=canonical_content_hash(entry["payload"]),
+                    source=entry["source"],
+                    diff_summary=entry.get("diff_summary"),
+                    claimed_published_at=entry.get(
+                        "claimed_published_at"),
+                    claimed_available_at=entry.get(
+                        "claimed_available_at"))
+            registered += 1
+        except Exception:
+            logger.exception(
+                "C04 observation registration failed domain=%s "
+                "entity=%s source=%s; collected data kept",
+                entry.get("domain"), entry.get("entity_key"),
+                entry.get("source"))
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        logger.exception(
+            "C04 observation commit failed for %d entries; "
+            "collected data kept", len(entries))
+        return 0
+    return registered
 
 
 def effective_available_at(row: Quant2ObservationLog) -> datetime:

@@ -1,5 +1,5 @@
 # D02-B-C02 Docker PostgreSQL acceptance (owner PC, PS 5.1)
-# Stage: D02-B-C02 + R1 + R1-P1 + R2a + R2a-R1 + R2a-R1-P1 + R2a-R1-P2 + R2a-R1-P2.1 + R2a-R1-P2.2 + W1 PS5.1 quoting fix + R5 fund policy (224 prior + 7 C04 = 231 nodes)
+# Stage: D02-B-C02 + R1 + R1-P1 + R2a + R2a-R1 + R2a-R1-P1 + R2a-R1-P2 + R2a-R1-P2.1 + R2a-R1-P2.2 + W1 PS5.1 quoting fix + R5 fund policy (224 prior + 7 C04 + 7 C04 wiring = 238 nodes)
 # DOCKER_POSTGRESQL_GATE=BLOCKED / NOT_RUN until run on the owner PC
 # and the log is returned. Embedded pgserver does NOT substitute:
 # the test image deliberately does not install pgserver, so an
@@ -680,7 +680,14 @@ $script:RequiredNodes = @(
   "tests/test_quant2_c04_observation_log.py::test_c04_idempotent_reobservation",
   "tests/test_quant2_c04_observation_log.py::test_c04_changed_content_version_chain",
   "tests/test_quant2_c04_observation_log.py::test_c04_structural_rejections_and_append_only",
-  "tests/test_quant2_c04_observation_log.py::test_c04_migration_head_and_nonempty_downgrade_blocked"
+  "tests/test_quant2_c04_observation_log.py::test_c04_migration_head_and_nonempty_downgrade_blocked",
+  "tests/test_quant2_c04_observation_wiring.py::test_wiring_default_off_registers_nothing",
+  "tests/test_quant2_c04_observation_wiring.py::test_wiring_profile_and_nav_observed_idempotent",
+  "tests/test_quant2_c04_observation_wiring.py::test_wiring_holdings_and_market_observed",
+  "tests/test_quant2_c04_observation_wiring.py::test_wiring_news_observed_idempotent",
+  "tests/test_quant2_c04_observation_wiring.py::test_wiring_collection_failure_registers_nothing",
+  "tests/test_quant2_c04_observation_wiring.py::test_wiring_registration_failure_keeps_collection",
+  "tests/test_quant2_c04_observation_wiring.py::test_wiring_canonical_hash_content_only"
 )
 $script:NodesFile = Join-Path $script:HelperDir "required_nodes.txt"
 Set-Content -Path $script:NodesFile -Encoding ASCII `
@@ -812,6 +819,7 @@ function Build-Manifest {
                       "backend/tests/test_quant2_d02bc02_r5_fund_policy.py",
                       "backend/alembic/versions/0027_quant2_c04_observation_log.py",
                       "backend/tests/test_quant2_c04_observation_log.py",
+                      "backend/tests/test_quant2_c04_observation_wiring.py",
                       "backend/pyproject.toml",
                       "backend/requirements-dev.txt",
                       "backend/alembic/script.py.mako",
@@ -1155,7 +1163,8 @@ try {
                      "backend/alembic/versions/0026_quant2_c02_r5_fund_policy.py",
                      "backend/tests/test_quant2_d02bc02_r5_fund_policy.py",
                      "backend/alembic/versions/0027_quant2_c04_observation_log.py",
-                     "backend/tests/test_quant2_c04_observation_log.py")) {
+                     "backend/tests/test_quant2_c04_observation_log.py",
+                     "backend/tests/test_quant2_c04_observation_wiring.py")) {
     Assert-True (Test-Path (Join-Path $ProjectDir $rel)) `
       ("project file exists " + $rel)
   }
@@ -1185,7 +1194,7 @@ try {
     -SimpleMatch "D02BC01_PG_TEST_URL"
   Assert-True ($null -ne $hitC01) `
     "C01 test file reads D02BC01_PG_TEST_URL"
-  Assert-True (@($script:RequiredNodes).Count -eq 231) "exactly 231 required D02-B-C02 nodes (224 prior + 7 C04)"
+  Assert-True (@($script:RequiredNodes).Count -eq 238) "exactly 238 required D02-B-C02 nodes (231 prior + 7 C04 wiring)"
   $dockerVer = Invoke-Native "docker version" "docker" @(
     "version", "--format", "{{.Server.Version}}")
   $script:DockerOk = $true

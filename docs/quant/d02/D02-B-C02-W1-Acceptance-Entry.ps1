@@ -33,7 +33,7 @@
 # pass; every other path prints W1_ENTRY_FAIL exactly once and
 # exits nonzero. There is no unconditional PASS.
 # Scope honesty: this entry proves the PS5.1 selftest and the
-# Docker preflight only. It does NOT run the full 231-node
+# Docker preflight only. It does NOT run the full 238-node
 # Docker acceptance and does NOT verify the business database;
 # those remain separate owner steps after review.
 param(
@@ -369,7 +369,7 @@ function Invoke-W1AcceptanceEntry {
   Assert-Entry ($preflightLogText.ToLowerInvariant().Contains(
     "manifest_sha256=" + $manifestSha)) `
     "preflight log manifest SHA256 matches child output"
-  Log-Line "scope=selftest_and_preflight_only_not_full_231_not_business_db"
+  Log-Line "scope=selftest_and_preflight_only_not_full_238_not_business_db"
   return (Finish-Entry $true "all_w1_entry_gates_passed")
 }
 try {

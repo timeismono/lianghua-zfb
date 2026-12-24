@@ -18,6 +18,7 @@ from ..providers.news_providers import NewsRecord
 from ..security_identity import (extract_code_mentions, identity_from_stored,
                                  normalize_security)
 from . import time_engine
+from .observation_service import observe_collected
 
 MODEL_NAME, MODEL_VERSION = "rule_baseline", "rule-v1"
 
@@ -170,6 +171,7 @@ def _similar(a: str, b: str) -> float:
 def ingest(db: Session, records: list[NewsRecord], run: Quant2NewsFetchRun) -> dict:
     """Idempotent ingest with 4-level dedup; originals never deleted."""
     inserted = duplicates = invalid = 0
+    observed_entries = []
     now = datetime.now(timezone.utc)
     recent = list(db.scalars(select(Quant2NewsItem).order_by(
         Quant2NewsItem.fetched_at.desc()).limit(500)))
@@ -230,11 +232,28 @@ def ingest(db: Session, records: list[NewsRecord], run: Quant2NewsFetchRun) -> d
         analyze_and_link(db, item)
         recent.insert(0, item); by_canon[canon] = item; by_hash[chash] = item
         inserted += 1
+        # C04: register after the ingest commit below; claimed
+        # published time is audit-only and never moves availability
+        # earlier than first observation. Future/naive claims dropped.
+        claimed = rec.published_at
+        if claimed is not None and (claimed.tzinfo is None
+                                    or claimed > now):
+            claimed = None
+        observed_entries.append({
+            "domain": "news",
+            "entity_key": f"{rec.source_id}:{chash[:40]}",
+            "source": rec.source_id,
+            "payload": {"source_id": rec.source_id, "title": title,
+                        "summary": summary, "canonical_url": canon,
+                        "published_at": rec.published_at,
+                        "language": rec.language or "unknown"},
+            "claimed_published_at": claimed})
         if dup:
             duplicates += 1
     run.fetched = len(records); run.inserted = inserted
     run.duplicates = duplicates; run.invalid = invalid
     db.commit()
+    observe_collected(db, observed_entries)
     return {"fetched": len(records), "inserted": inserted,
             "duplicates": duplicates, "invalid": invalid}
 

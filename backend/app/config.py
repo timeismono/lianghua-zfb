@@ -61,6 +61,11 @@ class Settings(BaseSettings):
     # D02-B06 quality governance: default off, operator allowlist fail-closed.
     quant2_quality_enabled: bool = False
     quality_operator_usernames: str = ""
+    # C04 first-observation registry wiring: default off. When on, every
+    # successful collection write registers what was seen (server clock,
+    # no backfill) in a separate transaction after the collection commit;
+    # registration failure never rolls back collected data.
+    quant2_observation_enabled: bool = False
 
 
 settings = Settings()

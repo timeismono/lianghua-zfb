@@ -10,7 +10,53 @@ from app.models import (Quant2DataQuality, Quant2DataSource, Quant2Etf, Quant2Et
                         Quant2IndexDaily, Quant2SyncRun)
 from ..providers.base import DataProvider, ProviderUnavailable, UnsupportedCapability
 from ..security_identity import classify_legacy_stored_code, normalize_security
+from .observation_service import observe_collected
 from .quality_service import INVALID, check_nav_series, row_status
+
+# C04 wiring: payloads are content fields only (never fetched_at), so
+# re-collecting identical content hashes identically and registration
+# is idempotent. observe_collected is called only after the collection
+# commit, in its own transaction; failure never rolls back collection.
+def _fund_profile_entry(r, source):
+    return {"domain": "fund_profile", "entity_key": r.code,
+            "source": source,
+            "payload": {"code": r.code, "name": r.name,
+                        "fund_type": r.fund_type, "company": r.company,
+                        "manager": r.manager,
+                        "established_on": r.established_on,
+                        "scale_cny": r.scale_cny, "status": r.status,
+                        "share_class": r.share_class,
+                        "management_fee_pct": r.management_fee_pct,
+                        "custody_fee_pct": r.custody_fee_pct,
+                        "subscription_fee_pct": r.subscription_fee_pct,
+                        "redemption_fee_pct": r.redemption_fee_pct}}
+
+def _nav_entry(code, r, source):
+    return {"domain": "fund_nav",
+            "entity_key": f"{code}:{r.nav_date.isoformat()}",
+            "source": source,
+            "payload": {"fund_code": code, "nav_date": r.nav_date,
+                        "unit_nav": r.unit_nav,
+                        "accumulated_nav": r.accumulated_nav,
+                        "daily_growth_pct": r.daily_growth_pct,
+                        "dividend": r.dividend}}
+
+def _holding_entry(code, r, source):
+    return {"domain": "holdings",
+            "entity_key": (f"{code}:{r.report_period}:"
+                           f"{r.market}:{r.security_code}"),
+            "source": source,
+            "payload": {"fund_code": code,
+                        "report_period": r.report_period,
+                        "disclosed_on": r.disclosed_on,
+                        "asset_type": r.asset_type,
+                        "security_code": r.security_code,
+                        "market": r.market, "exchange": r.exchange,
+                        "security_id": r.security_id,
+                        "security_name": r.security_name,
+                        "weight_pct": r.weight_pct,
+                        "shares": r.shares,
+                        "market_value_cny": r.market_value_cny}}
 
 def _now(): return datetime.now(timezone.utc)
 
@@ -90,6 +136,8 @@ def upsert_funds(db: Session, provider: DataProvider, limit: int | None = None) 
                 run.skipped += 0 if changed else 1
             run.cursor = r.code
         db.commit()
+        observe_collected(db, [_fund_profile_entry(r, provider.name)
+                               for r in records])
         return _finish(db, run, "succeeded")
     except Exception as e:
         db.rollback(); return _finish(db, run, "failed", f"{type(e).__name__}: {e}")
@@ -164,6 +212,11 @@ def sync_nav(db: Session, provider: DataProvider, codes: list[str],
                     run.skipped += 1
             run.cursor = code
             db.commit()
+            entries = [_nav_entry(code, r, provider.name)
+                       for r in valid_rows]
+            if info is not None:
+                entries.append(_fund_profile_entry(info, provider.name))
+            observe_collected(db, entries)
         except Exception as e:
             db.rollback()
             errors.append(f"nav {code}: {type(e).__name__}: {e}")
@@ -191,6 +244,7 @@ def sync_market(db: Session, provider: DataProvider, etf_codes: list[str],
     # Phase 1: ETF metadata transaction.
     try:
         records = provider.get_etf_list()
+        entries = []
         for e in records:
             if not _valid_profile_name(e.code, e.name):
                 run.invalid += 1; continue
@@ -206,7 +260,14 @@ def sync_market(db: Session, provider: DataProvider, etf_codes: list[str],
                 cur.source = provider.name; cur.fetched_at = _now()
                 cur.quality_status = "PASS"; run.updated += 1
             run.fetched += 1
+            entries.append({"domain": "etf", "entity_key": e.code,
+                            "source": provider.name,
+                            "payload": {"code": e.code, "name": e.name,
+                                        "latest_price": e.latest_price,
+                                        "tracking_index": e.tracking_index,
+                                        "trading_status": e.trading_status}})
         db.commit()
+        observe_collected(db, entries)
     except Exception as e:
         db.rollback(); errors.append(f"etf_list: {type(e).__name__}: {e}")
     # Phase 2: per-code daily transactions (fetch first, then write).
@@ -231,6 +292,16 @@ def sync_market(db: Session, provider: DataProvider, etf_codes: list[str],
                     run.inserted += 1
                 else: run.skipped += 1
             db.commit()
+            observe_collected(db, [
+                {"domain": "etf",
+                 "entity_key": f"{code}:{b.trade_date.isoformat()}",
+                 "source": provider.name,
+                 "payload": {"code": code, "trade_date": b.trade_date,
+                             "open": b.open, "high": b.high,
+                             "low": b.low, "close": b.close,
+                             "volume": b.volume,
+                             "amount_cny": b.amount_cny}}
+                for b in bars])
         except Exception as e:
             db.rollback(); errors.append(f"etf_daily {code}: {type(e).__name__}: {e}")
     for code in index_codes:
@@ -255,6 +326,15 @@ def sync_market(db: Session, provider: DataProvider, etf_codes: list[str],
                     run.inserted += 1
                 else: run.skipped += 1
             db.commit()
+            observe_collected(db, [
+                {"domain": "index",
+                 "entity_key": f"{code}:{b.trade_date.isoformat()}",
+                 "source": provider.name,
+                 "payload": {"code": code, "trade_date": b.trade_date,
+                             "close": b.close,
+                             "change_pct": b.change_pct,
+                             "amount_cny": b.amount_cny}}
+                for b in bars])
         except Exception as e:
             db.rollback(); errors.append(f"index_daily {code}: {type(e).__name__}: {e}")
     if errors and run.inserted == 0 and run.updated == 0 and run.fetched == 0:
@@ -361,6 +441,9 @@ def sync_holdings(db: Session, provider: DataProvider, code: str, year: str) -> 
                     exists.raw_security_code = r.raw_security_code
                 run.skipped += 1
         db.commit()
+        observe_collected(db, [_holding_entry(code, r, provider.name)
+                               for r in rows
+                               if r.security_code and r.report_period])
         return _finish(db, run, "succeeded")
     except Exception as e:
         db.rollback(); return _finish(db, run, "failed", f"{type(e).__name__}: {e}")
