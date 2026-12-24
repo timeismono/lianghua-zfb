@@ -96,7 +96,12 @@ CROSS_SOURCE_VERIFIED/FORMAL_RESEARCH/A03_ML/实盘=BLOCKED。
 - S02.3 封存与人工标签 0/260（人工，AI 不得代标）。
 
 ### P1 数据扩展
-- C05 ETF 跟踪映射/IOPV；C06 公司行为官方原件；
+- C05 ETF 跟踪映射工程已实施（2026-12-24：B02 映射证据
+  登记/PIT 选版复用，新增映射普查 mapping_census 显式分母
+  KNOWN/UNKNOWN/MISSING/CONFLICT、溢价扫描 premium_scan
+  含价格/净值数据等级、IOPV 显式 BLOCKED 状态、开关
+  quant2_etf_tracking_enabled 默认关；真实映射覆盖仍 PARTIAL，
+  IOPV 无受治理盘中源维持 BLOCKED）；C06 公司行为官方原件；
   C07 行业指数与历史成分；C08 商品合约/换月/夜盘；
   C09 覆盖扩容（净值同步首次真实尝试须所有者批准采集范围）。
 - 业务库升级路径：备份 → 隔离演练 → 所有者批准 → 0011→0025+。

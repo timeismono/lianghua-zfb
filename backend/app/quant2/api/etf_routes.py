@@ -210,3 +210,44 @@ def collect(body: CollectIn, db: Session = Depends(get_db),
                                limit_recent=body.limit_recent)
     except ValueError as e:
         raise HTTPException(422, str(e)) from None
+
+
+# --- C05 tracking census / premium scan (switch default off) -----------------
+def _require_c05():
+    if not settings.quant2_etf_tracking_enabled:
+        raise HTTPException(
+            409, "quant2_etf_tracking_enabled=false; C05 disabled")
+
+
+@router.get("/quant2/etf-foundation/c05/status")
+def c05_status(user: User = Depends(get_current_user)):
+    return {"c05_enabled": settings.quant2_etf_tracking_enabled,
+            **svc.iopv_status()}
+
+
+class CensusIn(BaseModel):
+    etf_security_ids: list[str]
+    query_date: date
+    cutoff: datetime
+
+
+@router.post("/quant2/etf-foundation/c05/mapping-census")
+def c05_mapping_census(body: CensusIn, db: Session = Depends(get_db),
+                       user: User = Depends(get_current_user)):
+    _require_c05()
+    return svc.mapping_census(db, body.etf_security_ids,
+                              body.query_date, body.cutoff)
+
+
+class PremiumScanIn(BaseModel):
+    etf_security_ids: list[str]
+    trade_date: date
+    cutoff: datetime
+
+
+@router.post("/quant2/etf-foundation/c05/premium-scan")
+def c05_premium_scan(body: PremiumScanIn, db: Session = Depends(get_db),
+                     user: User = Depends(get_current_user)):
+    _require_c05()
+    return svc.premium_scan(db, body.etf_security_ids,
+                            body.trade_date, body.cutoff)

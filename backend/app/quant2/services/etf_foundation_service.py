@@ -1124,6 +1124,7 @@ def premium_for(db: Session, etf_security_id: str, trade_date: date,
     pit = etf_pit(db, etf_security_id, cutoff, adjustment="NONE",
                   start=trade_date, end=trade_date)
     price = price_avail = price_currency = None
+    price_basis_level = nav_basis_level = None
     extra_blockers: list[str] = []
     if pit["conflicts"]:
         extra_blockers.append("PRICE_CONFLICT")
@@ -1131,6 +1132,7 @@ def premium_for(db: Session, etf_security_id: str, trade_date: date,
         row = pit["items"][0]["row"]
         price, price_currency = row.close, row.currency
         price_avail = _aware(row.available_at)
+        price_basis_level = row.basis_level
     else:
         # Existence only (boolean): the future value is never read out.
         future_price = db.scalar(select(Quant2EtfDailyVersion.id).where(
@@ -1150,7 +1152,7 @@ def premium_for(db: Session, etf_security_id: str, trade_date: date,
         return {"etf_security_id": etf_security_id,
                 "trade_date": str(trade_date), "market": market,
                 "premium_kind": "IOPV", "premium": None,
-                "status": "BLOCKED",
+                "status": "BLOCKED", "iopv_status": "BLOCKED",
                 "blockers": extra_blockers + ["IOPV_NOT_GOVERNED",
                                               "IOPV_SOURCE_MISSING"],
                 "price": price if price_avail is not None
@@ -1177,6 +1179,7 @@ def premium_for(db: Session, etf_security_id: str, trade_date: date,
             if item["row"].nav_date == trade_date:
                 nav_value = item["row"].unit_nav
                 nav_avail = _aware(item["row"].available_at)
+                nav_basis_level = item["row"].basis_level
                 break
         if nav_value is None and "NAV_CONFLICT" not in extra_blockers:
             # Existence only: a NAV disclosed at/after the cutoff is
@@ -1222,7 +1225,10 @@ def premium_for(db: Session, etf_security_id: str, trade_date: date,
     out.update(etf_security_id=etf_security_id,
                trade_date=str(trade_date), market=market,
                identity_status=identity["status"],
-               fund_code=identity.get("fund_code"))
+               fund_code=identity.get("fund_code"),
+               price_basis_level=price_basis_level,
+               nav_basis_level=nav_basis_level,
+               iopv_status=IOPV_GOVERNANCE_STATUS)
     return out
 
 
@@ -1521,3 +1527,127 @@ def coverage_report(db: Session, *, cutoff: datetime | None = None) -> dict:
     return {"cutoff": cutoff.isoformat(), "etfs": out,
             "mapping_status_counts": mapping_counts,
             "gate": "PARTIAL" if out else "BLOCKED"}
+
+
+# --- 5. C05 tracking census / premium scan / IOPV status ---------------------
+# C05 engineering layer over the B02 evidence tables. It adds no new
+# evidence and guesses nothing: the census denominator is exactly the
+# caller-supplied universe, UNKNOWN/MISSING stay explicit, conflicts
+# stay isolated, and IOPV remains BLOCKED until a governed intraday
+# source exists (switch state never changes that).
+IOPV_GOVERNANCE_STATUS = "BLOCKED"
+IOPV_BLOCKERS = ("IOPV_NOT_GOVERNED", "IOPV_SOURCE_MISSING")
+
+
+def iopv_status() -> dict:
+    """Explicit IOPV governance state (C05): no governed intraday
+    price/IOPV source is registered, so formal IOPV premium is
+    BLOCKED. A daily close must never masquerade as IOPV."""
+    return {"iopv_status": IOPV_GOVERNANCE_STATUS,
+            "blockers": list(IOPV_BLOCKERS),
+            "governed_source": None,
+            "note": "no governed intraday IOPV source registered; "
+                    "formal IOPV premium stays BLOCKED"}
+
+
+def _c05_enabled(enabled: bool | None) -> bool:
+    if enabled is not None:
+        return bool(enabled)
+    from app.config import settings
+    return bool(settings.quant2_etf_tracking_enabled)
+
+
+def mapping_census(db: Session, etf_security_ids: list[str],
+                   query_date: date, cutoff: datetime, *,
+                   enabled: bool | None = None) -> dict:
+    """PIT mapping census over an explicit universe (C05).
+
+    Denominator = deduplicated caller-supplied identities; invalid
+    identities are counted separately and never enter the denominator.
+    Each ETF resolves via mapping_pit (evidence only, never name
+    inference): KNOWN / UNKNOWN / MISSING / DATA_SOURCE_CONFLICT.
+    Switch off -> BLOCKED with no counts fabricated."""
+    if not _c05_enabled(enabled):
+        return {"status": "BLOCKED",
+                "reasons": ["quant2_etf_tracking_enabled_is_off"],
+                **iopv_status()}
+    cutoff = _aware(cutoff)
+    seen: list[str] = []
+    invalid: list[str] = []
+    for raw in etf_security_ids or []:
+        if raw in seen or raw in invalid:
+            continue
+        try:
+            parse_etf_identity(raw)
+        except (ValueError, TypeError):
+            invalid.append(raw)
+        else:
+            seen.append(raw)
+    items = []
+    counts = {"KNOWN": 0, "UNKNOWN": 0, "MISSING": 0,
+              "DATA_SOURCE_CONFLICT": 0}
+    for etf_id in seen:
+        m = mapping_pit(db, etf_id, query_date, cutoff)
+        counts[m["status"]] = counts.get(m["status"], 0) + 1
+        items.append({"etf_security_id": etf_id, "status": m["status"],
+                      "index_id": m.get("index_id"),
+                      "relation_type": m.get("relation_type"),
+                      "evidence_source": m.get("evidence_source"),
+                      "basis_level": m.get("basis_level"),
+                      "available_at": m.get("available_at"),
+                      "sources": m.get("sources", [])})
+    return {"status": "OK", "query_date": str(query_date),
+            "cutoff": cutoff.isoformat(),
+            "denominator": len(seen), "invalid_count": len(invalid),
+            "invalid": invalid, "counts": counts, "items": items,
+            **iopv_status()}
+
+
+def premium_scan(db: Session, etf_security_ids: list[str],
+                 trade_date: date, cutoff: datetime, *,
+                 enabled: bool | None = None) -> dict:
+    """Historical-NAV premium scan over an explicit universe (C05).
+
+    Every row goes through premium_for (identity evidence, A/B basis
+    PIT price+NAV, same currency/date, strict cutoff); blocked rows
+    keep premium NULL with blockers. IOPV kind is not offered here:
+    it stays BLOCKED via iopv_status. Switch off -> BLOCKED."""
+    if not _c05_enabled(enabled):
+        return {"status": "BLOCKED",
+                "reasons": ["quant2_etf_tracking_enabled_is_off"],
+                **iopv_status()}
+    cutoff = _aware(cutoff)
+    seen: list[str] = []
+    invalid: list[str] = []
+    for raw in etf_security_ids or []:
+        if raw in seen or raw in invalid:
+            continue
+        try:
+            parse_etf_identity(raw)
+        except (ValueError, TypeError):
+            invalid.append(raw)
+        else:
+            seen.append(raw)
+    items = []
+    ok = blocked = 0
+    for etf_id in seen:
+        out = premium_for(db, etf_id, trade_date, cutoff,
+                          premium_kind="HISTORICAL_NAV")
+        if out.get("premium") is not None and not out.get("blockers"):
+            ok += 1
+        else:
+            blocked += 1
+        items.append({
+            "etf_security_id": etf_id, "status": out.get("status"),
+            "premium": str(out["premium"])
+            if out.get("premium") is not None else None,
+            "blockers": out.get("blockers", []),
+            "price_basis_level": out.get("price_basis_level"),
+            "nav_basis_level": out.get("nav_basis_level"),
+            "identity_status": out.get("identity_status"),
+            "fund_code": out.get("fund_code")})
+    return {"status": "OK", "trade_date": str(trade_date),
+            "cutoff": cutoff.isoformat(), "denominator": len(seen),
+            "invalid_count": len(invalid), "invalid": invalid,
+            "premium_ok": ok, "premium_blocked": blocked,
+            "items": items, **iopv_status()}

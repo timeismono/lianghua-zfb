@@ -79,6 +79,10 @@ class Settings(BaseSettings):
     # S07 conditional recommendations: default off, pure computation,
     # requires user confirmation, no trading interface exists.
     quant2_recommendation_enabled: bool = False
+    # C05 ETF tracking mapping census / premium scan: default off.
+    # Mapping evidence itself lives in B02 tables; IOPV stays BLOCKED
+    # (no governed intraday source) regardless of this switch.
+    quant2_etf_tracking_enabled: bool = False
 
 
 settings = Settings()
