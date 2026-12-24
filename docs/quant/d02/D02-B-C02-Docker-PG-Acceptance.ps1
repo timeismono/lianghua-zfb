@@ -1,5 +1,5 @@
 # D02-B-C02 Docker PostgreSQL acceptance (owner PC, PS 5.1)
-# Stage: D02-B-C02 + R1 + R1-P1 + R2a + R2a-R1 + R2a-R1-P1 + R2a-R1-P2 + R2a-R1-P2.1 + R2a-R1-P2.2 + W1 PS5.1 quoting fix (209 prior + 8 R2a-R1-P2.2 = 217 nodes, W1 adds no node)
+# Stage: D02-B-C02 + R1 + R1-P1 + R2a + R2a-R1 + R2a-R1-P1 + R2a-R1-P2 + R2a-R1-P2.1 + R2a-R1-P2.2 + W1 PS5.1 quoting fix + R5 fund policy (217 prior + 7 R5 = 224 nodes)
 # DOCKER_POSTGRESQL_GATE=BLOCKED / NOT_RUN until run on the owner PC
 # and the log is returned. Embedded pgserver does NOT substitute:
 # the test image deliberately does not install pgserver, so an
@@ -44,7 +44,7 @@ param(
   [string]$ProjectDir = (Join-Path $env:USERPROFILE "lianghua-s023-review"),
   [string]$PgImage = "postgres:16",
   [string]$ExpectedGitSha = "",
-  [string]$ExpectedHead = "0025_quant2_d02b06_quality",
+  [string]$ExpectedHead = "0026_quant2_c02_r5_fund_policy",
   [string]$ExpectedScriptSha256 = "",
   [switch]$PreflightOnly
 )
@@ -666,7 +666,14 @@ $script:RequiredNodes = @(
   "tests/test_quant2_d02bc02_r2ar1p22_calendar.py::test_c02r2ar1p22_e_restart_recovery_no_drift",
   "tests/test_quant2_d02bc02_r2ar1p22_calendar.py::test_c02r2ar1p22_f_illegal_put_isolation",
   "tests/test_quant2_d02bc02_r2ar1p22_calendar.py::test_c02r2ar1p22_g_principal_control_characters",
-  "tests/test_quant2_d02bc02_r2ar1p22_calendar.py::test_c02r2ar1p22_script_nodes_contract"
+  "tests/test_quant2_d02bc02_r2ar1p22_calendar.py::test_c02r2ar1p22_script_nodes_contract",
+  "tests/test_quant2_d02bc02_r5_fund_policy.py::test_r5_append_and_pit_select",
+  "tests/test_quant2_d02bc02_r5_fund_policy.py::test_r5_future_and_null_available_never_visible",
+  "tests/test_quant2_d02bc02_r5_fund_policy.py::test_r5_expired_and_not_yet_effective",
+  "tests/test_quant2_d02bc02_r5_fund_policy.py::test_r5_append_structural_rejections",
+  "tests/test_quant2_d02bc02_r5_fund_policy.py::test_r5_duplicate_version_conflict_and_append_only",
+  "tests/test_quant2_d02bc02_r5_fund_policy.py::test_r5_evidence_announcement_must_be_verified",
+  "tests/test_quant2_d02bc02_r5_fund_policy.py::test_r5_migration_head_and_nonempty_downgrade_blocked"
 )
 $script:NodesFile = Join-Path $script:HelperDir "required_nodes.txt"
 Set-Content -Path $script:NodesFile -Encoding ASCII `
@@ -794,6 +801,8 @@ function Build-Manifest {
                       "backend/tests/test_quant2_d02b05_cross_source.py",
                       "backend/alembic/versions/0024_quant2_d02b05_cross_source.py",
                       "backend/alembic/versions/0025_quant2_d02b06_quality.py",
+                      "backend/alembic/versions/0026_quant2_c02_r5_fund_policy.py",
+                      "backend/tests/test_quant2_d02bc02_r5_fund_policy.py",
                       "backend/pyproject.toml",
                       "backend/requirements-dev.txt",
                       "backend/alembic/script.py.mako",
@@ -1090,7 +1099,7 @@ function Assert-CandidateLock {
   # Missing or malformed expectations fail closed in both modes.
   Assert-True ($ExpectedGitSha -match '^[0-9a-fA-F]{40}$') "ExpectedGitSha is a full 40-hex commit SHA"
   Assert-True ($ExpectedScriptSha256 -match '^[0-9a-fA-F]{64}$') "ExpectedScriptSha256 is a full 64-hex SHA256"
-  Assert-True ($ExpectedHead -eq "0025_quant2_d02b06_quality") "ExpectedHead is exactly 0025_quant2_d02b06_quality"
+  Assert-True ($ExpectedHead -eq "0026_quant2_c02_r5_fund_policy") "ExpectedHead is exactly 0026_quant2_c02_r5_fund_policy"
   $head = Invoke-Native "candidate git HEAD" "git" @("-C", $ProjectDir, "rev-parse", "HEAD")
   $actualGitSha = $head.StdOut.Trim().ToLower()
   Log-Line ("candidate_git_sha=" + $actualGitSha)
@@ -1133,7 +1142,9 @@ try {
                      "backend/tests/test_quant2_d02b05_r1.py",
                       "backend/tests/test_quant2_d02b05_r2.py",
                      "backend/alembic/versions/0024_quant2_d02b05_cross_source.py",
-                      "backend/alembic/versions/0025_quant2_d02b06_quality.py")) {
+                      "backend/alembic/versions/0025_quant2_d02b06_quality.py",
+                     "backend/alembic/versions/0026_quant2_c02_r5_fund_policy.py",
+                     "backend/tests/test_quant2_d02bc02_r5_fund_policy.py")) {
     Assert-True (Test-Path (Join-Path $ProjectDir $rel)) `
       ("project file exists " + $rel)
   }
@@ -1163,7 +1174,7 @@ try {
     -SimpleMatch "D02BC01_PG_TEST_URL"
   Assert-True ($null -ne $hitC01) `
     "C01 test file reads D02BC01_PG_TEST_URL"
-  Assert-True (@($script:RequiredNodes).Count -eq 217) "exactly 217 required D02-B-C02 nodes (209 prior + 8 R2a-R1-P2.2)"
+  Assert-True (@($script:RequiredNodes).Count -eq 224) "exactly 224 required D02-B-C02 nodes (217 prior + 7 R5)"
   $dockerVer = Invoke-Native "docker version" "docker" @(
     "version", "--format", "{{.Server.Version}}")
   $script:DockerOk = $true
@@ -1426,7 +1437,7 @@ try {
     @($helperMount, $manifestMount, $testsMount, $scriptMount) $TestImage $testCred)
 
   # ---- migration roundtrip on the isolated migration DB only ----
-  # 0024 -> head -> 0024 -> head. Head must be 0025 (B06).
+  # 0024 -> head -> 0024 -> head. Head must be 0026 (R5).
   $heads = Invoke-Candidate "alembic heads" @(
     "-m", "alembic", "heads") $null
   $headLines = @($heads.StdOut -split "`r?`n" |
