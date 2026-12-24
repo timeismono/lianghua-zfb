@@ -57,13 +57,16 @@ B5/B6 设计见 `D02-B-C02-B5-B6-READONLY-DESIGN.md`。
 | B2 | DB 身份回读 | 同上 | PASS（所有者实测） |
 | B3 | Alembic 0011 与累积 schema 合同 | 同上（允许集 {0009,0010,0011}） | PASS（所有者实测） |
 | B4 | 资产计数 30915/0/268/40/97/0 | 同上 | PASS（所有者实测） |
-| B5 | available_at 数据质量 / PIT | 只读审计脚本已实现并隔离测试（嵌入式 PG SQL 实证）；真实业务库未运行 | **NOT_RUN**（业务库） |
-| B6 | 业务库日历合同实际适用 | 2026-12-24 日志 public 清单当次未显示日历两表（当次观察，非当前保证）；能力无准入 | **BLOCKED / NOT_RUN** |
+| B5 | available_at 数据质量 / PIT | 候选 01ac4be 业务库只读审计（所有者回报，日志 SHA256 b571018e… 原件待复核）：holdings/news/links OBSERVED hard/anomaly=0；nav/etf/index/stock/impacts NO_DATA | **PARTIAL**（OBSERVED 不等于 PIT 通过） |
+| B6 | 业务库日历合同实际适用 | 本次发现时日历两表不存在（0011 预期内）；覆盖/policy/权威性未评估 | **BLOCKED**（发现事实非能力通过） |
 | G | 门禁 | AUTHORITATIVE_CALENDAR=UNKNOWN；DATA_EVIDENCE/HISTORICAL_PIT/FUND_POLICY=PARTIAL；CROSS_SOURCE_VERIFIED/FORMAL_RESEARCH/LIVE=BLOCKED；Qlib/Chronos 权重 0 | 不变 |
 
 ## 3. 未覆盖 / 阻塞（不因本轮 PASS 解除）
 
-- B5 available_at/PIT、B6 日历适用性：NOT_RUN，无独立证据。
+- B5/B6 业务库审计已运行（PARTIAL，见
+  `D02-B-C02-B5-B6-BUSINESS-AUDIT-ARCHIVE.md`）：五表 NO_DATA、
+  B6 能力 BLOCKED、审计日志原件待复核；OBSERVED 不扩展为
+  PIT/研究/全面通过。
 - W1 入口日志与 Docker acceptance.log 原件：仍待获取（Manifest/JUnit/业务库日志三原件已由独立审核读取复核，开发环境为引用回报）。
 - 387,768 历史净值：NOT_ACCESSIBLE；nav=0 既不证明丢失，
   也不证明恢复或完整。
@@ -76,7 +79,8 @@ B5/B6 设计见 `D02-B-C02-B5-B6-READONLY-DESIGN.md`。
 所有者实测等级）。**
 
 当前证据满足 C02 本阶段工程验收与业务库只读核验闭环，
-但**不满足 C02 全面最终验收**：B5/B6 未覆盖、W1 入口/Docker acceptance 原件未取得、
-门禁与未决事项仍在。不得宣布全面通过，不得合并 main，
-不得放开正式研究/权重/实盘。下一步：补 W1 入口与 Docker acceptance 原件；
-B5/B6 只读实现已隔离测试，待独立复审+所有者 PS5.1 SelfTest+执行批准后才可对业务库运行（见 B5-B6 设计最终合同核对版 §6）。
+但**不满足 C02 全面最终验收**：B5 五表 NO_DATA、B6 BLOCKED、
+W1 入口/Docker acceptance 原件未取得、门禁与未决事项仍在。
+不得宣布全面通过，不得合并 main，不得放开正式研究/权重/实盘。
+下一步：补审计日志与两原件复核，按 B5/B6 归档 §5 做资产定位
+与日历准入只读设计，真实新查询须另行批准。
