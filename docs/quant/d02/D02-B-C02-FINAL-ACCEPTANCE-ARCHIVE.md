@@ -1,0 +1,78 @@
+# D02-B-C02 候选验收证据归档与最终状态判定
+
+日期：2026-12-24。候选：`d51fbe940f3798870f83c7d02e184caf4f312341`
+（分支 `feature/d02-b-c02-authoritative-calendar`）。
+
+## 1. 证据分层（不得混同）
+
+### 开发侧实测核对（本环境，2026-12-24）
+
+- 本地 HEAD = 远程分支 = 候选 `d51fbe9…`，工作区干净；
+  main `a0da1a2d8326a97aeed508658a9fed4c7d2b56e2` 未动，未合并。
+- 四脚本 LF SHA256（git blob 实测）：Docker 验收
+  `43251e0c9580b78efa7eff2349571ce9e56cd4c64083345543c30abe938bf1ab`、
+  业务库 Verify
+  `0d068109cb519f008f6b1783696e4cbedc3c9d8569f1a267f80bde9b1f8ee452`、
+  SelfTest
+  `23c87407f4018ce8aa48eac7a4eaa00ce60e5d6394cf97e15961e6ca40c3c115`、
+  Entry
+  `fe474ea2cb2d05e47d2fc3732a42ae4f51fcc55663d3864df566377491b7bf27`。
+
+### 所有者实测回报（Windows PS5.1 / Docker Desktop，未在本环境复跑）
+
+- W1：34/34、静态 52/52、`W1_ENTRY_PASS`、退出码 0。
+- Docker PostgreSQL：`ACCEPTANCE_PASS`、退出码 0、隔离资源清理通过；
+  JUnit 217 tests / 0 failures / 0 errors / 0 skipped。
+- Manifest SHA256：
+  `172f58c15d8c98e650f2bfe4a790fe7d375acc6de5695d5cc754979c6cc96e7e`
+- JUnit SHA256：
+  `771457f2cf42db9b435d42a5604160edb3ff7c3480d3fd1614897d0ffc1d082f`
+- 业务库只读：Alembic `0011_quant2_s023e`，
+  `BUSINESS_DB_AUDIT_STATUS=VERIFIED_READONLY`、退出码 0；
+  计数 funds=30915、nav=0、holdings=268、news=40、
+  entity_links=97、fund_impacts=0。
+- 业务库日志（所有者 PC）：
+  `C:\Users\曹天赐\AppData\Local\lianghua-asset-verify\business-db-readonly-20261224154744-af3de43b0fc1457fafab7efa00861f5c.log`
+  SHA256 `7a10c7eb1e38f51d2a1a6284a930e81709b66f396d4dc8445b32750e9516d04e`。
+
+### 原始文件归档状态（如实）
+
+JUnit 原件、Manifest 原件、业务库日志原件均未进入本证据包，
+开发环境未直接读取；上列哈希为所有者提供值，待原件上传后
+逐字节复核。在此之前，相关 PASS 为「所有者实测回报」等级，
+不升级为开发侧独立复核。
+
+## 2. 验收矩阵（更新版）
+
+| 项 | 内容 | 证据 | 状态 |
+|---|---|---|---|
+| W1 | PS5.1 自测 34/34、静态 52/52、ENTRY_PASS 退出 0 | 所有者回报 | PASS（所有者实测） |
+| D1 | Docker PG 217 节点、JUnit 217/0/0/0 | 回报+哈希，原件待归档 | PASS（所有者实测） |
+| D2 | 隔离资源清理 | 所有者回报 | PASS（所有者实测） |
+| B1 | 业务容器唯一性与身份 | VERIFIED_READONLY 终态+日志哈希 | PASS（所有者实测） |
+| B2 | DB 身份回读 | 同上 | PASS（所有者实测） |
+| B3 | Alembic 0011 与累积 schema 合同 | 同上（允许集 {0009,0010,0011}） | PASS（所有者实测） |
+| B4 | 资产计数 30915/0/268/40/97/0 | 同上 | PASS（所有者实测） |
+| B5 | available_at 数据质量 / PIT | 现脚本未覆盖 | **NOT_RUN** |
+| B6 | 业务库日历合同实际适用 | 未评估 | **NOT_RUN** |
+| G | 门禁 | AUTHORITATIVE_CALENDAR=UNKNOWN；DATA_EVIDENCE/HISTORICAL_PIT/FUND_POLICY=PARTIAL；CROSS_SOURCE_VERIFIED/FORMAL_RESEARCH/LIVE=BLOCKED；Qlib/Chronos 权重 0 | 不变 |
+
+## 3. 未覆盖 / 阻塞（不因本轮 PASS 解除）
+
+- B5 available_at/PIT、B6 日历适用性：NOT_RUN，无独立证据。
+- 原始 JUnit/Manifest/业务库日志原件归档复核：待上传。
+- 387,768 历史净值：NOT_ACCESSIBLE；nav=0 既不证明丢失，
+  也不证明恢复或完整。
+- 既有未决：R1–R6 裁决、R5/R6 实施、TRADING_CALENDAR 谱系迁移、
+  BSE/NASDAQ/NYSE 正式准入、跨源 VERIFIED=0、正式研究 BLOCKED。
+
+## 4. 最终判定
+
+**CONDITIONAL_PASS（工程+隔离 Docker+业务库只读核验，
+所有者实测等级）。**
+
+当前证据满足 C02 本阶段工程验收与业务库只读核验闭环，
+但**不满足 C02 全面最终验收**：B5/B6 未覆盖、原件未归档复核、
+门禁与未决事项仍在。不得宣布全面通过，不得合并 main，
+不得放开正式研究/权重/实盘。下一步：上传三份原件归档复核；
+B5/B6 另行批准设计后实施。
