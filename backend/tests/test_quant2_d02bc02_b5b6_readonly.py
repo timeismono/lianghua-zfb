@@ -1,4 +1,4 @@
-"""D02-B-C02 B5/B6 read-only audit: contract + SQL evidence.
+"""D02-B-C02 B5/B6/B7 read-only audit: contract + SQL evidence.
 
 The metric SQL is extracted verbatim from the PowerShell audit
 script and executed against an embedded real PostgreSQL
@@ -6,7 +6,10 @@ script and executed against an embedded real PostgreSQL
 prove the classification counts: legitimate available_at later
 than fetched_at (disclosed_on holding link / impact), derived
 links, UNKNOWN/NULL, empty tables, Shanghai date boundaries,
-America/New_York DST instants and orphan rows.
+America/New_York DST instants and orphan rows. B7 asset-location
+SQL is covered the same way: sync-run history, fund code-set
+hash, market/holding/news mechanism aggregates and the 0011
+public-table inventory, without selecting error text or params.
 
 Windows PS5.1 execution of the script and its SelfTest is
 NOT_RUN in this environment (no PowerShell, no Docker); the
@@ -20,6 +23,7 @@ rules, not PowerShell execution.
 """
 from __future__ import annotations
 
+import hashlib
 import re
 from pathlib import Path
 
@@ -30,6 +34,7 @@ AUDIT_PS1 = REPO / "docs/quant/d02/D02-B-C02-B5-B6-ReadOnly-Audit.ps1"
 SELFTEST_PS1 = (
     REPO / "docs/quant/d02/D02-B-C02-B5-B6-ReadOnly-Audit-SelfTest.ps1")
 DESIGN = REPO / "docs/quant/d02/D02-B-C02-B5-B6-READONLY-DESIGN.md"
+B7_DOC = REPO / "docs/quant/d02/D02-B-C02-B7-ASSET-LOCATION-AUDIT.md"
 
 
 def _audit_text() -> str:
@@ -39,7 +44,7 @@ def _audit_text() -> str:
 def _metric_sql() -> dict[str, str]:
     text = _audit_text()
     blocks = re.findall(
-        r'\$script:MetricSql\["(B5-\d\d)"\] = @"\n(.*?)\n"@',
+        r'\$script:MetricSql\["(B[57]-\d\d)"\] = @"\n(.*?)\n"@',
         text, re.S)
     return dict(blocks)
 
@@ -73,11 +78,21 @@ def test_b5b6_script_static_contract():
                    "SCHEMA_MISSING", "PERMISSION_DENIED",
                    "QUERY_TIMEOUT", "QUERY_FAILED",
                    "has_table_privilege", "information_schema.columns",
-                   "timestamp with time zone"):
+                   "timestamp with time zone",
+                   "IncludeAssetLocation",
+                   "B7_ASSET_LOCATION_SUMMARY=",
+                   "code_set_md5=", "anomaly_unexpected_table=",
+                   "quant2_sync_runs", "quant2_news_fetch_runs"):
         assert needle in s, needle
     # Credentials: only user/db env names, never password.
     assert "POSTGRES_USER" in s and "POSTGRES_DB" in s
     assert "POSTGRES_PASSWORD" not in s
+    # B7 aggregates only: error/params/detail content and
+    # news title/URL/raw payloads are never selected out.
+    for banned in ("params::text", "last_error ||",
+                   "error ||", "failure_reason ||",
+                   "detail::text", "raw::text"):
+        assert banned not in s, banned
     # No container lifecycle / compose mutation.
     for banned in ("compose up", "docker start", "docker stop",
                    "docker rm", "volume rm"):
@@ -86,7 +101,9 @@ def test_b5b6_script_static_contract():
 
 def test_b5b6_metric_sql_whitelist_readonly():
     sqls = _metric_sql()
-    assert sorted(sqls) == [f"B5-0{i}" for i in range(1, 9)]
+    assert sorted(sqls) == (
+        [f"B5-0{i}" for i in range(1, 9)]
+        + [f"B7-0{i}" for i in range(1, 7)])
     for metric_id, sql in sqls.items():
         assert sql.startswith("BEGIN TRANSACTION READ ONLY;"), metric_id
         assert "SET LOCAL statement_timeout = '30s';" in sql
@@ -107,8 +124,14 @@ def test_b5b6_design_matrix_present():
     d = DESIGN.read_text(encoding="utf-8")
     for needle in ("B5-01", "B5-08", "B6-01", "B6-02",
                    "NOT_EVALUATED", "NO_DATA", "BLOCKED",
-                   "ASSUMED_AVAILABLE_AT", "0011"):
+                   "ASSUMED_AVAILABLE_AT", "0011",
+                   "B7-01", "B7-06", "IncludeAssetLocation"):
         assert needle in d, needle
+    b7 = B7_DOC.read_text(encoding="utf-8")
+    for needle in ("B7-01", "B7-06", "387,768",
+                   "NOT_ACCESSIBLE", "code_set_md5",
+                   "NOT_RUN", "PARTIAL"):
+        assert needle in b7, needle
 
 
 def test_b5b6_selftest_scenarios_declared():
@@ -125,7 +148,10 @@ def test_b5b6_selftest_scenarios_declared():
                      "chinese_space_path",
                      "shim_not_hit_detected",
                      "same_dir_exe_shadows_cmd_blocked",
-                     "unexpected_docker_path_blocked"):
+                     "unexpected_docker_path_blocked",
+                     "asset_location_clean",
+                     "asset_location_missing_sync_table",
+                     "asset_location_partial_failure"):
         assert scenario in s, scenario
     assert "SELFTEST_RESULT=" in s
 
@@ -137,30 +163,40 @@ CREATE TABLE quant2_fund_nav (
   nav_date date NOT NULL, source varchar(40) NOT NULL,
   event_time timestamptz, available_at timestamptz,
   available_at_basis varchar(32) NOT NULL DEFAULT 'unknown',
-  fetched_at timestamptz NOT NULL);
+  fetched_at timestamptz NOT NULL,
+  fund_code varchar(12) NOT NULL DEFAULT '110011');
 CREATE TABLE quant2_etf_daily (
   trade_date date NOT NULL, source varchar(40) NOT NULL,
   event_time timestamptz, available_at timestamptz,
-  fetched_at timestamptz NOT NULL);
+  fetched_at timestamptz NOT NULL,
+  etf_code varchar(12) NOT NULL DEFAULT '510300');
 CREATE TABLE quant2_index_daily (
   trade_date date NOT NULL, source varchar(40) NOT NULL,
   event_time timestamptz, available_at timestamptz,
-  fetched_at timestamptz NOT NULL);
+  fetched_at timestamptz NOT NULL,
+  index_code varchar(12) NOT NULL DEFAULT '000300');
 CREATE TABLE quant2_stock_daily (
   trade_date date NOT NULL, source varchar(40) NOT NULL,
   event_time timestamptz, available_at timestamptz,
-  fetched_at timestamptz NOT NULL);
+  fetched_at timestamptz NOT NULL,
+  symbol varchar(12) NOT NULL DEFAULT '600519',
+  adjust varchar(16) NOT NULL DEFAULT 'none');
 CREATE TABLE quant2_fund_holdings (
   report_period varchar(40) NOT NULL, disclosed_on date,
   source varchar(40) NOT NULL, market varchar(16) NOT NULL,
-  fetched_at timestamptz NOT NULL);
+  fetched_at timestamptz NOT NULL,
+  fund_code varchar(12) NOT NULL DEFAULT '110011',
+  asset_type varchar(24) NOT NULL DEFAULT 'stock',
+  security_id varchar(48));
 CREATE TABLE quant2_news_items (
   id varchar(36) PRIMARY KEY, source_id varchar(60) NOT NULL,
   published_at timestamptz,
   published_at_basis varchar(24) NOT NULL DEFAULT 'UNKNOWN',
   fetched_at timestamptz NOT NULL, available_at timestamptz,
   available_at_basis varchar(40) NOT NULL DEFAULT 'UNKNOWN',
-  ingestion_mode varchar(24) NOT NULL DEFAULT 'unknown');
+  ingestion_mode varchar(24) NOT NULL DEFAULT 'unknown',
+  duplicate_of varchar(36),
+  created_at timestamptz NOT NULL DEFAULT now());
 CREATE TABLE quant2_news_entity_links (
   id varchar(36) PRIMARY KEY, news_id varchar(36) NOT NULL,
   entity_type varchar(24) NOT NULL, entity_id varchar(80) NOT NULL,
@@ -168,7 +204,10 @@ CREATE TABLE quant2_news_entity_links (
   valid_from timestamptz, valid_to timestamptz,
   available_at timestamptz,
   available_at_basis varchar(32) NOT NULL DEFAULT 'UNKNOWN',
-  created_at timestamptz NOT NULL DEFAULT now());
+  created_at timestamptz NOT NULL DEFAULT now(),
+  evidence text NOT NULL DEFAULT '',
+  confidence numeric NOT NULL DEFAULT 0,
+  exposure_weight numeric);
 CREATE TABLE quant2_news_fund_impacts (
   id varchar(36) PRIMARY KEY, news_id varchar(36) NOT NULL,
   fund_code varchar(12) NOT NULL, security_id varchar(48),
@@ -177,7 +216,54 @@ CREATE TABLE quant2_news_fund_impacts (
   available_at_basis varchar(40) NOT NULL DEFAULT 'UNKNOWN',
   execution_date date, confirm_date date,
   calendar_basis varchar(60) NOT NULL DEFAULT 'weekday_only',
-  created_at timestamptz NOT NULL DEFAULT now());
+  created_at timestamptz NOT NULL DEFAULT now(),
+  model_version varchar(40) NOT NULL DEFAULT 'impact-v1');
+CREATE TABLE quant2_funds (
+  code varchar(12) PRIMARY KEY, name varchar(160) NOT NULL,
+  fund_type varchar(40), company varchar(120),
+  status varchar(24) NOT NULL DEFAULT 'active',
+  share_class varchar(24), source varchar(40) NOT NULL,
+  fetched_at timestamptz NOT NULL,
+  quality_status varchar(24) NOT NULL DEFAULT 'PASS');
+CREATE TABLE quant2_etfs (
+  code varchar(12) PRIMARY KEY, name varchar(160) NOT NULL,
+  source varchar(40) NOT NULL, fetched_at timestamptz NOT NULL,
+  quality_status varchar(24) NOT NULL DEFAULT 'PASS');
+CREATE TABLE quant2_indices (
+  code varchar(12) PRIMARY KEY, name varchar(160) NOT NULL,
+  source varchar(40) NOT NULL, fetched_at timestamptz NOT NULL,
+  quality_status varchar(24) NOT NULL DEFAULT 'PASS');
+CREATE TABLE quant2_data_sources (
+  name varchar(60) PRIMARY KEY, enabled boolean NOT NULL,
+  configured boolean NOT NULL, status varchar(24) NOT NULL,
+  last_checked_at timestamptz, last_error text);
+CREATE TABLE quant2_sync_runs (
+  id varchar(36) PRIMARY KEY, job_type varchar(32) NOT NULL,
+  provider varchar(40) NOT NULL, status varchar(24) NOT NULL,
+  params json NOT NULL DEFAULT '{}', cursor varchar(80),
+  fetched integer NOT NULL DEFAULT 0,
+  inserted integer NOT NULL DEFAULT 0,
+  updated integer NOT NULL DEFAULT 0,
+  skipped integer NOT NULL DEFAULT 0,
+  invalid integer NOT NULL DEFAULT 0, error text,
+  started_at timestamptz NOT NULL, finished_at timestamptz);
+CREATE TABLE quant2_news_sources (
+  source_id varchar(60) PRIMARY KEY,
+  provider_id varchar(60) NOT NULL, kind varchar(24) NOT NULL,
+  enabled boolean NOT NULL, status varchar(24) NOT NULL,
+  last_success_at timestamptz, last_failure_at timestamptz,
+  last_error text);
+CREATE TABLE quant2_news_fetch_runs (
+  id varchar(36) PRIMARY KEY, source_id varchar(60) NOT NULL,
+  status varchar(24) NOT NULL,
+  params json NOT NULL DEFAULT '{}',
+  fetched integer NOT NULL DEFAULT 0,
+  retry_count integer NOT NULL DEFAULT 0,
+  inserted integer NOT NULL DEFAULT 0,
+  duplicates integer NOT NULL DEFAULT 0,
+  invalid integer NOT NULL DEFAULT 0,
+  failure_reason text, error text,
+  started_at timestamptz NOT NULL, finished_at timestamptz);
 """
 
 
@@ -209,11 +295,23 @@ def _run_metric(conn, metric_id):
 
 def test_b5b6_sql_empty_tables_no_data(pg_conn):
     for metric_id in ("B5-01", "B5-02", "B5-03", "B5-04",
-                      "B5-05", "B5-06", "B5-07", "B5-08"):
+                      "B5-05", "B5-06", "B5-07", "B5-08",
+                      "B7-01", "B7-02", "B7-03", "B7-04",
+                      "B7-05"):
         counts, _ = _run_metric(pg_conn, metric_id)
         assert counts["total"] == 0, metric_id
         assert sum(v for k, v in counts.items()
                    if k.startswith("hard_")) == 0, metric_id
+    # B7-06 inventories the embedded schema itself: every
+    # seeded table is an expected 0011 table, the rest of
+    # the 0011 list is honestly reported missing here.
+    counts, rows = _run_metric(pg_conn, "B7-06")
+    assert counts["dist_expected_0011_tables"] == 42
+    assert counts["anomaly_unexpected_table"] == 0
+    assert counts["anomaly_missing_expected_table"] == (
+        42 - counts["total"])
+    assert any("missing_expected_table=alembic_version" in r
+               for r in rows)
 
 
 def test_b5b6_sql_seeded_classification(pg_conn):
@@ -337,6 +435,143 @@ def test_b5b6_sql_seeded_classification(pg_conn):
     assert counts["dist_avail_gt_item_fetched"] == 1
 
 
+def test_b7_sql_asset_location_seeded(pg_conn):
+    c = pg_conn
+    c.execute("""
+    INSERT INTO quant2_data_sources VALUES
+     ('akshare', true, true, 'ok',
+      '2026-12-24T01:00Z', NULL),
+     ('tushare', false, false, 'unconfigured', NULL,
+      'SECRET_ERROR_TEXT_MUST_NOT_LEAK')
+    """)
+    c.execute("""
+    INSERT INTO quant2_sync_runs
+      (id, job_type, provider, status, params, cursor,
+       fetched, inserted, updated, skipped, invalid, error,
+       started_at, finished_at) VALUES
+     ('r1','sync_funds','akshare','succeeded','{"limit":null}',
+      '019632',30915,30915,0,0,0,NULL,
+      '2026-12-16T01:00Z','2026-12-16T02:00Z'),
+     ('r2','sync_nav','akshare','failed','{"codes":["110011"]}',
+      NULL,0,0,0,0,0,'SECRET_ERROR_TEXT_MUST_NOT_LEAK',
+      '2026-12-16T03:00Z','2026-12-16T03:01Z'),
+     ('r3','nav_batch','akshare','partial','{"queue":["110011"]}',
+      NULL,10,0,0,10,0,'partial failure detail',
+      '2026-12-16T04:00Z','2026-12-16T04:10Z'),
+     ('r4','sync_market','akshare','failed','{}',
+      NULL,0,0,0,0,0,'etf_list unavailable',
+      '2026-12-16T05:00Z','2026-12-16T05:01Z'),
+     ('r5','mystery_job','akshare','succeeded','{}',
+      NULL,1,1,0,0,0,NULL,
+      '2026-12-16T06:00Z','2026-12-16T05:59Z')
+    """)
+    counts, rows = _run_metric(c, "B7-01")
+    assert counts["total"] == 5
+    assert counts["dist_job_sync_funds"] == 1
+    assert counts["dist_job_sync_nav"] == 1
+    assert counts["dist_job_nav_batch"] == 1
+    assert counts["dist_job_sync_market"] == 1
+    assert counts["dist_job_other"] == 1
+    assert counts["dist_status_failed"] == 2
+    assert counts["dist_status_partial"] == 1
+    assert counts["dist_inserted_sum"] == 30916
+    assert counts["dist_error_present"] == 3
+    assert counts["dist_data_sources_error_present"] == 1
+    assert counts["anomaly_finished_before_started"] == 1
+    assert not any("SECRET_ERROR_TEXT" in r for r in rows)
+    assert not any("110011" in r and "params" in r for r in rows)
+
+    codes = ["110011", "012650", "019632", "999999", "ABC"]
+    c.execute("""
+    INSERT INTO quant2_funds
+      (code, name, fund_type, company, status, share_class,
+       source, fetched_at, quality_status) VALUES
+     ('110011','Fund A','mixed','Co A','active','A',
+      'akshare','2026-12-16T01:00Z','PASS'),
+     ('012650','Fund B','bond','Co B','active','A',
+      'akshare','2026-12-16T01:00Z','PASS'),
+     ('019632','Fund C','index','Co C','active','A',
+      'akshare','2026-12-16T01:00Z','PASS'),
+     ('999999','999999',NULL,NULL,'active',NULL,
+      'akshare','2026-12-16T01:00Z','WARNING'),
+     ('ABC','Bad Code','mixed','Co D','active','A',
+      'manual','2026-12-16T01:00Z','WARNING')
+    """)
+    counts, rows = _run_metric(c, "B7-02")
+    assert counts["total"] == 5
+    assert counts["dist_distinct_code"] == 5
+    assert counts["dist_placeholder_name_eq_code"] == 1
+    assert counts["anomaly_code_not_six_digits"] == 1
+    expected_md5 = hashlib.md5(
+        "\n".join(sorted(codes)).encode("utf-8")).hexdigest()
+    assert any(f"code_set_md5={expected_md5}" in r for r in rows)
+
+    c.execute("""
+    INSERT INTO quant2_etfs VALUES
+     ('510300','CSI300 ETF','akshare',
+      '2026-12-16T01:00Z','PASS'),
+     ('159915','159915','akshare',
+      '2026-12-16T01:00Z','WARNING')
+    """)
+    c.execute("""
+    INSERT INTO quant2_indices VALUES
+     ('000300','CSI300','akshare',
+      '2026-12-16T01:00Z','PASS')
+    """)
+    counts, rows = _run_metric(c, "B7-03")
+    assert counts["dist_etf_profiles"] == 2
+    assert counts["dist_index_profiles"] == 1
+    assert counts["dist_etf_placeholder_profiles"] == 1
+    assert counts["dist_fund_nav"] == 4
+    assert counts["dist_etf_daily"] == 0
+    assert any("table=quant2_fund_nav|total=4" in r for r in rows)
+
+    c.execute("""
+    INSERT INTO quant2_fund_holdings
+      (report_period, disclosed_on, source, market,
+       fetched_at, fund_code, asset_type, security_id) VALUES
+     ('2026Q3','2026-10-31','akshare','CN_SH',
+      '2026-12-16T01:00Z','110011','stock','CN_SH:600519'),
+     ('2026Q3',NULL,'akshare','UNKNOWN',
+      '2026-12-16T02:00Z','012650','stock',NULL)
+    """)
+    counts, _rows = _run_metric(c, "B7-04")
+    assert counts["total"] == 2
+    assert counts["dist_fund_count"] == 2
+    assert counts["dist_disclosed_null"] == 1
+    assert counts["dist_disclosed_nonnull"] == 1
+
+    c.execute("""
+    INSERT INTO quant2_news_sources VALUES
+     ('rss','rss','feed',true,'ok',
+      '2026-12-20T01:00Z',NULL,NULL),
+     ('legacy','legacy','feed',false,'disabled',
+      NULL,'2026-12-20T01:00Z','SECRET_ERROR_TEXT_MUST_NOT_LEAK')
+    """)
+    c.execute("""
+    INSERT INTO quant2_news_fetch_runs
+      (id, source_id, status, params, fetched, retry_count,
+       inserted, duplicates, invalid, failure_reason, error,
+       started_at, finished_at) VALUES
+     ('f1','rss','succeeded','{}',10,0,6,4,0,NULL,NULL,
+      '2026-12-20T01:00Z','2026-12-20T01:01Z'),
+     ('f2','legacy','failed','{}',0,2,0,0,0,
+      'SECRET_ERROR_TEXT_MUST_NOT_LEAK',NULL,
+      '2026-12-20T02:00Z','2026-12-20T02:01Z')
+    """)
+    counts, rows = _run_metric(c, "B7-05")
+    assert counts["total"] == 6
+    assert counts["dist_news_fetch_runs"] == 2
+    assert counts["dist_news_fetch_inserted_sum"] == 6
+    assert counts["dist_news_fetch_error_present"] == 1
+    assert counts["dist_holds_links"] == 3
+    assert counts["dist_holds_candidate_pairs"] == 3
+    assert counts["dist_holds_disclosed_basis"] == 1
+    assert counts["dist_holds_eligible_candidates"] == 1
+    assert counts["dist_impacts_total"] == 4
+    assert not any("SECRET_ERROR_TEXT" in r for r in rows)
+
+
 def test_b5b6_sql_dst_and_timezone_instants(pg_conn):
     c = pg_conn
     # America/New_York spring forward 2026-03-08: 01:30 EST
@@ -368,8 +603,9 @@ def test_b5b6_sql_dst_and_timezone_instants(pg_conn):
      ('2026Q3','2026-12-25','akshare','CN_SZ','2026-12-20T01:00Z')
     """)
     counts, _ = _run_metric(c, "B5-05")
-    assert counts["total"] == 3
-    assert counts["dist_disclosed_null"] == 1
+    # Includes the two B7-seeded holdings above.
+    assert counts["total"] == 5
+    assert counts["dist_disclosed_null"] == 2
     assert counts["anomaly_disclosed_after_fetched_date"] == 1
 
 
@@ -555,7 +791,9 @@ def test_b5b6_log_line_forgery_defenses(pg_conn):
     # inject CR/LF into the audit log or forge a METRIC row
     # that overwrites the aggregate classification.
     s = _audit_text()
-    assert s.count("chr(10)") == 5 and s.count("chr(13)") == 5
+    # 21 sanitized detail values; chr(10) appears once more
+    # as the B7 code-set separator inside string_agg.
+    assert s.count("chr(10)") == 22 and s.count("chr(13)") == 21
     assert 'if (-not $metricRow -and' in s
     assert 'if (-not $actualDatabase -and' in s
     assert '-replace "[`r`n]", " "' in s

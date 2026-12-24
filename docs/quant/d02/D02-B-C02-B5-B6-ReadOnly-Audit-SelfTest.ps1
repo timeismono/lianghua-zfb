@@ -25,7 +25,7 @@
 # Blocked scenarios prove non-launch via an absent launch
 # marker, absent shim call log and absent audit log.
 #
-# Scenarios (18): the original 13 (clean_no_data_blocked,
+# Scenarios (21): the original 13 (clean_no_data_blocked,
 # legal_avail_gt_fetched, hard_inconsistency,
 # anomaly_candidate, missing_table, missing_column,
 # type_mismatch, permission_denied, discovery_failed,
@@ -33,7 +33,11 @@
 # identity_mismatch, alembic_mismatch) plus
 # path_real_exe_after_shim, chinese_space_path,
 # shim_not_hit_detected, same_dir_exe_shadows_cmd_blocked,
-# unexpected_docker_path_blocked.
+# unexpected_docker_path_blocked, and the B7 asset-location
+# scenarios asset_location_clean,
+# asset_location_missing_sync_table and
+# asset_location_partial_failure. The default scenarios run
+# without -IncludeAssetLocation and must not emit B7 rows.
 param(
   [string]$AuditScript = ""
 )
@@ -73,15 +77,24 @@ Static-Check "identity_labels" `
 Static-Check "discovery_privilege" `
   ($auditText.Contains("has_table_privilege"))
 $metricBlocks = [regex]::Matches($auditText,
-  '\$script:MetricSql\["B5-\d\d"\]')
-Static-Check "eight_metric_sql_blocks" ($metricBlocks.Count -eq 8)
+  '\$script:MetricSql\["B[57]-\d\d"\]')
+Static-Check "fourteen_metric_sql_blocks" `
+  ($metricBlocks.Count -eq 14)
 $readonlyBlocks = [regex]::Matches($auditText,
   "BEGIN TRANSACTION READ ONLY;")
-# identity + alembic + discovery + 8 metrics = 11
-Static-Check "all_sql_readonly" ($readonlyBlocks.Count -eq 11)
+# identity + alembic + discovery + 14 metrics = 17
+Static-Check "all_sql_readonly" ($readonlyBlocks.Count -eq 17)
 $timeoutBlocks = [regex]::Matches($auditText,
   "statement_timeout = '30s'")
-Static-Check "all_sql_timeout" ($timeoutBlocks.Count -eq 11)
+Static-Check "all_sql_timeout" ($timeoutBlocks.Count -eq 17)
+Static-Check "asset_location_switch" `
+  ($auditText.Contains("IncludeAssetLocation"))
+Static-Check "b7_summary_token" `
+  ($auditText.Contains("B7_ASSET_LOCATION_SUMMARY="))
+Static-Check "b7_code_set_md5" `
+  ($auditText.Contains("code_set_md5="))
+Static-Check "b7_expected_inventory" `
+  ($auditText.Contains("anomaly_unexpected_table="))
 foreach ($banned in @("INSERT INTO", "UPDATE ", "DELETE FROM",
                       "DROP TABLE", "ALTER TABLE",
                       "CREATE TABLE", "TRUNCATE", "compose up",
@@ -181,18 +194,32 @@ if ($argv.Count -ge 3 -and $argv[0] -eq "exec" -and
     }
     $contract = [ordered]@{
       "alembic_version" = "version_num:character varying"
-      "quant2_fund_nav" = "nav_date:date;source:character varying;event_time:timestamp with time zone;available_at:timestamp with time zone;available_at_basis:character varying;fetched_at:timestamp with time zone"
-      "quant2_etf_daily" = "trade_date:date;source:character varying;event_time:timestamp with time zone;available_at:timestamp with time zone;fetched_at:timestamp with time zone"
-      "quant2_index_daily" = "trade_date:date;source:character varying;event_time:timestamp with time zone;available_at:timestamp with time zone;fetched_at:timestamp with time zone"
-      "quant2_stock_daily" = "trade_date:date;source:character varying;event_time:timestamp with time zone;available_at:timestamp with time zone;fetched_at:timestamp with time zone"
-      "quant2_fund_holdings" = "report_period:character varying;disclosed_on:date;source:character varying;market:character varying;fetched_at:timestamp with time zone"
-      "quant2_news_items" = "source_id:character varying;published_at:timestamp with time zone;published_at_basis:character varying;fetched_at:timestamp with time zone;available_at:timestamp with time zone;available_at_basis:character varying;ingestion_mode:character varying"
-      "quant2_news_entity_links" = "news_id:character varying;entity_type:character varying;entity_id:character varying;relation_type:character varying;data_as_of:date;valid_from:timestamp with time zone;valid_to:timestamp with time zone;available_at:timestamp with time zone;available_at_basis:character varying;created_at:timestamp with time zone"
-      "quant2_news_fund_impacts" = "news_id:character varying;fund_code:character varying;security_id:character varying;signal_eligible:boolean;signal_created_at:timestamp with time zone;available_at:timestamp with time zone;available_at_basis:character varying;execution_date:date;confirm_date:date;calendar_basis:character varying;created_at:timestamp with time zone"
+      "quant2_fund_nav" = "fund_code:character varying;nav_date:date;source:character varying;event_time:timestamp with time zone;available_at:timestamp with time zone;available_at_basis:character varying;fetched_at:timestamp with time zone"
+      "quant2_etf_daily" = "etf_code:character varying;trade_date:date;source:character varying;event_time:timestamp with time zone;available_at:timestamp with time zone;fetched_at:timestamp with time zone"
+      "quant2_index_daily" = "index_code:character varying;trade_date:date;source:character varying;event_time:timestamp with time zone;available_at:timestamp with time zone;fetched_at:timestamp with time zone"
+      "quant2_stock_daily" = "symbol:character varying;adjust:character varying;trade_date:date;source:character varying;event_time:timestamp with time zone;available_at:timestamp with time zone;fetched_at:timestamp with time zone"
+      "quant2_fund_holdings" = "fund_code:character varying;report_period:character varying;disclosed_on:date;asset_type:character varying;security_id:character varying;source:character varying;market:character varying;fetched_at:timestamp with time zone"
+      "quant2_news_items" = "id:character varying;source_id:character varying;published_at:timestamp with time zone;published_at_basis:character varying;fetched_at:timestamp with time zone;available_at:timestamp with time zone;available_at_basis:character varying;ingestion_mode:character varying;duplicate_of:character varying;created_at:timestamp with time zone"
+      "quant2_news_entity_links" = "id:character varying;news_id:character varying;entity_type:character varying;entity_id:character varying;relation_type:character varying;data_as_of:date;evidence:text;confidence:numeric;exposure_weight:numeric;valid_from:timestamp with time zone;valid_to:timestamp with time zone;available_at:timestamp with time zone;available_at_basis:character varying;created_at:timestamp with time zone"
+      "quant2_news_fund_impacts" = "id:character varying;news_id:character varying;fund_code:character varying;security_id:character varying;signal_eligible:boolean;signal_created_at:timestamp with time zone;available_at:timestamp with time zone;available_at_basis:character varying;execution_date:date;confirm_date:date;calendar_basis:character varying;model_version:character varying;created_at:timestamp with time zone"
+      "quant2_funds" = "code:character varying;name:character varying;fund_type:character varying;company:character varying;status:character varying;share_class:character varying;source:character varying;fetched_at:timestamp with time zone;quality_status:character varying"
+      "quant2_etfs" = "code:character varying;name:character varying;source:character varying;fetched_at:timestamp with time zone;quality_status:character varying"
+      "quant2_indices" = "code:character varying;name:character varying;source:character varying;fetched_at:timestamp with time zone;quality_status:character varying"
+      "quant2_data_sources" = "name:character varying;enabled:boolean;configured:boolean;status:character varying;last_checked_at:timestamp with time zone;last_error:text"
+      "quant2_sync_runs" = "job_type:character varying;provider:character varying;status:character varying;params:json;cursor:character varying;fetched:integer;inserted:integer;updated:integer;skipped:integer;invalid:integer;error:text;started_at:timestamp with time zone;finished_at:timestamp with time zone"
+      "quant2_news_sources" = "source_id:character varying;provider_id:character varying;kind:character varying;enabled:boolean;status:character varying;last_success_at:timestamp with time zone;last_failure_at:timestamp with time zone;last_error:text"
+      "quant2_news_fetch_runs" = "source_id:character varying;status:character varying;params:json;fetched:integer;retry_count:integer;inserted:integer;duplicates:integer;invalid:integer;failure_reason:text;error:text;started_at:timestamp with time zone;finished_at:timestamp with time zone"
     }
     foreach ($t in $contract.Keys) {
+      # Simulate the real discovery scope: only tables named
+      # in the audit discovery SQL are returned. In default
+      # mode the B7 tables are therefore absent, exactly as
+      # on the business DB.
+      if (-not $sql.Contains("'" + $t + "'")) { continue }
       if ($scenario -eq "missing_table" -and
           $t -eq "quant2_fund_nav") { continue }
+      if ($scenario -eq "asset_location_missing_sync_table" -and
+          $t -eq "quant2_sync_runs") { continue }
       $priv = "true"
       if ($scenario -eq "permission_denied" -and
           $t -eq "quant2_fund_holdings") { $priv = "false" }
@@ -217,7 +244,9 @@ if ($argv.Count -ge 3 -and $argv[0] -eq "exec" -and
     exit 0
   }
   foreach ($mid in @("B5-01","B5-02","B5-03","B5-04",
-                     "B5-05","B5-06","B5-07","B5-08")) {
+                     "B5-05","B5-06","B5-07","B5-08",
+                     "B7-01","B7-02","B7-03","B7-04",
+                     "B7-05","B7-06")) {
     if ($sql.Contains("METRIC|" + $mid + "|")) {
       if ($scenario -eq "metric_timeout" -and $mid -eq "B5-03") {
         Start-Sleep -Seconds 6
@@ -225,6 +254,11 @@ if ($argv.Count -ge 3 -and $argv[0] -eq "exec" -and
       if ($scenario -eq "partial_metric_failure" -and
           $mid -eq "B5-04") {
         [Console]::Error.WriteLine("shim_metric_failure")
+        exit 1
+      }
+      if ($scenario -eq "asset_location_partial_failure" -and
+          $mid -eq "B7-04") {
+        [Console]::Error.WriteLine("shim_b7_metric_failure")
         exit 1
       }
       $total = 10
@@ -275,8 +309,11 @@ $scenarios = [ordered]@{
     Need = @("METRIC_STATUS|B5-01|NO_DATA",
              "METRIC_STATUS|B5-08|NO_DATA",
              "METRIC_STATUS|B6-02|BLOCKED",
+             "asset_location_included=false",
              "B5B6_AUDIT_SUMMARY=PARTIAL")
-    Ban = @("CONTRACT_INCONSISTENCY_FOUND") }
+    Ban = @("CONTRACT_INCONSISTENCY_FOUND",
+            "METRIC_STATUS|B7-",
+            "B7_ASSET_LOCATION_SUMMARY=") }
   "legal_avail_gt_fetched" = @{
     Exit = 0; Timeout = 30
     Need = @("METRIC_STATUS|B5-07|OBSERVED",
@@ -445,17 +482,27 @@ function Invoke-AuditChild {
     [string]$ProjectPath,
     [int]$TimeoutSec,
     [string]$ExpectedShimPath,
-    [string]$LaunchMarker
+    [string]$LaunchMarker,
+    [bool]$IncludeAssetLocation = $false
   )
   [System.IO.File]::WriteAllText($LaunchMarker,
     "audit_launch_attempted`r`n",
     (New-Object System.Text.UTF8Encoding($false)))
   $ErrorActionPreference = "Continue"
-  $output = & powershell -NoProfile -ExecutionPolicy Bypass `
-    -File $AuditPath -ProjectDir $ProjectPath `
-    -DockerTimeoutSec $TimeoutSec `
-    -DockerCommandPath $ExpectedShimPath `
-    -DockerCommandType "batch" 2>&1 | Out-String
+  if ($IncludeAssetLocation) {
+    $output = & powershell -NoProfile -ExecutionPolicy Bypass `
+      -File $AuditPath -ProjectDir $ProjectPath `
+      -DockerTimeoutSec $TimeoutSec `
+      -DockerCommandPath $ExpectedShimPath `
+      -DockerCommandType "batch" -IncludeAssetLocation `
+      2>&1 | Out-String
+  } else {
+    $output = & powershell -NoProfile -ExecutionPolicy Bypass `
+      -File $AuditPath -ProjectDir $ProjectPath `
+      -DockerTimeoutSec $TimeoutSec `
+      -DockerCommandPath $ExpectedShimPath `
+      -DockerCommandType "batch" 2>&1 | Out-String
+  }
   $code = $LASTEXITCODE
   $ErrorActionPreference = "Stop"
   return [pscustomobject]@{ Output = $output; ExitCode = $code }
@@ -522,7 +569,9 @@ $cleanNeed = @("METRIC_STATUS|B5-01|NO_DATA",
                "METRIC_STATUS|B5-08|NO_DATA",
                "METRIC_STATUS|B6-02|BLOCKED",
                "B5B6_AUDIT_SUMMARY=PARTIAL")
-$cleanBan = @("CONTRACT_INCONSISTENCY_FOUND")
+$cleanBan = @("CONTRACT_INCONSISTENCY_FOUND",
+              "METRIC_STATUS|B7-",
+              "B7_ASSET_LOCATION_SUMMARY=")
 
 # Unified run list: original 13 launch scenarios with
 # unchanged assertions, plus the isolation scenarios.
@@ -532,6 +581,7 @@ foreach ($name in $scenarios.Keys) {
   $runSpecs += @{
     Name = $name; Mode = "launch"; ShimScenario = $name
     Exit = $spec.Exit; Timeout = $spec.Timeout
+    AssetLocation = $false
     Need = @($spec.Need); Ban = @($spec.Ban) }
 }
 $runSpecs += @{
@@ -558,6 +608,33 @@ $runSpecs += @{
   Mode = "blocked_unexpected"
   ShimScenario = "clean_no_data_blocked"
   Exit = 0; Timeout = 30; Need = @(); Ban = @() }
+$runSpecs += @{
+  Name = "asset_location_clean"; Mode = "launch"
+  ShimScenario = "asset_location_clean"
+  Exit = 0; Timeout = 30; AssetLocation = $true
+  Need = @("asset_location_included=true",
+           "METRIC_STATUS|B7-01|OBSERVED",
+           "METRIC_STATUS|B7-06|OBSERVED",
+           "B7_ASSET_LOCATION_SUMMARY=OBSERVED",
+           "B5B6_AUDIT_SUMMARY=PARTIAL")
+  Ban = @("CONTRACT_INCONSISTENCY_FOUND") }
+$runSpecs += @{
+  Name = "asset_location_missing_sync_table"; Mode = "launch"
+  ShimScenario = "asset_location_missing_sync_table"
+  Exit = 2; Timeout = 30; AssetLocation = $true
+  Need = @("TABLE_VERDICT|quant2_sync_runs|SCHEMA_MISSING",
+           "METRIC_STATUS|B7-01|SCHEMA_MISSING",
+           "METRIC_STATUS|B7-02|OBSERVED",
+           "B7_ASSET_LOCATION_SUMMARY=PARTIAL")
+  Ban = @() }
+$runSpecs += @{
+  Name = "asset_location_partial_failure"; Mode = "launch"
+  ShimScenario = "asset_location_partial_failure"
+  Exit = 2; Timeout = 30; AssetLocation = $true
+  Need = @("METRIC_STATUS|B7-04|QUERY_FAILED",
+           "METRIC_STATUS|B7-05|OBSERVED",
+           "B7_ASSET_LOCATION_SUMMARY=PARTIAL")
+  Ban = @() }
 
 $oldPath = $env:PATH
 $oldLocalAppData = $env:LOCALAPPDATA
@@ -667,7 +744,8 @@ foreach ($run in $runSpecs) {
     $child = Invoke-AuditChild -AuditPath $auditPath `
       -ProjectPath $projPath -TimeoutSec $run.Timeout `
       -ExpectedShimPath $expectedPath `
-      -LaunchMarker $launchMarker
+      -LaunchMarker $launchMarker `
+      -IncludeAssetLocation ([bool]$run.AssetLocation)
     $output = $child.Output
     $code = $child.ExitCode
     if ($mode -eq "meta_shim_not_hit") {

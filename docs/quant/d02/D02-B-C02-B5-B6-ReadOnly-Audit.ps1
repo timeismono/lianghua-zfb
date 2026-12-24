@@ -61,6 +61,17 @@
 #   terminal states with no inconsistency, anomaly,
 #   schema/permission problem or query failure. Exit 2
 #   otherwise. Exit 0 is NOT a B5/B6 pass.
+# - Optional -IncludeAssetLocation adds B7 asset-location
+#   observations (sync-run history, fund code-set hash,
+#   market/holding/news mechanism aggregates and the full
+#   public-table inventory against the 0011 migration
+#   table list). B7 is observational: failed historical
+#   sync runs and empty tables are distributions / NO_DATA,
+#   not quality verdicts. Error text, params JSON, news
+#   titles/URLs and credential-bearing fields are never
+#   selected; only presence counts and aggregates leave
+#   the database. Without the switch, B7 tables are not
+#   discovered and B7 metrics do not run.
 param(
   [string]$ProjectDir = "",
   [string]$ComposeProject = "lianghua-s023",
@@ -70,7 +81,8 @@ param(
   [string]$ExpectedAlembic = "0011_quant2_s023e",
   [int]$DockerTimeoutSec = 90,
   [string]$DockerCommandPath = "",
-  [string]$DockerCommandType = ""
+  [string]$DockerCommandType = "",
+  [switch]$IncludeAssetLocation
 )
 $ErrorActionPreference = "Stop"
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
@@ -145,6 +157,97 @@ $script:SchemaContract = [ordered]@{
 $script:CalendarTables = @(
   "quant2_calendar_snapshots", "quant2_trading_calendar")
 
+if ($IncludeAssetLocation) {
+  # B7-only schema contract. Extra columns on B5 tables and
+  # the B7 tables below are discovered only in asset mode,
+  # so the default B5/B6 discovery scope is unchanged.
+  $script:SchemaContract["quant2_fund_nav"]["fund_code"] =
+    "character varying"
+  $script:SchemaContract["quant2_etf_daily"]["etf_code"] =
+    "character varying"
+  $script:SchemaContract["quant2_index_daily"]["index_code"] =
+    "character varying"
+  $script:SchemaContract["quant2_stock_daily"]["symbol"] =
+    "character varying"
+  $script:SchemaContract["quant2_stock_daily"]["adjust"] =
+    "character varying"
+  $script:SchemaContract["quant2_fund_holdings"]["fund_code"] =
+    "character varying"
+  $script:SchemaContract["quant2_fund_holdings"]["asset_type"] =
+    "character varying"
+  $script:SchemaContract["quant2_fund_holdings"]["security_id"] =
+    "character varying"
+  $script:SchemaContract["quant2_news_items"]["id"] =
+    "character varying"
+  $script:SchemaContract["quant2_news_items"]["duplicate_of"] =
+    "character varying"
+  $script:SchemaContract["quant2_news_items"]["created_at"] =
+    "timestamp with time zone"
+  $script:SchemaContract["quant2_news_entity_links"]["id"] =
+    "character varying"
+  $script:SchemaContract["quant2_news_entity_links"]["evidence"] =
+    "text"
+  $script:SchemaContract["quant2_news_entity_links"]["confidence"] =
+    "numeric"
+  $script:SchemaContract["quant2_news_entity_links"]["exposure_weight"] =
+    "numeric"
+  $script:SchemaContract["quant2_news_fund_impacts"]["id"] =
+    "character varying"
+  $script:SchemaContract["quant2_news_fund_impacts"]["model_version"] =
+    "character varying"
+  $script:SchemaContract["quant2_funds"] = [ordered]@{
+    "code" = "character varying"; "name" = "character varying"
+    "fund_type" = "character varying"
+    "company" = "character varying"
+    "status" = "character varying"
+    "share_class" = "character varying"
+    "source" = "character varying"
+    "fetched_at" = "timestamp with time zone"
+    "quality_status" = "character varying" }
+  $script:SchemaContract["quant2_etfs"] = [ordered]@{
+    "code" = "character varying"; "name" = "character varying"
+    "source" = "character varying"
+    "fetched_at" = "timestamp with time zone"
+    "quality_status" = "character varying" }
+  $script:SchemaContract["quant2_indices"] = [ordered]@{
+    "code" = "character varying"; "name" = "character varying"
+    "source" = "character varying"
+    "fetched_at" = "timestamp with time zone"
+    "quality_status" = "character varying" }
+  $script:SchemaContract["quant2_data_sources"] = [ordered]@{
+    "name" = "character varying"; "enabled" = "boolean"
+    "configured" = "boolean"; "status" = "character varying"
+    "last_checked_at" = "timestamp with time zone"
+    "last_error" = "text" }
+  $script:SchemaContract["quant2_sync_runs"] = [ordered]@{
+    "job_type" = "character varying"
+    "provider" = "character varying"
+    "status" = "character varying"; "params" = "json"
+    "cursor" = "character varying"; "fetched" = "integer"
+    "inserted" = "integer"; "updated" = "integer"
+    "skipped" = "integer"; "invalid" = "integer"
+    "error" = "text"
+    "started_at" = "timestamp with time zone"
+    "finished_at" = "timestamp with time zone" }
+  $script:SchemaContract["quant2_news_sources"] = [ordered]@{
+    "source_id" = "character varying"
+    "provider_id" = "character varying"
+    "kind" = "character varying"; "enabled" = "boolean"
+    "status" = "character varying"
+    "last_success_at" = "timestamp with time zone"
+    "last_failure_at" = "timestamp with time zone"
+    "last_error" = "text" }
+  $script:SchemaContract["quant2_news_fetch_runs"] = [ordered]@{
+    "source_id" = "character varying"
+    "status" = "character varying"; "params" = "json"
+    "fetched" = "integer"; "retry_count" = "integer"
+    "inserted" = "integer"; "duplicates" = "integer"
+    "invalid" = "integer"; "failure_reason" = "text"
+    "error" = "text"
+    "started_at" = "timestamp with time zone"
+    "finished_at" = "timestamp with time zone" }
+}
+
 # Metric -> tables it reads. A metric runs only when every
 # dependency table passed discovery (present, typed as
 # contracted, SELECT privilege held).
@@ -158,6 +261,22 @@ $script:MetricDeps = [ordered]@{
   "B5-07" = @("quant2_news_entity_links", "quant2_news_items")
   "B5-08" = @("quant2_news_fund_impacts",
               "quant2_news_entity_links", "quant2_news_items")
+}
+if ($IncludeAssetLocation) {
+  $script:MetricDeps["B7-01"] = @(
+    "quant2_sync_runs", "quant2_data_sources")
+  $script:MetricDeps["B7-02"] = @("quant2_funds")
+  $script:MetricDeps["B7-03"] = @(
+    "quant2_etfs", "quant2_indices", "quant2_etf_daily",
+    "quant2_index_daily", "quant2_stock_daily",
+    "quant2_fund_nav")
+  $script:MetricDeps["B7-04"] = @("quant2_fund_holdings")
+  $script:MetricDeps["B7-05"] = @(
+    "quant2_news_sources", "quant2_news_fetch_runs",
+    "quant2_news_items", "quant2_news_entity_links",
+    "quant2_news_fund_impacts")
+  # B7-06 reads only catalogs; no table dependency.
+  $script:MetricDeps["B7-06"] = @()
 }
 
 # Whitelist metric SQL. Key naming drives classification:
@@ -344,6 +463,347 @@ SELECT 'METRIC|B5-08|total=' || count(*)
 ROLLBACK;
 "@
 
+if ($IncludeAssetLocation) {
+$script:MetricSql["B7-01"] = @"
+BEGIN TRANSACTION READ ONLY;
+SET LOCAL statement_timeout = '30s';
+SET LOCAL timezone = 'UTC';
+SELECT 'METRIC|B7-01|total=' || count(*)
+ || '|dist_job_sync_funds=' || count(*) FILTER (WHERE job_type = 'sync_funds')
+ || '|dist_job_sync_nav=' || count(*) FILTER (WHERE job_type = 'sync_nav')
+ || '|dist_job_nav_batch=' || count(*) FILTER (WHERE job_type = 'nav_batch')
+ || '|dist_job_sync_market=' || count(*) FILTER (WHERE job_type = 'sync_market')
+ || '|dist_job_sync_holdings=' || count(*) FILTER (WHERE job_type = 'sync_holdings')
+ || '|dist_job_other=' || count(*) FILTER (WHERE job_type NOT IN ('sync_funds','sync_nav','nav_batch','sync_market','sync_holdings'))
+ || '|dist_status_succeeded=' || count(*) FILTER (WHERE status = 'succeeded')
+ || '|dist_status_partial=' || count(*) FILTER (WHERE status = 'partial')
+ || '|dist_status_failed=' || count(*) FILTER (WHERE status = 'failed')
+ || '|dist_status_active=' || count(*) FILTER (WHERE status IN ('running','queued','paused'))
+ || '|dist_status_other=' || count(*) FILTER (WHERE status NOT IN ('succeeded','partial','failed','running','queued','paused'))
+ || '|dist_fetched_sum=' || COALESCE(sum(fetched), 0)
+ || '|dist_inserted_sum=' || COALESCE(sum(inserted), 0)
+ || '|dist_updated_sum=' || COALESCE(sum(updated), 0)
+ || '|dist_skipped_sum=' || COALESCE(sum(skipped), 0)
+ || '|dist_invalid_sum=' || COALESCE(sum(invalid), 0)
+ || '|dist_error_present=' || count(*) FILTER (WHERE error IS NOT NULL AND error <> '')
+ || '|dist_finished_null=' || count(*) FILTER (WHERE finished_at IS NULL)
+ || '|dist_params_nonempty=' || count(*) FILTER (WHERE params::jsonb <> '{}'::jsonb)
+ || '|dist_cursor_present=' || count(*) FILTER (WHERE cursor IS NOT NULL AND cursor <> '')
+ || '|anomaly_finished_before_started=' || count(*) FILTER (WHERE finished_at IS NOT NULL AND finished_at < started_at)
+ || '|anomaly_negative_counter=' || count(*) FILTER (WHERE fetched < 0 OR inserted < 0 OR updated < 0 OR skipped < 0 OR invalid < 0)
+ || '|anomaly_started_future=' || count(*) FILTER (WHERE started_at > now() + interval '5 minutes')
+ || '|dist_data_sources_total=' || (SELECT count(*) FROM quant2_data_sources)
+ || '|dist_data_sources_enabled=' || (SELECT count(*) FROM quant2_data_sources WHERE enabled)
+ || '|dist_data_sources_configured=' || (SELECT count(*) FROM quant2_data_sources WHERE configured)
+ || '|dist_data_sources_error_present=' || (SELECT count(*) FROM quant2_data_sources WHERE last_error IS NOT NULL AND last_error <> '')
+ FROM quant2_sync_runs;
+SELECT 'METRIC_DETAIL|B7-01|job_type=' || replace(replace(replace(job_type, '|', '/'), chr(10), ' '), chr(13), ' ')
+ || '|provider=' || replace(replace(replace(provider, '|', '/'), chr(10), ' '), chr(13), ' ')
+ || '|status=' || replace(replace(replace(status, '|', '/'), chr(10), ' '), chr(13), ' ')
+ || '|runs=' || count(*)
+ || '|fetched=' || COALESCE(sum(fetched), 0)
+ || '|inserted=' || COALESCE(sum(inserted), 0)
+ || '|updated=' || COALESCE(sum(updated), 0)
+ || '|skipped=' || COALESCE(sum(skipped), 0)
+ || '|invalid=' || COALESCE(sum(invalid), 0)
+ || '|error_present=' || count(*) FILTER (WHERE error IS NOT NULL AND error <> '')
+ || '|started_min_utc=' || COALESCE(to_char(min(started_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), 'NULL')
+ || '|started_max_utc=' || COALESCE(to_char(max(started_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), 'NULL')
+ || '|finished_max_utc=' || COALESCE(to_char(max(finished_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), 'NULL')
+ FROM quant2_sync_runs
+ GROUP BY job_type, provider, status
+ ORDER BY job_type, provider, status;
+SELECT 'METRIC_DETAIL|B7-01|data_source=' || replace(replace(replace(name, '|', '/'), chr(10), ' '), chr(13), ' ')
+ || '|enabled=' || enabled::text
+ || '|configured=' || configured::text
+ || '|status=' || replace(replace(replace(status, '|', '/'), chr(10), ' '), chr(13), ' ')
+ || '|last_checked_utc=' || COALESCE(to_char(last_checked_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), 'NULL')
+ || '|error_present=' || (last_error IS NOT NULL AND last_error <> '')::text
+ FROM quant2_data_sources
+ ORDER BY name;
+ROLLBACK;
+"@
+$script:MetricSql["B7-02"] = @"
+BEGIN TRANSACTION READ ONLY;
+SET LOCAL statement_timeout = '30s';
+SET LOCAL timezone = 'UTC';
+SELECT 'METRIC|B7-02|total=' || count(*)
+ || '|dist_distinct_code=' || count(DISTINCT code)
+ || '|dist_missing_name=' || count(*) FILTER (WHERE name IS NULL OR btrim(name) = '')
+ || '|dist_placeholder_name_eq_code=' || count(*) FILTER (WHERE btrim(name) = code)
+ || '|dist_source_count=' || count(DISTINCT source)
+ || '|dist_status_count=' || count(DISTINCT status)
+ || '|dist_quality_count=' || count(DISTINCT quality_status)
+ || '|dist_company_missing=' || count(*) FILTER (WHERE company IS NULL OR btrim(company) = '')
+ || '|dist_fund_type_missing=' || count(*) FILTER (WHERE fund_type IS NULL OR btrim(fund_type) = '')
+ || '|dist_share_class_missing=' || count(*) FILTER (WHERE share_class IS NULL OR btrim(share_class) = '')
+ || '|anomaly_code_not_six_digits=' || count(*) FILTER (WHERE code !~ '^[0-9]{6}$')
+ || '|anomaly_fetched_future=' || count(*) FILTER (WHERE fetched_at > now() + interval '5 minutes')
+ FROM quant2_funds;
+SELECT 'METRIC_DETAIL|B7-02|code_set_count=' || count(*)
+ || '|code_set_md5=' || md5(COALESCE(string_agg(code, chr(10) ORDER BY code), 'EMPTY'))
+ || '|code_min=' || COALESCE(replace(replace(replace(min(code), '|', '/'), chr(10), ' '), chr(13), ' '), 'NULL')
+ || '|code_max=' || COALESCE(replace(replace(replace(max(code), '|', '/'), chr(10), ' '), chr(13), ' '), 'NULL')
+ || '|fetched_min_utc=' || COALESCE(to_char(min(fetched_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), 'NULL')
+ || '|fetched_max_utc=' || COALESCE(to_char(max(fetched_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), 'NULL')
+ FROM quant2_funds;
+SELECT 'METRIC_DETAIL|B7-02|source=' || replace(replace(replace(source, '|', '/'), chr(10), ' '), chr(13), ' ')
+ || '|status=' || replace(replace(replace(status, '|', '/'), chr(10), ' '), chr(13), ' ')
+ || '|quality_status=' || replace(replace(replace(quality_status, '|', '/'), chr(10), ' '), chr(13), ' ')
+ || '|total=' || count(*)
+ || '|fetched_max_utc=' || COALESCE(to_char(max(fetched_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), 'NULL')
+ FROM quant2_funds
+ GROUP BY source, status, quality_status
+ ORDER BY source, status, quality_status;
+ROLLBACK;
+"@
+$script:MetricSql["B7-03"] = @"
+BEGIN TRANSACTION READ ONLY;
+SET LOCAL statement_timeout = '30s';
+SET LOCAL timezone = 'UTC';
+SELECT 'METRIC|B7-03|total=' || ((SELECT count(*) FROM quant2_etf_daily) + (SELECT count(*) FROM quant2_index_daily) + (SELECT count(*) FROM quant2_stock_daily) + (SELECT count(*) FROM quant2_fund_nav))
+ || '|dist_etf_profiles=' || (SELECT count(*) FROM quant2_etfs)
+ || '|dist_index_profiles=' || (SELECT count(*) FROM quant2_indices)
+ || '|dist_etf_daily=' || (SELECT count(*) FROM quant2_etf_daily)
+ || '|dist_index_daily=' || (SELECT count(*) FROM quant2_index_daily)
+ || '|dist_stock_daily=' || (SELECT count(*) FROM quant2_stock_daily)
+ || '|dist_fund_nav=' || (SELECT count(*) FROM quant2_fund_nav)
+ || '|dist_etf_daily_entities=' || (SELECT count(DISTINCT etf_code) FROM quant2_etf_daily)
+ || '|dist_index_daily_entities=' || (SELECT count(DISTINCT index_code) FROM quant2_index_daily)
+ || '|dist_stock_daily_entities=' || (SELECT count(DISTINCT symbol) FROM quant2_stock_daily)
+ || '|dist_fund_nav_entities=' || (SELECT count(DISTINCT fund_code) FROM quant2_fund_nav)
+ || '|dist_etf_placeholder_profiles=' || (SELECT count(*) FROM quant2_etfs WHERE btrim(name) = code)
+ || '|dist_index_placeholder_profiles=' || (SELECT count(*) FROM quant2_indices WHERE btrim(name) = code)
+ || '|anomaly_fetched_future=' || ((SELECT count(*) FROM quant2_etf_daily WHERE fetched_at > now() + interval '5 minutes') + (SELECT count(*) FROM quant2_index_daily WHERE fetched_at > now() + interval '5 minutes') + (SELECT count(*) FROM quant2_stock_daily WHERE fetched_at > now() + interval '5 minutes') + (SELECT count(*) FROM quant2_fund_nav WHERE fetched_at > now() + interval '5 minutes'));
+SELECT 'METRIC_DETAIL|B7-03|table=quant2_fund_nav|total=' || count(*)
+ || '|entities=' || count(DISTINCT fund_code)
+ || '|date_min=' || COALESCE(min(nav_date)::text, 'NULL')
+ || '|date_max=' || COALESCE(max(nav_date)::text, 'NULL')
+ || '|fetched_max_utc=' || COALESCE(to_char(max(fetched_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), 'NULL')
+ FROM quant2_fund_nav
+UNION ALL
+SELECT 'METRIC_DETAIL|B7-03|table=quant2_etf_daily|total=' || count(*)
+ || '|entities=' || count(DISTINCT etf_code)
+ || '|date_min=' || COALESCE(min(trade_date)::text, 'NULL')
+ || '|date_max=' || COALESCE(max(trade_date)::text, 'NULL')
+ || '|fetched_max_utc=' || COALESCE(to_char(max(fetched_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), 'NULL')
+ FROM quant2_etf_daily
+UNION ALL
+SELECT 'METRIC_DETAIL|B7-03|table=quant2_index_daily|total=' || count(*)
+ || '|entities=' || count(DISTINCT index_code)
+ || '|date_min=' || COALESCE(min(trade_date)::text, 'NULL')
+ || '|date_max=' || COALESCE(max(trade_date)::text, 'NULL')
+ || '|fetched_max_utc=' || COALESCE(to_char(max(fetched_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), 'NULL')
+ FROM quant2_index_daily
+UNION ALL
+SELECT 'METRIC_DETAIL|B7-03|table=quant2_stock_daily|total=' || count(*)
+ || '|entities=' || count(DISTINCT symbol)
+ || '|date_min=' || COALESCE(min(trade_date)::text, 'NULL')
+ || '|date_max=' || COALESCE(max(trade_date)::text, 'NULL')
+ || '|fetched_max_utc=' || COALESCE(to_char(max(fetched_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), 'NULL')
+ FROM quant2_stock_daily;
+ROLLBACK;
+"@
+$script:MetricSql["B7-04"] = @"
+BEGIN TRANSACTION READ ONLY;
+SET LOCAL statement_timeout = '30s';
+SET LOCAL timezone = 'UTC';
+SELECT 'METRIC|B7-04|total=' || count(*)
+ || '|dist_fund_count=' || count(DISTINCT fund_code)
+ || '|dist_report_period_count=' || count(DISTINCT report_period)
+ || '|dist_security_count=' || count(DISTINCT security_id)
+ || '|dist_source_count=' || count(DISTINCT source)
+ || '|dist_market_count=' || count(DISTINCT market)
+ || '|dist_disclosed_null=' || count(*) FILTER (WHERE disclosed_on IS NULL)
+ || '|dist_disclosed_nonnull=' || count(*) FILTER (WHERE disclosed_on IS NOT NULL)
+ || '|anomaly_fetched_future=' || count(*) FILTER (WHERE fetched_at > now() + interval '5 minutes')
+ FROM quant2_fund_holdings;
+SELECT 'METRIC_DETAIL|B7-04|fetched_min_utc=' || COALESCE(to_char(min(fetched_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), 'NULL')
+ || '|fetched_max_utc=' || COALESCE(to_char(max(fetched_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), 'NULL')
+ || '|disclosed_min=' || COALESCE(min(disclosed_on)::text, 'NULL')
+ || '|disclosed_max=' || COALESCE(max(disclosed_on)::text, 'NULL')
+ FROM quant2_fund_holdings;
+SELECT 'METRIC_DETAIL|B7-04|fund_code=' || replace(replace(replace(fund_code, '|', '/'), chr(10), ' '), chr(13), ' ')
+ || '|report_period=' || replace(replace(replace(report_period, '|', '/'), chr(10), ' '), chr(13), ' ')
+ || '|source=' || replace(replace(replace(source, '|', '/'), chr(10), ' '), chr(13), ' ')
+ || '|total=' || count(*)
+ || '|disclosed_null=' || count(*) FILTER (WHERE disclosed_on IS NULL)
+ || '|fetched_max_utc=' || COALESCE(to_char(max(fetched_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), 'NULL')
+ FROM quant2_fund_holdings
+ GROUP BY fund_code, report_period, source
+ ORDER BY fund_code, report_period, source;
+ROLLBACK;
+"@
+$script:MetricSql["B7-05"] = @"
+BEGIN TRANSACTION READ ONLY;
+SET LOCAL statement_timeout = '30s';
+SET LOCAL timezone = 'UTC';
+SELECT 'METRIC|B7-05|total=' || (SELECT count(*) FROM quant2_news_items)
+ || '|dist_news_sources=' || (SELECT count(*) FROM quant2_news_sources)
+ || '|dist_news_sources_enabled=' || (SELECT count(*) FROM quant2_news_sources WHERE enabled)
+ || '|dist_news_fetch_runs=' || (SELECT count(*) FROM quant2_news_fetch_runs)
+ || '|dist_news_fetch_fetched_sum=' || (SELECT COALESCE(sum(fetched), 0) FROM quant2_news_fetch_runs)
+ || '|dist_news_fetch_inserted_sum=' || (SELECT COALESCE(sum(inserted), 0) FROM quant2_news_fetch_runs)
+ || '|dist_news_fetch_duplicates_sum=' || (SELECT COALESCE(sum(duplicates), 0) FROM quant2_news_fetch_runs)
+ || '|dist_news_fetch_invalid_sum=' || (SELECT COALESCE(sum(invalid), 0) FROM quant2_news_fetch_runs)
+ || '|dist_news_fetch_error_present=' || (SELECT count(*) FROM quant2_news_fetch_runs WHERE (error IS NOT NULL AND error <> '') OR (failure_reason IS NOT NULL AND failure_reason <> ''))
+ || '|dist_news_duplicate_items=' || (SELECT count(*) FROM quant2_news_items WHERE duplicate_of IS NOT NULL)
+ || '|dist_links_total=' || (SELECT count(*) FROM quant2_news_entity_links)
+ || '|dist_fund_links=' || (SELECT count(*) FROM quant2_news_entity_links WHERE entity_type = 'fund')
+ || '|dist_holds_links=' || (SELECT count(*) FROM quant2_news_entity_links WHERE entity_type = 'fund' AND relation_type = 'holds_mentioned_company')
+ || '|dist_holds_links_nonduplicate_news=' || (SELECT count(*) FROM quant2_news_entity_links l JOIN quant2_news_items i ON i.id = l.news_id WHERE l.entity_type = 'fund' AND l.relation_type = 'holds_mentioned_company' AND i.duplicate_of IS NULL)
+ || '|dist_holds_candidate_pairs=' || (SELECT count(*) FROM (SELECT DISTINCT l.news_id, l.entity_id FROM quant2_news_entity_links l JOIN quant2_news_items i ON i.id = l.news_id WHERE l.entity_type = 'fund' AND l.relation_type = 'holds_mentioned_company' AND i.duplicate_of IS NULL) pairs)
+ || '|dist_holds_disclosed_basis=' || (SELECT count(*) FROM quant2_news_entity_links WHERE entity_type = 'fund' AND relation_type = 'holds_mentioned_company' AND available_at_basis = 'disclosed_on')
+ || '|dist_holds_ambiguous_evidence=' || (SELECT count(*) FROM quant2_news_entity_links WHERE entity_type = 'fund' AND relation_type = 'holds_mentioned_company' AND evidence LIKE '%AMBIGUOUS%')
+ || '|dist_holds_unknown_market_evidence=' || (SELECT count(*) FROM quant2_news_entity_links WHERE entity_type = 'fund' AND relation_type = 'holds_mentioned_company' AND (evidence LIKE '%market UNKNOWN%' OR evidence LIKE '%UNKNOWN (legacy%' OR evidence LIKE '%(UNKNOWN:%'))
+ || '|dist_holds_eligible_candidates=' || (SELECT count(*) FROM quant2_news_entity_links l JOIN quant2_news_items i ON i.id = l.news_id WHERE l.entity_type = 'fund' AND l.relation_type = 'holds_mentioned_company' AND i.duplicate_of IS NULL AND l.available_at_basis = 'disclosed_on' AND COALESCE(l.evidence, '') NOT LIKE '%AMBIGUOUS%' AND COALESCE(l.evidence, '') NOT LIKE '%market UNKNOWN%' AND COALESCE(l.evidence, '') NOT LIKE '%UNKNOWN (legacy%' AND COALESCE(l.evidence, '') NOT LIKE '%(UNKNOWN:%')
+ || '|dist_impacts_total=' || (SELECT count(*) FROM quant2_news_fund_impacts)
+ || '|anomaly_fetch_finished_before_started=' || (SELECT count(*) FROM quant2_news_fetch_runs WHERE finished_at IS NOT NULL AND finished_at < started_at)
+ || '|anomaly_fetch_negative_counter=' || (SELECT count(*) FROM quant2_news_fetch_runs WHERE fetched < 0 OR retry_count < 0 OR inserted < 0 OR duplicates < 0 OR invalid < 0);
+SELECT 'METRIC_DETAIL|B7-05|news_fetched_min_utc=' || COALESCE(to_char(min(fetched_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), 'NULL')
+ || '|news_fetched_max_utc=' || COALESCE(to_char(max(fetched_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), 'NULL')
+ || '|news_published_min_utc=' || COALESCE(to_char(min(published_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), 'NULL')
+ || '|news_published_max_utc=' || COALESCE(to_char(max(published_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), 'NULL')
+ || '|news_available_min_utc=' || COALESCE(to_char(min(available_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), 'NULL')
+ || '|news_available_max_utc=' || COALESCE(to_char(max(available_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), 'NULL')
+ || '|news_created_min_utc=' || COALESCE(to_char(min(created_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), 'NULL')
+ || '|news_created_max_utc=' || COALESCE(to_char(max(created_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), 'NULL')
+ FROM quant2_news_items;
+SELECT 'METRIC_DETAIL|B7-05|fetch_source_id=' || replace(replace(replace(source_id, '|', '/'), chr(10), ' '), chr(13), ' ')
+ || '|fetch_status=' || replace(replace(replace(status, '|', '/'), chr(10), ' '), chr(13), ' ')
+ || '|runs=' || count(*)
+ || '|fetched=' || COALESCE(sum(fetched), 0)
+ || '|inserted=' || COALESCE(sum(inserted), 0)
+ || '|duplicates=' || COALESCE(sum(duplicates), 0)
+ || '|invalid=' || COALESCE(sum(invalid), 0)
+ || '|error_present=' || count(*) FILTER (WHERE (error IS NOT NULL AND error <> '') OR (failure_reason IS NOT NULL AND failure_reason <> ''))
+ || '|started_min_utc=' || COALESCE(to_char(min(started_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), 'NULL')
+ || '|started_max_utc=' || COALESCE(to_char(max(started_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), 'NULL')
+ FROM quant2_news_fetch_runs
+ GROUP BY source_id, status
+ ORDER BY source_id, status;
+ROLLBACK;
+"@
+$script:MetricSql["B7-06"] = @"
+BEGIN TRANSACTION READ ONLY;
+SET LOCAL statement_timeout = '30s';
+SET LOCAL timezone = 'UTC';
+WITH expected(table_name) AS (VALUES
+ ('alembic_version'), ('users'), ('user_sessions'),
+ ('accounts'), ('funds'), ('daily_quotes'),
+ ('holding_entries'), ('quant_model_versions'),
+ ('quant_jobs'), ('quant_forecasts'),
+ ('benchmark_observations'), ('quant2_data_quality'),
+ ('quant2_data_sources'), ('quant2_etfs'),
+ ('quant2_funds'), ('quant2_indices'),
+ ('quant2_sync_runs'), ('quant2_etf_daily'),
+ ('quant2_fund_holdings'), ('quant2_fund_nav'),
+ ('quant2_index_daily'), ('quant2_screening_configs'),
+ ('quant2_screening_runs'), ('quant2_fund_factor_snapshots'),
+ ('quant2_fund_screening_results'),
+ ('quant2_fund_confidence_snapshots'),
+ ('quant2_factor_stability_runs'), ('quant2_validation_runs'),
+ ('quant2_factor_experiments'), ('quant2_factor_registry'),
+ ('quant2_factor_ic_results'),
+ ('quant2_factor_correlation_runs'),
+ ('quant2_factor_ablation_runs'),
+ ('quant2_market_data_providers'), ('quant2_stock_daily'),
+ ('quant2_news_sources'), ('quant2_news_fetch_runs'),
+ ('quant2_news_items'), ('quant2_news_events'),
+ ('quant2_news_sentiment_snapshots'),
+ ('quant2_news_entity_links'), ('quant2_news_fund_impacts')),
+actual AS (
+ SELECT c.relname AS table_name,
+        c.reltuples::bigint AS estimated_rows,
+        pg_total_relation_size(c.oid) AS total_bytes
+ FROM pg_class c
+ JOIN pg_namespace n ON n.oid = c.relnamespace
+ WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p'))
+SELECT 'METRIC|B7-06|total=' || (SELECT count(*) FROM actual)
+ || '|dist_expected_0011_tables=' || (SELECT count(*) FROM expected)
+ || '|dist_expected_present=' || (SELECT count(*) FROM expected e JOIN actual a ON a.table_name = e.table_name)
+ || '|dist_quant2_tables=' || (SELECT count(*) FROM actual WHERE table_name LIKE 'quant2\_%')
+ || '|dist_calendar_tables_present=' || (SELECT count(*) FROM actual WHERE table_name IN ('quant2_calendar_snapshots','quant2_trading_calendar'))
+ || '|dist_version_tables_present=' || (SELECT count(*) FROM actual WHERE table_name LIKE '%\_versions')
+ || '|dist_total_bytes=' || (SELECT COALESCE(sum(total_bytes), 0) FROM actual)
+ || '|anomaly_unexpected_table=' || (SELECT count(*) FROM actual a LEFT JOIN expected e ON e.table_name = a.table_name WHERE e.table_name IS NULL)
+ || '|anomaly_missing_expected_table=' || (SELECT count(*) FROM expected e LEFT JOIN actual a ON a.table_name = e.table_name WHERE a.table_name IS NULL);
+WITH expected(table_name) AS (VALUES
+ ('alembic_version'), ('users'), ('user_sessions'),
+ ('accounts'), ('funds'), ('daily_quotes'),
+ ('holding_entries'), ('quant_model_versions'),
+ ('quant_jobs'), ('quant_forecasts'),
+ ('benchmark_observations'), ('quant2_data_quality'),
+ ('quant2_data_sources'), ('quant2_etfs'),
+ ('quant2_funds'), ('quant2_indices'),
+ ('quant2_sync_runs'), ('quant2_etf_daily'),
+ ('quant2_fund_holdings'), ('quant2_fund_nav'),
+ ('quant2_index_daily'), ('quant2_screening_configs'),
+ ('quant2_screening_runs'), ('quant2_fund_factor_snapshots'),
+ ('quant2_fund_screening_results'),
+ ('quant2_fund_confidence_snapshots'),
+ ('quant2_factor_stability_runs'), ('quant2_validation_runs'),
+ ('quant2_factor_experiments'), ('quant2_factor_registry'),
+ ('quant2_factor_ic_results'),
+ ('quant2_factor_correlation_runs'),
+ ('quant2_factor_ablation_runs'),
+ ('quant2_market_data_providers'), ('quant2_stock_daily'),
+ ('quant2_news_sources'), ('quant2_news_fetch_runs'),
+ ('quant2_news_items'), ('quant2_news_events'),
+ ('quant2_news_sentiment_snapshots'),
+ ('quant2_news_entity_links'), ('quant2_news_fund_impacts')),
+actual AS (
+ SELECT c.relname AS table_name,
+        c.reltuples::bigint AS estimated_rows,
+        pg_total_relation_size(c.oid) AS total_bytes
+ FROM pg_class c
+ JOIN pg_namespace n ON n.oid = c.relnamespace
+ WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p'))
+SELECT 'METRIC_DETAIL|B7-06|table=' || replace(replace(replace(a.table_name, '|', '/'), chr(10), ' '), chr(13), ' ')
+ || '|expected_0011=' || (e.table_name IS NOT NULL)::text
+ || '|estimated_rows=' || a.estimated_rows
+ || '|total_bytes=' || a.total_bytes
+ FROM actual a
+ LEFT JOIN expected e ON e.table_name = a.table_name
+ ORDER BY a.table_name;
+WITH expected(table_name) AS (VALUES
+ ('alembic_version'), ('users'), ('user_sessions'),
+ ('accounts'), ('funds'), ('daily_quotes'),
+ ('holding_entries'), ('quant_model_versions'),
+ ('quant_jobs'), ('quant_forecasts'),
+ ('benchmark_observations'), ('quant2_data_quality'),
+ ('quant2_data_sources'), ('quant2_etfs'),
+ ('quant2_funds'), ('quant2_indices'),
+ ('quant2_sync_runs'), ('quant2_etf_daily'),
+ ('quant2_fund_holdings'), ('quant2_fund_nav'),
+ ('quant2_index_daily'), ('quant2_screening_configs'),
+ ('quant2_screening_runs'), ('quant2_fund_factor_snapshots'),
+ ('quant2_fund_screening_results'),
+ ('quant2_fund_confidence_snapshots'),
+ ('quant2_factor_stability_runs'), ('quant2_validation_runs'),
+ ('quant2_factor_experiments'), ('quant2_factor_registry'),
+ ('quant2_factor_ic_results'),
+ ('quant2_factor_correlation_runs'),
+ ('quant2_factor_ablation_runs'),
+ ('quant2_market_data_providers'), ('quant2_stock_daily'),
+ ('quant2_news_sources'), ('quant2_news_fetch_runs'),
+ ('quant2_news_items'), ('quant2_news_events'),
+ ('quant2_news_sentiment_snapshots'),
+ ('quant2_news_entity_links'), ('quant2_news_fund_impacts')),
+actual AS (
+ SELECT c.relname AS table_name
+ FROM pg_class c
+ JOIN pg_namespace n ON n.oid = c.relnamespace
+ WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p'))
+SELECT 'METRIC_DETAIL|B7-06|missing_expected_table=' || e.table_name
+ FROM expected e
+ LEFT JOIN actual a ON a.table_name = e.table_name
+ WHERE a.table_name IS NULL
+ ORDER BY e.table_name;
+ROLLBACK;
+"@
+}
+
 if (-not $ProjectDir) {
   $ProjectDir = Join-Path $env:USERPROFILE "lianghua-s023-review"
 }
@@ -371,6 +831,9 @@ function Finish-Early($Status, $Reason) {
   Log-Line ("B5B6_AUDIT_STATUS=" + $Status)
   if ($Reason) { Log-Line ("reason=" + $Reason) }
   Log-Line "metrics=NOT_RUN b6_capability=BLOCKED"
+  if ($IncludeAssetLocation) {
+    Log-Line "B7_ASSET_LOCATION_SUMMARY=NOT_RUN"
+  }
   Log-Line "B5B6_AUDIT_SUMMARY=PARTIAL"
   Log-Line ("log=" + $Log)
   exit 2
@@ -599,6 +1062,8 @@ Log-Line ("expected_project=" + $ComposeProject +
 Log-Line ("expected_database=" + $ExpectedDatabase +
           " expected_user=" + $ExpectedUser)
 Log-Line ("expected_alembic=" + $ExpectedAlembic)
+Log-Line ("asset_location_included=" +
+  $IncludeAssetLocation.IsPresent.ToString().ToLowerInvariant())
 if ($ExpectedAlembic -ne "0011_quant2_s023e") {
   Finish-Early "VERSION_MISMATCH" `
     "b5b6_contract_is_0011_only_do_not_migrate_from_this_script"
@@ -982,6 +1447,20 @@ if ($allObserved) {
   Log-Line "B5B6_AUDIT_SUMMARY=OBSERVED_COMPLETE"
 } else {
   Log-Line "B5B6_AUDIT_SUMMARY=PARTIAL"
+}
+if ($IncludeAssetLocation) {
+  $b7Observed = $true
+  foreach ($metricId in @("B7-01", "B7-02", "B7-03",
+                          "B7-04", "B7-05", "B7-06")) {
+    if ($script:MetricStatus[$metricId] -ne "OBSERVED") {
+      $b7Observed = $false
+    }
+  }
+  if ($b7Observed) {
+    Log-Line "B7_ASSET_LOCATION_SUMMARY=OBSERVED"
+  } else {
+    Log-Line "B7_ASSET_LOCATION_SUMMARY=PARTIAL"
+  }
 }
 Log-Line ("note=exit_0_means_audit_completed_cleanly_" +
   "not_b5b6_pass|no_data_and_blocked_are_defined_states")

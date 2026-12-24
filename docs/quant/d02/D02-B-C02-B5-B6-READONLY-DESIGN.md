@@ -372,3 +372,29 @@ checkout/reset。
 acceptance 原件、B6 迁移与权威准入决策、R1–R6 裁决、
 本轮候选 PS5.1 SelfTest 重跑（脚本已变更，NOT_RUN）、真实业务库 B5/B6 执行批准（NOT_RUN）、本轮候选独立复审、列可空性/约束发现（NOT_EVALUATED）。
 总体 CONDITIONAL_PASS，B5/B6 NOT_RUN，门禁不变。
+
+## 8. B7 资产定位扩展（2026-12-24 续作）
+
+B5/B6 已在候选 `01ac4be` 上完成真实业务库只读审计并
+归档为 PARTIAL（归档提交 `1cbdc72`）。为解释空表机制，
+同一审计脚本新增可选开关 `-IncludeAssetLocation`：
+不带开关时不发现 B7 表、不运行 B7 指标，B5/B6 语义
+不变；带开关时增加 B7-01 至 B7-06（同步运行历史与
+数据源状态、基金档案与 `code_set_md5`、市场/净值空表
+机制、持仓分布、新闻抓取与 impact 候选机制、0011
+42 张预期表与 public 表清单对照）。B7 只输出聚合与
+存在性计数，不输出 error/failure_reason 原文、params
+JSON、新闻标题/URL/raw 或任何凭据字段；历史 failed
+sync 与空表是分布/NO_DATA，不是质量判定。未知表、
+缺失预期表、负计数、finished 早于 started 等内部
+不一致记 anomaly 并使退出码为 2，已完成观测保留。
+
+新候选的 SelfTest 为 21 场景、静态检查 33 项；旧
+18/18 与 29/29 是 `01ac4be` 的历史证据，不转移到
+新脚本。真实业务库 B7 运行仍为 **NOT_RUN**，须先经
+独立复审、所有者在新候选上重跑 PS5.1 SelfTest，并
+明确批准只读查询后，按 §6.1 同一隔离合同仅在审计
+命令末尾追加 `-IncludeAssetLocation`。VM 历史资产
+盘点与 B7 判读矩阵见
+`D02-B-C02-B7-ASSET-LOCATION-AUDIT.md`。总体仍
+CONDITIONAL_PASS / PARTIAL，B6 BLOCKED，门禁不变。
