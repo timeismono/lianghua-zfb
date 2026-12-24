@@ -244,4 +244,4 @@ def test_c02r2a_script_nodes_contract():
     from tests.test_quant2_d02bc02_r1_calendar import _script_text
     s = _script_text()
     assert "test_quant2_d02bc02_r2a_calendar.py" in s
-    assert "exactly 224 required" in s
+    assert "exactly 231 required" in s

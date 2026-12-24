@@ -2231,3 +2231,41 @@ class Quant2QualityAdjudication(Base):
                         name="ck_q2_quality_adj_never_formal"),
         Index("ix_q2_quality_adj_pit", "issue_id", "available_at"),
     )
+
+
+# --- C04 historical PIT first-observation registry (additive) ---
+class Quant2ObservationLog(Base):
+    """Append-only first-observation registry (C04).
+
+    first_observed_at is the trusted server clock at registration;
+    claimed published/available times are stored separately and
+    never backfill it. Effective availability is never earlier
+    than first_observed_at. Same (domain, entity, hash) re-observed
+    is idempotent: the original row (and its earlier
+    first_observed_at) stands.
+    """
+    __tablename__ = "quant2_observation_log"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    domain: Mapped[str] = mapped_column(String(40), nullable=False)
+    entity_key: Mapped[str] = mapped_column(String(120), nullable=False)
+    content_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    source: Mapped[str] = mapped_column(String(80), nullable=False)
+    first_observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    claimed_published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    claimed_available_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    prev_observation_id: Mapped[str | None] = mapped_column(
+        ForeignKey("quant2_observation_log.id", ondelete="RESTRICT"), nullable=True)
+    change_kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    diff_summary: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    __table_args__ = (
+        UniqueConstraint("domain", "entity_key", "content_hash", name="uq_q2_obs_domain_entity_hash"),
+        Index("ix_q2_obs_pit", "domain", "entity_key", "first_observed_at"),
+        Index("ix_quant2_observation_log_prev", "prev_observation_id"),
+        CheckConstraint("domain IN ('fund_nav','calendar','fund_policy','fund_profile','holdings','news','index','etf','stock','corporate_action','other')", name="ck_q2_obs_domain"),
+        CheckConstraint("length(content_hash) = 64", name="ck_q2_obs_hash"),
+        CheckConstraint("length(trim(entity_key)) > 0", name="ck_q2_obs_entity"),
+        CheckConstraint("length(trim(source)) > 0", name="ck_q2_obs_source"),
+        CheckConstraint("change_kind IN ('NEW','CHANGED')", name="ck_q2_obs_change_kind"),
+        CheckConstraint("claimed_available_at IS NULL OR claimed_available_at <= first_observed_at", name="ck_q2_obs_claimed_not_future"),
+    )

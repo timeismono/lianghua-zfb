@@ -88,8 +88,11 @@ CROSS_SOURCE_VERIFIED/FORMAL_RESEARCH/A03_ML/实盘=BLOCKED。
   修订政策缺口），79 格维持 PENDING_VERIFICATION，
   VERIFIED 仍 0。R6 重试补录 110017（录入 10/16），
   005215/南方净值接口仍 BLOCKED。
-- C04 历史 PIT：首次可观察时间持续记录机制上线观察，
-  不倒填历史。
+- C04 历史 PIT：首次观察登记机制已实施（0027
+  quant2_observation_log，服务端时钟、append-only、
+  claimed 时间单独存永不回填、重复观察幂等、版本链；
+  Docker 节点 224→231）。待采集链接入后持续观察积累，
+  历史不倒填，HISTORICAL_PIT 仍 PARTIAL。
 - S02.3 封存与人工标签 0/260（人工，AI 不得代标）。
 
 ### P1 数据扩展
