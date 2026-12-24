@@ -1,7 +1,7 @@
 # D02-B-C02 B7 资产定位只读审计（设计与 VM 盘点）
 
 日期：2026-12-24
-状态：**PARTIAL / B7 真实业务库 NOT_RUN**
+状态：**PARTIAL / B7 真实业务库已运行（2026-12-24，退出码 0，汇总 PARTIAL）**
 基线：B5/B6 审计候选 `01ac4befc75a38853bb019cc19a19e3a532c153c`，
 归档提交 `1cbdc7295b390c4b87e58b7010e17fd33dc1c1c7`。
 本文件不替代 B5/B6 归档，不解除任何门禁。
@@ -91,16 +91,22 @@ anomaly 时为 PARTIAL。B5B6 汇总仍为 PARTIAL
 - PowerShell SelfTest 新增 3 个场景（asset_location_clean、
   asset_location_missing_sync_table、
   asset_location_partial_failure），共 21 场景、静态
-  检查 33 项；默认场景断言不出现 B7 行。Windows
-  PS5.1 执行在本环境 **NOT_RUN**（无 PowerShell/
-  Docker），旧 18/18、29/29 证据不转移到新脚本。
-- 真实业务库 B7：**NOT_RUN**。运行前须独立复审、
-  所有者在新候选上重跑 PS5.1 SelfTest 21/21 +
-  静态 33/33，并明确批准只读查询；命令与隔离合同
-  见 `D02-B-C02-B5-B6-READONLY-DESIGN.md` §6.1 与
-  §8，审计命令末尾追加 `-IncludeAssetLocation`，
-  其余参数不变。日志原件与 SHA256 回传归档后，
-  才登记机制结论。
+  检查 33 项；默认场景断言不出现 B7 行。旧 18/18、
+  29/29 证据不转移到新脚本。2026-12-24 所有者批准
+  SSH+Tailscale 后，开发代理经 SSH 在所有者 PC
+  PS5.1.26100.10248 上实机运行：候选
+  `ec77d723ec44249b6e5ebde9b5c740134e198fa7`，
+  `SELFTEST_RESULT=PASS scenarios=21 passed=21
+  failed=0 static_checks=33 static_failed=0`，退出码 0。
+- 真实业务库 B7：**已运行**（2026-12-24 19:42，
+  同一候选、同一隔离合同加 `-IncludeAssetLocation`，
+  容器 `lianghua-s023-db-1` running、Alembic
+  `0011_quant2_s023e`、全程只读事务）。退出码 0，
+  `B5B6_AUDIT_SUMMARY=PARTIAL`、
+  `B7_ASSET_LOCATION_SUMMARY=PARTIAL`，B6-02 BLOCKED。
+  日志原件 SHA256
+  `a9e58922fb6d8c2ff17f59a30da2d2f3933628c65ee126feaf8f10da7d641ba6`。
+  机制结论见 §6。
 
 ## 5. 停止条件与门禁
 
@@ -113,3 +119,42 @@ PARTIAL，AUTHORITATIVE_CALENDAR 仍 UNKNOWN，
 CROSS_SOURCE_VERIFIED / FORMAL_RESEARCH / A03_ML /
 实盘仍 BLOCKED；Qlib/Chronos 权重 0。总体
 CONDITIONAL_PASS，B7 观测不扩大研究许可。
+
+## 6. 真实业务库 B7 机制结论（2026-12-24）
+
+- B7-01 OBSERVED：同步运行共 9 次。`sync_funds`
+  1 次成功（2026-12-17，fetched/inserted 30,915）；
+  `sync_holdings` 6 次成功（fetched 902、inserted
+  268、updated 45、skipped 589）；`sync_market`
+  2 次失败（fetched/inserted 均为 0，error 存在）；
+  `sync_nav`/`nav_batch` 0 次记录。判读：净值在本库
+  从未尝试同步，不是写入后丢失；ETF/指数日线是
+  尝试过但全部失败。`quant2_data_sources` 为 0 行。
+- B7-02 OBSERVED：档案 30,915 只、代码不重复、
+  无缺名/占位名、六位代码全部合格；
+  `code_set_md5=4bcfc48dcf04eee7bb9f3b31e4d36f68`，
+  代码范围 000001–970205，fetched 集中于
+  2026-12-17。company 全缺、fund_type 缺 107、
+  share_class 缺 7,495。差 12 只仍 UNKNOWN（隔离侧
+  代码集合证据缺失）。
+- B7-03 NO_DATA：ETF 档案 1 条且为占位、指数档案
+  0 条；净值/ETF/指数/股票日线均为 0 行。
+- B7-04 OBSERVED：持仓 268 行全部来自一只基金
+  `012650`、7 个报告期、177 只证券，
+  `disclosed_on` 全部为空——披露日期完整性缺口
+  确认存在，不得用 report_period/fetched_at 替代。
+- B7-05 OBSERVED：新闻 40 条、holds 链接 30 条，
+  但 `disclosed_on` basis 为 0、eligible 候选 0、
+  impacts 0。判读：impacts=0 是因为 eligible 条件
+  从未成立，不是计算未触发；新闻抓取 8 次
+  （5 COMPLETED 插入 40、3 FAILED）。
+- B7-06 OBSERVED：public 表 42 张，与 0011 预期
+  42 张完全一致，未知表 0、缺失 0、日历表 0、
+  版本表 1；`estimated_rows=-1` 为未 ANALYZE
+  哨兵，不是负资产。
+
+以上观测不扩大研究许可：覆盖仍 PARTIAL，
+AUTHORITATIVE_CALENDAR 仍 UNKNOWN，B6-02 仍
+BLOCKED，正式研究/跨源 VERIFIED/A03/实盘仍
+BLOCKED。下一步裁决项不变：R1–R6、R5 迁移与
+R6 抽样批准、S02.3 正式封存与人工标签。

@@ -391,10 +391,13 @@ sync 与空表是分布/NO_DATA，不是质量判定。未知表、
 
 新候选的 SelfTest 为 21 场景、静态检查 33 项；旧
 18/18 与 29/29 是 `01ac4be` 的历史证据，不转移到
-新脚本。真实业务库 B7 运行仍为 **NOT_RUN**，须先经
-独立复审、所有者在新候选上重跑 PS5.1 SelfTest，并
-明确批准只读查询后，按 §6.1 同一隔离合同仅在审计
-命令末尾追加 `-IncludeAssetLocation`。VM 历史资产
-盘点与 B7 判读矩阵见
-`D02-B-C02-B7-ASSET-LOCATION-AUDIT.md`。总体仍
+新脚本。2026-12-24 所有者批准 SSH+Tailscale 后，
+开发代理在所有者 PC PS5.1 上实机运行 SelfTest
+21/21 + 静态 33/33 通过，并按 §6.1 同一隔离合同
+加 `-IncludeAssetLocation` 完成真实业务库 B7 只读
+审计：退出码 0，B5B6/B7 汇总 PARTIAL，B6-02
+BLOCKED，日志 SHA256
+`a9e58922fb6d8c2ff17f59a30da2d2f3933628c65ee126feaf8f10da7d641ba6`。
+VM 历史资产盘点、B7 判读矩阵与机制结论见
+`D02-B-C02-B7-ASSET-LOCATION-AUDIT.md` §6。总体仍
 CONDITIONAL_PASS / PARTIAL，B6 BLOCKED，门禁不变。
