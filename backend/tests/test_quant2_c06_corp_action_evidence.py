@@ -364,8 +364,8 @@ def test_c06_migration_roundtrip_and_nonempty_downgrade_blocked(tmp_path):
 
     assert run("upgrade", "head").returncode == 0
     out = run("current")
-    assert "0031_quant2_c06_corp_ev" in out.stdout
-    assert len("0031_quant2_c06_corp_ev") <= 32
+    assert "0032_quant2_c09_cov" in out.stdout
+    assert len("0032_quant2_c09_cov") <= 32
     # empty downgrade to 0030 and back up: roundtrip
     assert run("downgrade", "0030_quant2_c07_c08").returncode == 0
     assert run("upgrade", "head").returncode == 0

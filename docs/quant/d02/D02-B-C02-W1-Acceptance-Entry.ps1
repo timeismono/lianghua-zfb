@@ -7,7 +7,7 @@
 #   2. Candidate lock: git HEAD equals the externally supplied
 #      full SHA and no tracked file is modified.
 #   3. Alembic head expectation is exactly
-#      0031_quant2_c06_corp_ev.
+#      0032_quant2_c09_cov.
 #   4. LF-normalized SHA256 of the three acceptance scripts
 #      (Docker acceptance, business DB read-only verify,
 #      business DB verify selftest) equals the externally
@@ -33,13 +33,13 @@
 # pass; every other path prints W1_ENTRY_FAIL exactly once and
 # exits nonzero. There is no unconditional PASS.
 # Scope honesty: this entry proves the PS5.1 selftest and the
-# Docker preflight only. It does NOT run the full 298-node
+# Docker preflight only. It does NOT run the full 314-node
 # Docker acceptance and does NOT verify the business database;
 # those remain separate owner steps after review.
 param(
   [string]$ProjectDir = "",
   [string]$ExpectedGitSha = "",
-  [string]$ExpectedHead = "0031_quant2_c06_corp_ev",
+  [string]$ExpectedHead = "0032_quant2_c09_cov",
   [string]$ExpectedDockerScriptSha256 = "",
   [string]$ExpectedReadOnlyScriptSha256 = "",
   [string]$ExpectedSelfTestScriptSha256 = ""
@@ -193,8 +193,8 @@ function Invoke-W1AcceptanceEntry {
   Assert-Entry ($ExpectedGitSha -match '^[0-9a-fA-F]{40}$') `
     "ExpectedGitSha is a full 40-hex commit SHA"
   Assert-Entry ($ExpectedHead -eq
-    "0031_quant2_c06_corp_ev") `
-    "ExpectedHead is exactly 0031_quant2_c06_corp_ev"
+    "0032_quant2_c09_cov") `
+    "ExpectedHead is exactly 0032_quant2_c09_cov"
   foreach ($pair in @(
       @("ExpectedDockerScriptSha256",
         $ExpectedDockerScriptSha256),

@@ -2517,3 +2517,111 @@ class Quant2CorpActionEvidenceBinding(Base):
         CheckConstraint("original_byte_length IS NULL OR original_byte_length > 0", name="ck_q2_ca_ev_byte_length"),
         CheckConstraint("version_seq >= 1", name="ck_q2_ca_ev_version_seq"),
     )
+
+
+# --- C09 coverage-expansion sample planning ---
+class Quant2CoverageExpansionPlan(Base):
+    """Append-only coverage-expansion sample plan (C09).
+
+    A plan is a deterministic, stratified selection of candidate
+    subjects from the archive snapshot at creation time, with batch /
+    daily-quota scheduling arithmetic. It is planning only:
+    collection_authorized and formal_research_eligible are
+    CHECK-locked false -- executing collection (first real NAV sync
+    scope) still needs separate owner approval, and a selected
+    candidate subject is never a verified independent subject without
+    subject_id evidence. The archive denominator stays UNKNOWN (no
+    historical liquidation universe source), so survivorship is
+    never resolved by a plan. Corrections are new revisions chained
+    via revision_of_id (A->B->A retained); identical re-creation
+    against the latest revision is idempotent.
+    """
+    __tablename__ = "quant2_coverage_expansion_plans"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    plan_key: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    version_seq: Mapped[int] = mapped_column(Integer, nullable=False)
+    revision_of_id: Mapped[str | None] = mapped_column(
+        ForeignKey("quant2_coverage_expansion_plans.id", ondelete="RESTRICT"), nullable=True, index=True)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    source: Mapped[str] = mapped_column(String(40), nullable=False)
+    selection_rule_version: Mapped[str] = mapped_column(String(60), nullable=False)
+    seed: Mapped[str] = mapped_column(String(120), nullable=False)
+    targets: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    batch_size: Mapped[int] = mapped_column(Integer, nullable=False)
+    daily_quota_subjects: Mapped[int] = mapped_column(Integer, nullable=False)
+    min_interval_seconds: Mapped[Decimal] = mapped_column(Numeric(8, 3), nullable=False)
+    min_nav_points: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String(40), nullable=False, index=True)
+    denominator_status: Mapped[str] = mapped_column(String(20), nullable=False, default="UNKNOWN")
+    survivorship_status: Mapped[str] = mapped_column(String(40), nullable=False)
+    archive_snapshot_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    member_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    collection_authorized: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    formal_research_eligible: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_by: Mapped[str] = mapped_column(String(120), nullable=False)
+    first_observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    payload_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    detail: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    __table_args__ = (
+        UniqueConstraint("plan_key", "version_seq", name="uq_q2_cov_plan_seq"),
+        Index("ix_q2_cov_plan_status", "status", "first_observed_at"),
+        CheckConstraint("source = 'akshare'", name="ck_q2_cov_plan_source"),
+        CheckConstraint("status IN ('TARGET_SELECTED_CANDIDATE','INSUFFICIENT_UNIVERSE')", name="ck_q2_cov_plan_status"),
+        CheckConstraint("denominator_status = 'UNKNOWN'", name="ck_q2_cov_plan_denominator"),
+        CheckConstraint("survivorship_status = 'SURVIVORSHIP_BIAS_UNRESOLVED'", name="ck_q2_cov_plan_survivorship"),
+        CheckConstraint("batch_size BETWEEN 1 AND 20", name="ck_q2_cov_plan_batch"),
+        CheckConstraint("daily_quota_subjects BETWEEN 1 AND 200", name="ck_q2_cov_plan_daily"),
+        CheckConstraint("batch_size <= daily_quota_subjects", name="ck_q2_cov_plan_batch_le_daily"),
+        CheckConstraint("min_interval_seconds >= 1", name="ck_q2_cov_plan_interval"),
+        CheckConstraint("min_nav_points >= 252", name="ck_q2_cov_plan_min_points"),
+        CheckConstraint("member_count >= 0 AND version_seq >= 1", name="ck_q2_cov_plan_counts"),
+        CheckConstraint("length(plan_key) = 64 AND length(payload_hash) = 64 AND length(archive_snapshot_hash) = 64", name="ck_q2_cov_plan_hash_len"),
+        CheckConstraint("NOT collection_authorized AND NOT formal_research_eligible", name="ck_q2_cov_plan_never_authorized"),
+        CheckConstraint("length(trim(name)) > 0 AND length(trim(seed)) > 0 AND length(trim(created_by)) > 0", name="ck_q2_cov_plan_identity"),
+    )
+
+
+class Quant2CoverageSampleMember(Base):
+    """One selected candidate subject in a C09 plan.
+
+    subject_key is the auditable identity only (subject_id evidence
+    when present, else the fund code itself -- share classes are
+    never merged by name inference, mirroring D02-A coverage).
+    verified_independent is true only with subject_id evidence.
+    Batch/day assignment is scheduling arithmetic under the plan
+    quota; member status is CHECK-locked PLANNED_NOT_AUTHORIZED so
+    a member row can never read as collected or authorised.
+    """
+    __tablename__ = "quant2_coverage_sample_members"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    plan_id: Mapped[str] = mapped_column(
+        ForeignKey("quant2_coverage_expansion_plans.id", ondelete="RESTRICT"), nullable=False, index=True)
+    subject_key: Mapped[str] = mapped_column(String(240), nullable=False)
+    fund_code: Mapped[str] = mapped_column(String(12), nullable=False, index=True)
+    category: Mapped[str] = mapped_column(String(24), nullable=False, index=True)
+    lifecycle_status: Mapped[str] = mapped_column(String(24), nullable=False)
+    verified_independent: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    fee_status: Mapped[str] = mapped_column(String(16), nullable=False)
+    legacy_nav_points: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    selection_rank: Mapped[int] = mapped_column(Integer, nullable=False)
+    category_rank: Mapped[int] = mapped_column(Integer, nullable=False)
+    batch_no: Mapped[int] = mapped_column(Integer, nullable=False)
+    day_offset: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="PLANNED_NOT_AUTHORIZED")
+    member_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    detail: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    __table_args__ = (
+        UniqueConstraint("plan_id", "subject_key", name="uq_q2_cov_member_subject"),
+        UniqueConstraint("plan_id", "selection_rank", name="uq_q2_cov_member_rank"),
+        Index("ix_q2_cov_member_plan_cat", "plan_id", "category", "category_rank"),
+        CheckConstraint("category IN ('EQUITY','MIXED','BOND','INDEX','ETF','ETF_LINK','QDII','MONEY_MARKET','FOF','COMMODITY','OTHER')", name="ck_q2_cov_member_category"),
+        CheckConstraint("lifecycle_status IN ('ACTIVE','LIQUIDATED','MERGED','UNKNOWN')", name="ck_q2_cov_member_lifecycle"),
+        CheckConstraint("fee_status IN ('COMPLETE','INCOMPLETE','UNKNOWN')", name="ck_q2_cov_member_fee"),
+        CheckConstraint("status = 'PLANNED_NOT_AUTHORIZED'", name="ck_q2_cov_member_status"),
+        CheckConstraint("length(fund_code) = 6", name="ck_q2_cov_member_code"),
+        CheckConstraint("legacy_nav_points >= 0 AND selection_rank >= 0 AND category_rank >= 0 AND batch_no >= 0 AND day_offset >= 0", name="ck_q2_cov_member_counts"),
+        CheckConstraint("length(member_hash) = 64", name="ck_q2_cov_member_hash_len"),
+        CheckConstraint("NOT verified_independent OR subject_key LIKE 'subject:%'", name="ck_q2_cov_member_verified_evidence"),
+    )

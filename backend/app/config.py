@@ -101,6 +101,11 @@ class Settings(BaseSettings):
     # evidence bindings (must also differ from the submitter).
     # Empty (default) = nobody may review: fail-closed.
     corp_action_reviewer_usernames: str = ""
+    # C09 coverage-expansion planning: default off. Planning only --
+    # creating a sample plan never authorises collection (the first
+    # real NAV sync scope still needs owner approval) and never
+    # grants formal-research eligibility, regardless of this switch.
+    quant2_coverage_expansion_enabled: bool = False
 
 
 settings = Settings()

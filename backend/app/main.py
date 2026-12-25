@@ -19,6 +19,7 @@ from app.quant2.api import corporate_action_routes as quant2_corp_action_routes
 from app.quant2.api import cross_source_routes as quant2_cross_source_routes
 from app.quant2.api import quality_governance_routes as quant2_quality_routes
 from app.quant2.api import product_routes as quant2_product_routes
+from app.quant2.api import coverage_routes as quant2_coverage_routes
 from app.database import get_db
 
 
@@ -55,6 +56,7 @@ app.include_router(quant2_corp_action_routes.router, prefix="/api/v1")
 app.include_router(quant2_cross_source_routes.router, prefix="/api/v1")
 app.include_router(quant2_quality_routes.router, prefix="/api/v1")
 app.include_router(quant2_product_routes.router, prefix="/api/v1")
+app.include_router(quant2_coverage_routes.router, prefix="/api/v1")
 
 
 @app.get("/health", tags=["ops"])

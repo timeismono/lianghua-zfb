@@ -113,7 +113,7 @@ def test_c04_migration_head_and_nonempty_downgrade_blocked(tmp_path):
 
     assert run("upgrade", "head").returncode == 0
     out = run("current")
-    assert "0031_quant2_c06_corp_ev" in out.stdout
+    assert "0032_quant2_c09_cov" in out.stdout
     import sqlite3
     con = sqlite3.connect(tmp_path / "c04.db")
     con.execute(

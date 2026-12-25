@@ -119,7 +119,18 @@ CROSS_SOURCE_VERIFIED/FORMAL_RESEARCH/A03_ML/实盘=BLOCKED。
   （交易日判定仍 UNKNOWN 待权威日历）、无合约显式 MISSING、
   开关 quant2_commodity_enabled 默认关；真实商品数据仍
   MISSING）；
-  C09 覆盖扩容（净值同步首次真实尝试须所有者批准采集范围）。
+  C09 覆盖扩容样本规划框架已实施（2026-12-25，0032 迁移：
+  确定性生命周期分层抽样/目标下限不可下调/主体不足
+  INSUFFICIENT_UNIVERSE 不填充/批次日额度配额/类别交错/
+  collection_authorized CHECK 锁死 False、execute 恒
+  BLOCKED、开关默认关；只读档案快照不采集，分母 UNKNOWN、
+  幸存者未解、verified 主体仍须 subject_id 证据；净值同步
+  首次真实尝试仍须所有者批准采集范围；见
+  docs/quant/d02/D02-B-C09-IMPLEMENTATION-REPORT.md）。
+  ZFB01 渠道池下一阶段仅设计衔接（证据/观察/池三层复用
+  C06/C04/C09 模式，未建表未采集，可购买 0/分母 UNKNOWN
+  不变；见 docs/quant/zfb01/
+  ZFB01-CHANNEL-POOL-NEXT-STAGE-DESIGN.md）。
 - 业务库升级路径：备份 → 隔离演练 → 所有者批准 → 0011→0025+。
 
 ### A03 因子研究（前置全齐才启动）

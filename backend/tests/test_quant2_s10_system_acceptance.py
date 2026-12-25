@@ -52,10 +52,10 @@ def test_s10_live_switch_on_downgrades_safety(monkeypatch):
         by_id["safety.switches_default_off"]["detail"]
 
 
-def test_s10_alembic_single_head_0031():
+def test_s10_alembic_single_head_0032():
     heads = svc.alembic_heads()
     assert len(heads) == 1
-    assert heads[0].startswith("0031")
+    assert heads[0].startswith("0032")
 
 
 def test_s10_api_master_off_404_and_switch_off_403(client, monkeypatch):
