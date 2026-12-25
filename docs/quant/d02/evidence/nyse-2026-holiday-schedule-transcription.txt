@@ -1,0 +1,33 @@
+NYSE 2026 holiday / early-close schedule (STRUCTURED_TRANSCRIPTION)
+====================================================================
+Evidence type: STRUCTURED_TRANSCRIPTION (structured transcription of
+the official page table as rendered in a live browser). This is NOT
+an original-document admission, does NOT self-grant VERIFIED, and
+available_at must not be backfilled: first observed 2026-12-25
+(acquisition time, Asia/Shanghai), recorded as-is.
+Source page: https://www.nyse.com/trade/hours-calendars
+Method: live browser rendering of the official page (2026-12-25);
+prior text-fetch retry the same day could not extract the main table
+(see nyse-2026-retry-2026-12-25/README.md, retained).
+Trading_Days.pdf note: lists monthly trading-day counts only
+(2026 total 251); it does not list holidays, so it cannot substitute
+for this schedule.
+Status after archiving: NYSE 2026 evidence obtained, pending
+admission review. Gates unchanged: AUTHORITATIVE_CALENDAR=UNKNOWN,
+B6 BLOCKED, formal research BLOCKED.
+
+Market closed (2026):
+2026-01-01 | Closed
+2026-01-19 | Closed
+2026-02-16 | Closed
+2026-04-03 | Closed
+2026-05-25 | Closed
+2026-06-19 | Closed
+2026-07-03 | Closed (observed)
+2026-09-07 | Closed
+2026-11-26 | Closed
+2026-12-25 | Closed
+
+Early close 13:00 ET (2026):
+2026-11-27 | Early close 1:00 p.m. ET
+2026-12-24 | Early close 1:00 p.m. ET

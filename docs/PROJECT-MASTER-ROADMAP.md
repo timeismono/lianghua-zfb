@@ -1,8 +1,8 @@
 # Quant Lab 2.0 项目总路线图
 
-更新：2026-12-25（S10 实施 + NYSE 重试）
+更新：2026-12-25（C06/C09 实机 PASS + 业务库升级演练 + NYSE 证据取得）
 仓库：timeismono/lianghua-zfb（PUBLIC）
-当前工程分支：`feature/d02-b-c02-authoritative-calendar` @ `f1f0349`（Docker 276 所有者 PC 实机 PASS，2026-12-25；S10 候选在其上，须重跑 284）
+当前工程分支：`feature/d02-b-c02-authoritative-calendar` @ `ca61b98`（C06 Docker 298、C09 Docker 314 所有者 PC 实机 PASS，2026-12-25；业务库升级演练候选在其上，Docker 节点 323 待实机）
 main：`a0da1a2`（2026-12-16 后未推进，未经批准不合并）
 
 ## 1. 总目标
@@ -32,7 +32,7 @@ main：`a0da1a2`（2026-12-16 后未推进，未经批准不合并）
 | B05 跨源 | 封存 d02-b05-final | 真实 VERIFIED=0 | B05 FINAL+R1/R2/R3 |
 | B06 质量/覆盖 | 封存 d02-b06-final | 覆盖 PARTIAL，分母多处 UNKNOWN | B06 FINAL |
 | C01 研究门禁 | 封存 d02-b-c01-final | 正式研究服务层硬阻断 | C01 FINAL |
-| C02 权威日历 | R1-P1 工程封存 CLOSED（Docker 166/166） | BSE/NASDAQ 2026 证据已取得未准入；NYSE 正文 BLOCKED；日历 UNKNOWN | C02 R1/R1-P1 报告 |
+| C02 权威日历 | R1-P1 工程封存 CLOSED（Docker 166/166） | BSE/NASDAQ 2026 证据已取得未准入；NYSE 2026 完整清单已取得（转录证据待准入，2026-12-25）；日历 UNKNOWN | C02 R1/R1-P1 报告 |
 | B5/B6/B7 业务库审计 | 脚本+SelfTest 实机通过（21/21、静态 33/33） | PARTIAL：净值从未尝试同步、sync_market 两次失败、impacts=0 因 eligible 条件未成立、持仓披露日期全缺、表 42/42 | B7 文档 §6，日志 SHA256 a9e58922…a6 |
 
 收口判定不变：**工程链闭环、数据链未闭环**。门禁：
@@ -43,10 +43,10 @@ CROSS_SOURCE_VERIFIED/FORMAL_RESEARCH/A03_ML/实盘=BLOCKED。
 ## 3. 架构与版本基线（三套版本不可混同）
 
 - main 代码 Alembic `0004_quant`；业务库（S023）`0011_quant2_s023e`；
-  D02 工程线单一 head `0025_quant2_d02b06_quality`（25 个 revision）。
+  D02 工程线单一 head `0032_quant2_c09_cov`（32 个 revision）。
 - 后端 FastAPI/SQLAlchemy2/PostgreSQL16/Alembic/Docker Compose；
   前端 Vue3，Quant Lab 11 个视图，前端测试仅 1 个（风险项）。
-- 分支链：C02 领先 main 104 提交；封存 tag 9 个
+- 分支链：C02 领先 main 138 提交（ca61b98 时实查，后续提交递增）；封存 tag 9 个
   （d01.2、d02-a、b01–b06、c01）；C02/B5/B6/B7 无 tag。
 - 同步异常：本地 s02-3 落后 origin 2 提交；s02-4 分支无远程、
   tip 与 origin s02-3 相同（名实不符，待整理，不删分支）。
@@ -131,7 +131,7 @@ CROSS_SOURCE_VERIFIED/FORMAL_RESEARCH/A03_ML/实盘=BLOCKED。
   C06/C04/C09 模式，未建表未采集，可购买 0/分母 UNKNOWN
   不变；见 docs/quant/zfb01/
   ZFB01-CHANNEL-POOL-NEXT-STAGE-DESIGN.md）。
-- 业务库升级路径：备份 → 隔离演练 → 所有者批准 → 0011→0025+。
+- 业务库升级路径：隔离演练已完成（0011→0032，见 docs/quant/d02/D02-BUSINESS-DB-UPGRADE-REHEARSAL-0011-0032.md）→ 所有者批准+备份窗口 → 单次 upgrade head。
 
 ### A03 因子研究（前置全齐才启动）
 - A02 五项前置逐项验收；因子注册/面板/标签/Rank IC/ICIR/
@@ -176,7 +176,7 @@ CROSS_SOURCE_VERIFIED/FORMAL_RESEARCH/A03_ML/实盘=BLOCKED。
   统一规则层：15:00 截止、T+1 确认、未确认不入持仓、现金预留防
   重复使用、赎回冻结/到账分离、费用扣除、收益曲线/最大回撤/基准
   对比，开关 quant2_sim_enabled 默认关，API+页面已接，Docker 节点
-  276，含 C05/C07/C08 与审计回归）；S10 系统级验收框架已实施（2026-12-25，system_acceptance_service 五层派生判定、调用方不可注入状态、开关默认关、总体 NOT_READY_FOR_FORMAL_USE，Docker 284 所有者 PC 实机 PASS 2026-12-25 候选 6061936；见 docs/quant/S10-SYSTEM-ACCEPTANCE.md）。NYSE 2026 正文 2026-12-25 重试：官网可达但文本提取不完整（主表未提取/PDF 颜色标记），仍 BLOCKED 未准入，证据 docs/quant/d02/evidence/nyse-2026-retry-2026-12-25/。
+  276，含 C05/C07/C08 与审计回归）；S10 系统级验收框架已实施（2026-12-25，system_acceptance_service 五层派生判定、调用方不可注入状态、开关默认关、总体 NOT_READY_FOR_FORMAL_USE，Docker 284 所有者 PC 实机 PASS 2026-12-25 候选 6061936；见 docs/quant/S10-SYSTEM-ACCEPTANCE.md）。NYSE 2026：2026-12-25 文本抓取重试不完整（证据 nyse-2026-retry-2026-12-25/ 保留），其后 live browser 取得官方完整清单（休市 10 日含 7/3 observed、提前收市 11/27 与 12/24 13:00 ET；Trading_Days.pdf 仅月交易日数总 251 不列假期），已按 STRUCTURED_TRANSCRIPTION 归档 evidence/nyse-2026-holiday-schedule-transcription.txt（SHA256 561ed1d0…84c6b，首观 2026-12-25 不倒填、非原件准入、不自授 VERIFIED）；状态 BLOCKED→证据取得待准入，AUTHORITATIVE_CALENDAR 仍 UNKNOWN、B6 仍 BLOCKED。
 
 ## 6. 每阶段验收标准
 

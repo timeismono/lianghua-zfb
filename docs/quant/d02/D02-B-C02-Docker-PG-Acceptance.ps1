@@ -1,5 +1,5 @@
 # D02-B-C02 Docker PostgreSQL acceptance (owner PC, PS 5.1)
-# Stage: D02-B-C02 + R1 + R1-P1 + R2a + R2a-R1 + R2a-R1-P1 + R2a-R1-P2 + R2a-R1-P2.1 + R2a-R1-P2.2 + W1 PS5.1 quoting fix + R5 fund policy + C05/C07/C08 audit fix + S10 system acceptance + C06 corp-action evidence + C09 coverage-expansion planning (298 prior + 16 C09 = 314 nodes)
+# Stage: D02-B-C02 + R1 + R1-P1 + R2a + R2a-R1 + R2a-R1-P1 + R2a-R1-P2 + R2a-R1-P2.1 + R2a-R1-P2.2 + W1 PS5.1 quoting fix + R5 fund policy + C05/C07/C08 audit fix + S10 system acceptance + C06 corp-action evidence + C09 coverage-expansion planning (314 prior + 9 business-DB upgrade rehearsal = 323 nodes)
 # DOCKER_POSTGRESQL_GATE=BLOCKED / NOT_RUN until run on the owner PC
 # and the log is returned. Embedded pgserver does NOT substitute:
 # the test image deliberately does not install pgserver, so an
@@ -763,7 +763,16 @@ $script:RequiredNodes = @(
   "tests/test_quant2_c09_coverage_expansion.py::test_c09_db_checks_lock_authorisation_and_status",
   "tests/test_quant2_c09_coverage_expansion.py::test_c09_tampered_member_reads_back_invalid",
   "tests/test_quant2_c09_coverage_expansion.py::test_c09_migration_roundtrip_and_nonempty_downgrade_blocked",
-  "tests/test_quant2_c09_coverage_expansion.py::test_c09_api_gates"
+  "tests/test_quant2_c09_coverage_expansion.py::test_c09_api_gates",
+  "tests/test_quant2_business_db_upgrade_rehearsal.py::test_rehearsal_chain_static_no_pre0012_table_mutation",
+  "tests/test_quant2_business_db_upgrade_rehearsal.py::test_rehearsal_switches_default_off",
+  "tests/test_quant2_business_db_upgrade_rehearsal.py::test_rehearsal_script_nodes_and_head",
+  "tests/test_quant2_business_db_upgrade_rehearsal.py::test_rehearsal_upgrade_0011_to_head_preserves_stock",
+  "tests/test_quant2_business_db_upgrade_rehearsal.py::test_rehearsal_new_tables_empty_and_single_head",
+  "tests/test_quant2_business_db_upgrade_rehearsal.py::test_rehearsal_sim_owner_refusal_no_half_migration",
+  "tests/test_quant2_business_db_upgrade_rehearsal.py::test_rehearsal_nonempty_downgrade_blocked",
+  "tests/test_quant2_business_db_upgrade_rehearsal.py::test_rehearsal_empty_downgrade_back_to_0011",
+  "tests/test_quant2_business_db_upgrade_rehearsal.py::test_rehearsal_pg_upgrade_0011_to_head_preserves_stock"
 )
 $script:NodesFile = Join-Path $script:HelperDir "required_nodes.txt"
 Set-Content -Path $script:NodesFile -Encoding ASCII `
@@ -1296,7 +1305,7 @@ try {
     -SimpleMatch "D02BC01_PG_TEST_URL"
   Assert-True ($null -ne $hitC01) `
     "C01 test file reads D02BC01_PG_TEST_URL"
-  Assert-True (@($script:RequiredNodes).Count -eq 314) "exactly 314 required D02-B-C02 nodes (298 prior + 16 C09 coverage-expansion planning)"
+  Assert-True (@($script:RequiredNodes).Count -eq 323) "exactly 323 required D02-B-C02 nodes (314 prior + 9 business-DB upgrade rehearsal)"
   $dockerVer = Invoke-Native "docker version" "docker" @(
     "version", "--format", "{{.Server.Version}}")
   $script:DockerOk = $true
