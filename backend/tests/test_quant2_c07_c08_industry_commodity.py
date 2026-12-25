@@ -17,7 +17,10 @@ from app.quant2.services import industry_commodity_service as svc
 UTC = timezone.utc
 T0 = datetime(2026, 12, 24, 3, 0, tzinfo=UTC)
 CUTOFF = T0 + timedelta(days=1)
-ON = {"enabled": True}
+# Server clock pinned at T0 via the _clock test seam (C04 pattern):
+# registration first_observed_at is server-injected, never caller
+# supplied, so deterministic PIT assertions pin the server clock.
+ON = {"enabled": True, "_clock": lambda: T0}
 
 
 def _hist_classification(db, **kw):
@@ -47,13 +50,13 @@ def test_c07_c08_switches_default_off_block(db_session_factory):
 def test_c07_no_evidence_unknown_and_missing(db_session_factory):
     with db_session_factory() as db:
         out = svc.constituents_pit(db, "SW2021", "801010",
-                                   date(2026, 12, 24), CUTOFF, **ON)
+                                   date(2026, 12, 24), CUTOFF, enabled=True)
         assert out["status"] == "UNKNOWN"
         assert out["constituents"] == []
-        assert svc.industry_status(db, **ON)["industry_status"] == "UNKNOWN"
+        assert svc.industry_status(db, enabled=True)["industry_status"] == "UNKNOWN"
         _hist_classification(db)
         out = svc.constituents_pit(db, "SW2021", "801010",
-                                   date(2026, 12, 24), CUTOFF, **ON)
+                                   date(2026, 12, 24), CUTOFF, enabled=True)
         assert out["status"] == "MISSING"
         assert out["classification_version"] == "2021"
 
@@ -92,17 +95,17 @@ def test_c07_pit_selection_future_and_null_invisible(db_session_factory):
              "available_at": CUTOFF + timedelta(days=30)},
         ], **ON)
         out = svc.constituents_pit(db, "SW2021", "801010",
-                                   date(2026, 12, 24), CUTOFF, **ON)
+                                   date(2026, 12, 24), CUTOFF, enabled=True)
         assert out["status"] == "OK"
         assert [c["security_id"] for c in out["constituents"]] == [
             "CN_SH:600000"]
         # cutoff == available_at: strict <, nothing visible
         out = svc.constituents_pit(db, "SW2021", "801010",
-                                   date(2026, 12, 24), T0, **ON)
+                                   date(2026, 12, 24), T0, enabled=True)
         assert out["status"] == "UNKNOWN"
         # historical query before effective_from: no version covers it
         out = svc.constituents_pit(db, "SW2021", "801010",
-                                   date(2020, 1, 1), CUTOFF, **ON)
+                                   date(2020, 1, 1), CUTOFF, enabled=True)
         assert out["status"] == "UNKNOWN"
 
 
@@ -127,22 +130,22 @@ def _contract(db, code="CU2602", **kw):
                 delivery_month="2026-02", source="shfe_official",
                 night_session=True, available_at=T0)
     args.update(kw)
-    return svc.register_contract(db, **args, **ON)
+    return svc.register_contract(db, **args, enabled=True)
 
 
 def test_c08_missing_explicit_and_rollover_blocked(db_session_factory):
     with db_session_factory() as db:
         out = svc.main_contract(db, "SHFE", "CU", date(2026, 12, 24),
-                                CUTOFF, **ON)
+                                CUTOFF, enabled=True)
         assert out["status"] == "MISSING"
         assert out["commodity_status"] == "MISSING"
-        assert svc.commodity_status(db, **ON)["commodity_status"] == \
+        assert svc.commodity_status(db, enabled=True)["commodity_status"] == \
             "MISSING"
         _contract(db)
         _contract(db, "CU2603", delivery_month="2026-03")
         # contracts exist, no rollover evidence: BLOCKED, not guessed
         out = svc.main_contract(db, "SHFE", "CU", date(2026, 12, 24),
-                                CUTOFF, **ON)
+                                CUTOFF, enabled=True)
         assert out["status"] == "BLOCKED"
         assert out["main_contract"] is None
         out = svc.register_rollover(
@@ -165,29 +168,31 @@ def test_c08_rollover_pit_and_night_session(db_session_factory):
             evidence_ref="shfe_rollover_notice", available_at=T0, **ON)
         assert out["status"] == "OK"
         out = svc.main_contract(db, "SHFE", "CU", date(2026, 12, 24),
-                                CUTOFF, **ON)
+                                CUTOFF, enabled=True)
         assert out["status"] == "OK"
         assert out["main_contract"] == "CU2603"
         # before rollover effective / cutoff == available_at: BLOCKED
         out = svc.main_contract(db, "SHFE", "CU", date(2026, 1, 1),
-                                CUTOFF, **ON)
+                                CUTOFF, enabled=True)
         assert out["status"] == "BLOCKED"
         out = svc.main_contract(db, "SHFE", "CU", date(2026, 12, 24),
-                                T0, **ON)
+                                T0, enabled=True)
         assert out["status"] == "BLOCKED"
+        # 13:30 UTC = 21:30 Asia/Shanghai: night session belongs to
+        # the next calendar day (trading-day status stays UNKNOWN)
         night = svc.night_session_attribution(
             db, "SHFE", "CU2603",
-            datetime(2026, 12, 24, 21, 30, tzinfo=UTC), **ON)
+            datetime(2026, 12, 24, 13, 30, tzinfo=UTC), enabled=True)
         assert night["session"] == "NIGHT"
         assert night["session_date"] == "2026-12-25"
         assert night["trading_day_status"] == "UNKNOWN"
         day = svc.night_session_attribution(
             db, "SHFE", "CU2603",
-            datetime(2026, 12, 24, 10, 0, tzinfo=UTC), **ON)
+            datetime(2026, 12, 24, 10, 0, tzinfo=UTC), enabled=True)
         assert day["session"] == "DAY"
         missing = svc.night_session_attribution(
             db, "SHFE", "CU9999",
-            datetime(2026, 12, 24, 21, 30, tzinfo=UTC), **ON)
+            datetime(2026, 12, 24, 21, 30, tzinfo=UTC), enabled=True)
         assert missing["status"] == "MISSING"
 
 

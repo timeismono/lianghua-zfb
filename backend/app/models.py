@@ -2,7 +2,7 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 from uuid import uuid4
 
-from sqlalchemy import JSON, Boolean, CheckConstraint, Date, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, UniqueConstraint
+from sqlalchemy import JSON, Boolean, CheckConstraint, Date, DateTime, ForeignKey, ForeignKeyConstraint, Index, Integer, Numeric, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -2341,7 +2341,9 @@ class Quant2IndustryClassification(Base):
     effective_from: Mapped[date] = mapped_column(Date, nullable=False)
     effective_to: Mapped[date | None] = mapped_column(Date, nullable=True)
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    available_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    available_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    claimed_available_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    first_observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     evidence_ref: Mapped[str | None] = mapped_column(String(500), nullable=True)
     raw_payload_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
@@ -2353,6 +2355,7 @@ class Quant2IndustryClassification(Base):
         CheckConstraint("length(trim(scheme)) > 0 AND length(trim(version)) > 0 AND length(trim(source)) > 0", name="ck_q2_ind_class_identity"),
         CheckConstraint("raw_payload_hash IS NULL OR length(raw_payload_hash) = 64", name="ck_q2_ind_class_hash"),
         CheckConstraint("basis <> 'HISTORICAL_EVIDENCE' OR (evidence_ref IS NOT NULL AND length(trim(evidence_ref)) > 0)", name="ck_q2_ind_class_hist_evidence"),
+        CheckConstraint("available_at >= first_observed_at AND (claimed_available_at IS NULL OR claimed_available_at <= available_at)", name="ck_q2_ind_class_trusted_clock"),
     )
 
 
@@ -2368,7 +2371,9 @@ class Quant2IndustryConstituent(Base):
     weight: Mapped[Decimal | None] = mapped_column(Numeric(12, 8), nullable=True)
     effective_from: Mapped[date] = mapped_column(Date, nullable=False)
     effective_to: Mapped[date | None] = mapped_column(Date, nullable=True)
-    available_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    available_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    claimed_available_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    first_observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
     __table_args__ = (
         UniqueConstraint("classification_id", "industry_code", "security_id", "effective_from",
@@ -2377,6 +2382,7 @@ class Quant2IndustryConstituent(Base):
         CheckConstraint("effective_to IS NULL OR effective_to >= effective_from", name="ck_q2_ind_const_effective"),
         CheckConstraint("weight IS NULL OR (weight >= 0 AND weight <= 1)", name="ck_q2_ind_const_weight"),
         CheckConstraint("length(trim(industry_code)) > 0 AND length(trim(security_id)) > 0", name="ck_q2_ind_const_identity"),
+        CheckConstraint("available_at >= first_observed_at AND (claimed_available_at IS NULL OR claimed_available_at <= available_at)", name="ck_q2_ind_const_trusted_clock"),
     )
 
 
@@ -2395,12 +2401,16 @@ class Quant2CommodityContract(Base):
     night_session: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     source: Mapped[str] = mapped_column(String(120), nullable=False)
     evidence_ref: Mapped[str | None] = mapped_column(String(500), nullable=True)
-    available_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    available_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    claimed_available_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    first_observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
     __table_args__ = (
         UniqueConstraint("exchange", "contract_code", name="uq_q2_cmdty_contract"),
+        UniqueConstraint("exchange", "contract_code", "product_code", name="uq_q2_cmdty_contract_product"),
         Index("ix_q2_cmdty_contract_product", "exchange", "product_code", "available_at"),
-        CheckConstraint("length(delivery_month) = 7", name="ck_q2_cmdty_delivery_month"),
+        CheckConstraint("length(delivery_month) = 7 AND substr(delivery_month, 5, 1) = '-' AND substr(delivery_month, 6, 2) BETWEEN '01' AND '12'", name="ck_q2_cmdty_delivery_month"),
+        CheckConstraint("available_at >= first_observed_at AND (claimed_available_at IS NULL OR claimed_available_at <= available_at)", name="ck_q2_cmdty_contract_trusted_clock"),
         CheckConstraint("last_trade_date IS NULL OR listed_date IS NULL OR last_trade_date >= listed_date", name="ck_q2_cmdty_dates"),
         CheckConstraint("length(trim(exchange)) > 0 AND length(trim(product_code)) > 0 AND length(trim(contract_code)) > 0 AND length(trim(source)) > 0", name="ck_q2_cmdty_identity"),
     )
@@ -2419,11 +2429,16 @@ class Quant2CommodityRollover(Base):
     effective_date: Mapped[date] = mapped_column(Date, nullable=False)
     rule: Mapped[str] = mapped_column(String(200), nullable=False)
     evidence_ref: Mapped[str] = mapped_column(String(500), nullable=False)
-    available_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    available_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    claimed_available_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    first_observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
     __table_args__ = (
         UniqueConstraint("exchange", "product_code", "effective_date", name="uq_q2_cmdty_rollover"),
         Index("ix_q2_cmdty_rollover_pit", "exchange", "product_code", "available_at"),
         CheckConstraint("from_contract <> to_contract", name="ck_q2_cmdty_rollover_change"),
         CheckConstraint("length(trim(evidence_ref)) > 0 AND length(trim(rule)) > 0", name="ck_q2_cmdty_rollover_evidence"),
+        CheckConstraint("available_at >= first_observed_at AND (claimed_available_at IS NULL OR claimed_available_at <= available_at)", name="ck_q2_cmdty_rollover_trusted_clock"),
+        ForeignKeyConstraint(["exchange", "from_contract", "product_code"], ["quant2_commodity_contracts.exchange", "quant2_commodity_contracts.contract_code", "quant2_commodity_contracts.product_code"], name="fk_q2_cmdty_rollover_from", ondelete="RESTRICT"),
+        ForeignKeyConstraint(["exchange", "to_contract", "product_code"], ["quant2_commodity_contracts.exchange", "quant2_commodity_contracts.contract_code", "quant2_commodity_contracts.product_code"], name="fk_q2_cmdty_rollover_to", ondelete="RESTRICT"),
     )

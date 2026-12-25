@@ -142,11 +142,13 @@ def test_c05_api_switch_gate(client, monkeypatch):
     assert r.json()["c05_enabled"] is False
     body = {"etf_security_ids": [ETF], "query_date": "2026-12-18",
             "cutoff": "2026-12-19T03:00:00+00:00"}
+    csrf = {"X-CSRF-Token": client.cookies.get("pfm_csrf")}
     r = client.post("/api/v1/quant2/etf-foundation/c05/mapping-census",
-                    json=body)
-    assert r.status_code == 409
+                    json=body, headers=csrf)
+    assert r.status_code == 403  # unified DISABLED contract
+    assert r.json()["detail"]["status"] == "DISABLED"
     monkeypatch.setattr(settings, "quant2_etf_tracking_enabled", True)
     r = client.post("/api/v1/quant2/etf-foundation/c05/mapping-census",
-                    json=body)
+                    json=body, headers=csrf)
     assert r.status_code == 200, r.text
     assert r.json()["counts"]["MISSING"] == 1

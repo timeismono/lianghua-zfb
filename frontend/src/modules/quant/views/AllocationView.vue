@@ -27,7 +27,7 @@ async function compute() {
   message.value = ''; result.value = null; disabledMeta.value = null
   let candidates: any[]
   try {
-    if (!amount.value || Number(amount.value) <= 0) throw new Error('投资金额必须为正数。')
+    if (!amount.value || !Number.isFinite(Number(amount.value)) || Number(amount.value) <= 0) throw new Error('投资金额必须为正数。')
     candidates = parseJsonArray(candidatesText.value, '候选基金')
     if (!candidates.length) throw new Error('候选基金为空：无候选不产出组合。')
   } catch (e: any) { message.value = e.message; return }

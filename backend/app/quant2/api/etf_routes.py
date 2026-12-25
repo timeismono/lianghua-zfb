@@ -8,7 +8,7 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, require_csrf
@@ -214,9 +214,15 @@ def collect(body: CollectIn, db: Session = Depends(get_db),
 
 # --- C05 tracking census / premium scan (switch default off) -----------------
 def _require_c05():
+    # Unified DISABLED contract (product_routes pattern): 403 with
+    # detail.status=DISABLED + meta. c05/status GET stays 200 while
+    # disabled by design so the UI can render the BLOCKED state.
     if not settings.quant2_etf_tracking_enabled:
-        raise HTTPException(
-            409, "quant2_etf_tracking_enabled=false; C05 disabled")
+        raise HTTPException(status_code=403, detail={
+            "status": "DISABLED",
+            "switch": "quant2_etf_tracking_enabled",
+            "reason": "quant2_etf_tracking_enabled_is_off",
+            "iopv_status": "BLOCKED"})
 
 
 @router.get("/quant2/etf-foundation/c05/status")
@@ -226,28 +232,30 @@ def c05_status(user: User = Depends(get_current_user)):
 
 
 class CensusIn(BaseModel):
-    etf_security_ids: list[str]
+    etf_security_ids: list[str] = Field(max_length=500)
     query_date: date
     cutoff: datetime
 
 
 @router.post("/quant2/etf-foundation/c05/mapping-census")
 def c05_mapping_census(body: CensusIn, db: Session = Depends(get_db),
-                       user: User = Depends(get_current_user)):
+                       user: User = Depends(get_current_user),
+                       _csrf=Depends(require_csrf)):
     _require_c05()
     return svc.mapping_census(db, body.etf_security_ids,
                               body.query_date, body.cutoff)
 
 
 class PremiumScanIn(BaseModel):
-    etf_security_ids: list[str]
+    etf_security_ids: list[str] = Field(max_length=500)
     trade_date: date
     cutoff: datetime
 
 
 @router.post("/quant2/etf-foundation/c05/premium-scan")
 def c05_premium_scan(body: PremiumScanIn, db: Session = Depends(get_db),
-                     user: User = Depends(get_current_user)):
+                     user: User = Depends(get_current_user),
+                     _csrf=Depends(require_csrf)):
     _require_c05()
     return svc.premium_scan(db, body.etf_security_ids,
                             body.trade_date, body.cutoff)

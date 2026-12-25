@@ -91,14 +91,14 @@ class AllocIn(BaseModel):
     risk_profile: str
     cutoff: datetime
     candidates: list[AllocCandidateIn] = Field(min_length=1, max_length=500)
-    max_drawdown_limit: float | None = None
+    max_drawdown_limit: float | None = Field(default=None, ge=0, le=1)
     max_funds: int = Field(default=10, ge=1, le=100)
-    min_liquidity_score: float | None = None
-    industry_cap: float = 0.40
-    cash_reserve_ratio: float = 0.05
-    fee_budget_rate: float | None = None
-    min_weight: float = 0.03
-    max_weight: float | None = None
+    min_liquidity_score: float | None = Field(default=None, ge=0)
+    industry_cap: float = Field(default=0.40, ge=0, le=1)
+    cash_reserve_ratio: float = Field(default=0.05, ge=0, le=1)
+    fee_budget_rate: float | None = Field(default=None, ge=0, le=1)
+    min_weight: float = Field(default=0.03, ge=0, le=1)
+    max_weight: float | None = Field(default=None, ge=0, le=1)
     max_score_age_days: int = Field(default=30, ge=0, le=3650)
 
 

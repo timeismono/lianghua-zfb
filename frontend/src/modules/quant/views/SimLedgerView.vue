@@ -35,7 +35,7 @@ async function run(key: string, fn: () => Promise<void>) {
   busy.value = ''
 }
 const createAccount = () => run('create', async () => {
-  if (!accountName.value.trim() || Number(initialCash.value) <= 0) throw new Error('账户名与初始资金（正数）必填。')
+  if (!accountName.value.trim() || !Number.isFinite(Number(initialCash.value)) || Number(initialCash.value) <= 0) throw new Error('账户名与初始资金（正数）必填。')
   const r = await api<any>('/quant2/sim/accounts', {
     method: 'POST',
     body: JSON.stringify({ name: accountName.value.trim(), initial_cash_cny: initialCash.value }),
@@ -51,7 +51,7 @@ const refresh = () => run('refresh', async () => {
   localStorage.setItem('pfm_sim_account_id', accountId.value.trim())
 })
 const subscribe = () => run('subscribe', async () => {
-  lastOrder.value = await api<any>(`/quant2/sim/accounts/${accountId.value}/subscribe`, {
+  lastOrder.value = await api<any>(`/quant2/sim/accounts/${encodeURIComponent(accountId.value.trim())}/subscribe`, {
     method: 'POST',
     body: JSON.stringify({ fund_code: subCode.value.trim(), amount_cny: subAmount.value, submitted_at: toIso(subAt.value), fee_rate: subFee.value }),
   })
@@ -59,7 +59,7 @@ const subscribe = () => run('subscribe', async () => {
   await refresh()
 })
 const redeem = () => run('redeem', async () => {
-  lastOrder.value = await api<any>(`/quant2/sim/accounts/${accountId.value}/redeem`, {
+  lastOrder.value = await api<any>(`/quant2/sim/accounts/${encodeURIComponent(accountId.value.trim())}/redeem`, {
     method: 'POST',
     body: JSON.stringify({ fund_code: redCode.value.trim(), shares: redShares.value, submitted_at: toIso(redAt.value), fee_rate: redFee.value }),
   })
@@ -68,14 +68,14 @@ const redeem = () => run('redeem', async () => {
 })
 const confirm = () => run('confirm', async () => {
   const navs = parseJsonArray(navsText.value, '确认净值')
-  const r = await api<any>(`/quant2/sim/accounts/${accountId.value}/confirm`, {
+  const r = await api<any>(`/quant2/sim/accounts/${encodeURIComponent(accountId.value.trim())}/confirm`, {
     method: 'POST', body: JSON.stringify({ as_of: confirmAsOf.value, navs }),
   })
   message.value = `已确认 ${r.confirmed?.length ?? 0} 笔到期订单（净值为调用方提供的真实净值）。`
   await refresh()
 })
 const settle = () => run('settle', async () => {
-  const r = await api<any>(`/quant2/sim/accounts/${accountId.value}/settle-cash`, {
+  const r = await api<any>(`/quant2/sim/accounts/${encodeURIComponent(accountId.value.trim())}/settle-cash`, {
     method: 'POST', body: JSON.stringify({ as_of: settleAsOf.value }),
   })
   message.value = `赎回现金到账结算：${fmtMoney(r.settled_cash_cny)}。`

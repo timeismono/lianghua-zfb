@@ -1,5 +1,5 @@
 # D02-B-C02 Docker PostgreSQL acceptance (owner PC, PS 5.1)
-# Stage: D02-B-C02 + R1 + R1-P1 + R2a + R2a-R1 + R2a-R1-P1 + R2a-R1-P2 + R2a-R1-P2.1 + R2a-R1-P2.2 + W1 PS5.1 quoting fix + R5 fund policy (224 prior + 7 C04 + 7 C04 wiring + 8 S09 + 2 S09 owner isolation = 248 nodes)
+# Stage: D02-B-C02 + R1 + R1-P1 + R2a + R2a-R1 + R2a-R1-P1 + R2a-R1-P2 + R2a-R1-P2.1 + R2a-R1-P2.2 + W1 PS5.1 quoting fix + R5 fund policy + C05/C07/C08 audit fix (248 prior + 6 C05 + 8 C07/C08 + 13 audit regression = 275 nodes)
 # DOCKER_POSTGRESQL_GATE=BLOCKED / NOT_RUN until run on the owner PC
 # and the log is returned. Embedded pgserver does NOT substitute:
 # the test image deliberately does not install pgserver, so an
@@ -697,7 +697,34 @@ $script:RequiredNodes = @(
   "tests/test_quant2_s09_sim_ledger.py::test_s09_curve_drawdown_benchmark_and_isolation",
   "tests/test_quant2_s09_sim_ledger.py::test_s09_migration_head_and_nonempty_downgrade_blocked",
   "tests/test_quant2_s09_sim_ledger.py::test_s09_owner_isolation_cross_user_rejected",
-  "tests/test_quant2_s09_sim_ledger.py::test_s09_migration_0029_owner_column_and_existing_rows_refused"
+  "tests/test_quant2_s09_sim_ledger.py::test_s09_migration_0029_owner_column_and_existing_rows_refused",
+  "tests/test_quant2_c05_etf_tracking.py::test_c05_switch_default_off_blocks",
+  "tests/test_quant2_c05_etf_tracking.py::test_c05_iopv_status_explicit_blocked",
+  "tests/test_quant2_c05_etf_tracking.py::test_c05_census_denominator_unknown_missing_invalid",
+  "tests/test_quant2_c05_etf_tracking.py::test_c05_census_conflict_isolated",
+  "tests/test_quant2_c05_etf_tracking.py::test_c05_premium_scan_ok_and_blocked",
+  "tests/test_quant2_c05_etf_tracking.py::test_c05_api_switch_gate",
+  "tests/test_quant2_c07_c08_industry_commodity.py::test_c07_c08_switches_default_off_block",
+  "tests/test_quant2_c07_c08_industry_commodity.py::test_c07_no_evidence_unknown_and_missing",
+  "tests/test_quant2_c07_c08_industry_commodity.py::test_c07_current_snapshot_backfill_refused",
+  "tests/test_quant2_c07_c08_industry_commodity.py::test_c07_pit_selection_future_and_null_invisible",
+  "tests/test_quant2_c07_c08_industry_commodity.py::test_c07_duplicate_version_and_constituent_refused",
+  "tests/test_quant2_c07_c08_industry_commodity.py::test_c08_missing_explicit_and_rollover_blocked",
+  "tests/test_quant2_c07_c08_industry_commodity.py::test_c08_rollover_pit_and_night_session",
+  "tests/test_quant2_c07_c08_industry_commodity.py::test_c08_invalid_contract_and_unknown_rollover_contract",
+  "tests/test_quant2_c05_c08_audit_regression.py::test_p0_forged_past_claim_never_backfills",
+  "tests/test_quant2_c05_c08_audit_regression.py::test_p0_direct_row_forged_available_not_pit_visible",
+  "tests/test_quant2_c05_c08_audit_regression.py::test_p1_1_census_canonical_dedup",
+  "tests/test_quant2_c05_c08_audit_regression.py::test_p1_2_constituent_interval_overlap_weight",
+  "tests/test_quant2_c05_c08_audit_regression.py::test_p1_3_overlapping_versions_conflict_isolated",
+  "tests/test_quant2_c05_c08_audit_regression.py::test_p1_4_constituent_batch_atomic",
+  "tests/test_quant2_c05_c08_audit_regression.py::test_p1_5_night_session_shanghai_and_post_midnight",
+  "tests/test_quant2_c05_c08_audit_regression.py::test_p1_6_rollover_product_chain_and_expiry",
+  "tests/test_quant2_c05_c08_audit_regression.py::test_p1_7_c05_api_csrf_limit_disabled",
+  "tests/test_quant2_c05_c08_audit_regression.py::test_p1_8_shanghai_observation_date_and_naive",
+  "tests/test_quant2_c05_c08_audit_regression.py::test_p1_9_db_constraints_delivery_and_rollover_fk",
+  "tests/test_quant2_c05_c08_audit_regression.py::test_p2_empty_universe_and_status_not_optimistic",
+  "tests/test_quant2_c05_c08_audit_regression.py::test_p2_census_claims_and_blocked_premium_forced_none"
 )
 $script:NodesFile = Join-Path $script:HelperDir "required_nodes.txt"
 Set-Content -Path $script:NodesFile -Encoding ASCII `
@@ -811,7 +838,6 @@ function Build-Manifest {
                       "backend/tests/test_quant2_d02b02_r1.py",
                       "backend/tests/test_quant2_d02b02_r11.py",
                       "backend/tests/test_quant2_d02b02_r11p1.py",
-                      "backend/tests/test_quant2_d02b03_stock.py",
                       "backend/alembic/versions/0019_quant2_d02b01_index.py",
                       "backend/alembic/versions/0020_quant2_d02b02_etf.py",
                       "backend/alembic/versions/0021_quant2_d02b02_r1.py",
@@ -823,7 +849,6 @@ function Build-Manifest {
                       "backend/tests/test_quant2_d02b06_r3p2_quality.py",
                       "backend/alembic/versions/0024_quant2_d02b05_cross_source.py",
                       "backend/tests/test_quant2_d02b05_cross_source.py",
-                      "backend/alembic/versions/0024_quant2_d02b05_cross_source.py",
                       "backend/alembic/versions/0025_quant2_d02b06_quality.py",
                       "backend/alembic/versions/0026_quant2_c02_r5_fund_policy.py",
                       "backend/tests/test_quant2_d02bc02_r5_fund_policy.py",
@@ -832,13 +857,13 @@ function Build-Manifest {
                       "backend/alembic/versions/0030_quant2_c07_c08_industry_commodity.py",
                       "backend/app/quant2/services/industry_commodity_service.py",
                       "backend/tests/test_quant2_c07_c08_industry_commodity.py",
+                      "backend/tests/test_quant2_c05_etf_tracking.py",
+                      "backend/tests/test_quant2_c05_c08_audit_regression.py",
+                      "backend/app/quant2/services/etf_foundation_service.py",
+                      "backend/app/quant2/api/etf_routes.py",
+                      "backend/app/config.py",
                       "backend/tests/test_quant2_c04_observation_log.py",
                       "backend/tests/test_quant2_c04_observation_wiring.py",
-                      "backend/alembic/versions/0028_quant2_s09_sim_ledger.py",
-                      "backend/alembic/versions/0029_quant2_s09_sim_owner.py",
-                      "backend/alembic/versions/0030_quant2_c07_c08_industry_commodity.py",
-                      "backend/app/quant2/services/industry_commodity_service.py",
-                      "backend/tests/test_quant2_c07_c08_industry_commodity.py",
                       "backend/tests/test_quant2_s09_sim_ledger.py",
                       "backend/pyproject.toml",
                       "backend/requirements-dev.txt",
@@ -1166,7 +1191,6 @@ try {
                      "backend/tests/test_quant2_d02b02_r1.py",
                      "backend/tests/test_quant2_d02b02_r11.py",
                       "backend/tests/test_quant2_d02b02_r11p1.py",
-                      "backend/tests/test_quant2_d02b03_stock.py",
                      "backend/alembic/versions/0019_quant2_d02b01_index.py",
                      "backend/alembic/versions/0020_quant2_d02b02_etf.py",
                      "backend/alembic/versions/0021_quant2_d02b02_r1.py",
@@ -1178,7 +1202,6 @@ try {
                      "backend/tests/test_quant2_d02b05_cross_source.py",
                      "backend/tests/test_quant2_d02b05_r1.py",
                       "backend/tests/test_quant2_d02b05_r2.py",
-                     "backend/alembic/versions/0024_quant2_d02b05_cross_source.py",
                       "backend/alembic/versions/0025_quant2_d02b06_quality.py",
                      "backend/alembic/versions/0026_quant2_c02_r5_fund_policy.py",
                      "backend/tests/test_quant2_d02bc02_r5_fund_policy.py",
@@ -1218,7 +1241,7 @@ try {
     -SimpleMatch "D02BC01_PG_TEST_URL"
   Assert-True ($null -ne $hitC01) `
     "C01 test file reads D02BC01_PG_TEST_URL"
-  Assert-True (@($script:RequiredNodes).Count -eq 248) "exactly 248 required D02-B-C02 nodes (246 prior + 2 S09 owner isolation)"
+  Assert-True (@($script:RequiredNodes).Count -eq 275) "exactly 275 required D02-B-C02 nodes (248 prior + 6 C05 + 8 C07/C08 + 13 audit regression)"
   $dockerVer = Invoke-Native "docker version" "docker" @(
     "version", "--format", "{{.Server.Version}}")
   $script:DockerOk = $true

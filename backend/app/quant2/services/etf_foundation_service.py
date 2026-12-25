@@ -127,7 +127,10 @@ def _aware(dt: datetime) -> datetime:
 def parse_etf_identity(etf_security_id: str) -> tuple[str, str]:
     """Validate a qualified MARKET:CODE ETF identity. Bare codes and
     UNKNOWN markets are rejected: identity is never guessed."""
-    raw = (etf_security_id or "").strip().upper()
+    if not isinstance(etf_security_id, str):
+        raise ValueError(
+            f"invalid ETF security identity: {etf_security_id!r}")
+    raw = etf_security_id.strip().upper()
     if ":" not in raw:
         raise ValueError(
             "ETF identity requires qualified MARKET:CODE, bare code "
@@ -1557,6 +1560,28 @@ def _c05_enabled(enabled: bool | None) -> bool:
     return bool(settings.quant2_etf_tracking_enabled)
 
 
+def _c05_universe(etf_security_ids) -> tuple[list[str], list]:
+    """Canonical MARKET:CODE identities, deduplicated; case/space
+    variants of one ETF are one denominator entry. Invalid entries
+    (including non-strings) are listed once, never in denominator."""
+    seen: list[str] = []
+    invalid: list = []
+    invalid_keys: set[str] = set()
+    for raw in etf_security_ids or []:
+        try:
+            market, code = parse_etf_identity(raw)
+        except (ValueError, TypeError):
+            key = repr(raw)
+            if key not in invalid_keys:
+                invalid_keys.add(key)
+                invalid.append(raw)
+        else:
+            canonical = f"{market}:{code}"
+            if canonical not in seen:
+                seen.append(canonical)
+    return seen, invalid
+
+
 def mapping_census(db: Session, etf_security_ids: list[str],
                    query_date: date, cutoff: datetime, *,
                    enabled: bool | None = None) -> dict:
@@ -1572,17 +1597,7 @@ def mapping_census(db: Session, etf_security_ids: list[str],
                 "reasons": ["quant2_etf_tracking_enabled_is_off"],
                 **iopv_status()}
     cutoff = _aware(cutoff)
-    seen: list[str] = []
-    invalid: list[str] = []
-    for raw in etf_security_ids or []:
-        if raw in seen or raw in invalid:
-            continue
-        try:
-            parse_etf_identity(raw)
-        except (ValueError, TypeError):
-            invalid.append(raw)
-        else:
-            seen.append(raw)
+    seen, invalid = _c05_universe(etf_security_ids)
     items = []
     counts = {"KNOWN": 0, "UNKNOWN": 0, "MISSING": 0,
               "DATA_SOURCE_CONFLICT": 0}
@@ -1595,8 +1610,11 @@ def mapping_census(db: Session, etf_security_ids: list[str],
                       "evidence_source": m.get("evidence_source"),
                       "basis_level": m.get("basis_level"),
                       "available_at": m.get("available_at"),
-                      "sources": m.get("sources", [])})
-    return {"status": "OK", "query_date": str(query_date),
+                      "sources": m.get("sources", []),
+                      "claims": m.get("claims", [])})
+    return {"status": "OK" if seen else "UNKNOWN",
+            "denominator_unknown": not seen,
+            "query_date": str(query_date),
             "cutoff": cutoff.isoformat(),
             "denominator": len(seen), "invalid_count": len(invalid),
             "invalid": invalid, "counts": counts, "items": items,
@@ -1617,17 +1635,7 @@ def premium_scan(db: Session, etf_security_ids: list[str],
                 "reasons": ["quant2_etf_tracking_enabled_is_off"],
                 **iopv_status()}
     cutoff = _aware(cutoff)
-    seen: list[str] = []
-    invalid: list[str] = []
-    for raw in etf_security_ids or []:
-        if raw in seen or raw in invalid:
-            continue
-        try:
-            parse_etf_identity(raw)
-        except (ValueError, TypeError):
-            invalid.append(raw)
-        else:
-            seen.append(raw)
+    seen, invalid = _c05_universe(etf_security_ids)
     items = []
     ok = blocked = 0
     for etf_id in seen:
@@ -1640,13 +1648,16 @@ def premium_scan(db: Session, etf_security_ids: list[str],
         items.append({
             "etf_security_id": etf_id, "status": out.get("status"),
             "premium": str(out["premium"])
-            if out.get("premium") is not None else None,
+            if out.get("premium") is not None
+            and not out.get("blockers") else None,
             "blockers": out.get("blockers", []),
             "price_basis_level": out.get("price_basis_level"),
             "nav_basis_level": out.get("nav_basis_level"),
             "identity_status": out.get("identity_status"),
             "fund_code": out.get("fund_code")})
-    return {"status": "OK", "trade_date": str(trade_date),
+    return {"status": "OK" if seen else "UNKNOWN",
+            "denominator_unknown": not seen,
+            "trade_date": str(trade_date),
             "cutoff": cutoff.isoformat(), "denominator": len(seen),
             "invalid_count": len(invalid), "invalid": invalid,
             "premium_ok": ok, "premium_blocked": blocked,

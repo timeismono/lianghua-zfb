@@ -70,4 +70,4 @@ export const fmtPct = (v: any, digits = 2) =>
 export const fmtNum = (v: any, digits = 4) =>
   v === null || v === undefined || !Number.isFinite(Number(v)) ? '—' : Number(v).toFixed(digits)
 export const fmtMoney = (v: any) =>
-  v === null || v === undefined || v === '' ? '—' : `¥${Number(v).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+  v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? '—' : `¥${Number(v).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`

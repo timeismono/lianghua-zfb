@@ -25,7 +25,7 @@ async function compute() {
   message.value = ''; result.value = null; disabledMeta.value = null
   let candidates: any[] = [], holdings: any[] = [], positions: any[] = []
   try {
-    if (!totalAmount.value || Number(totalAmount.value) <= 0) throw new Error('总金额必须为正数。')
+    if (!totalAmount.value || !Number.isFinite(Number(totalAmount.value)) || Number(totalAmount.value) <= 0) throw new Error('总金额必须为正数。')
     if (candidatesText.value.trim()) candidates = parseJsonArray(candidatesText.value, '候选信号')
     if (holdingsText.value.trim()) holdings = parseJsonArray(holdingsText.value, '当前持仓')
     if (positionsText.value.trim()) positions = parseJsonArray(positionsText.value, '配置仓位')
