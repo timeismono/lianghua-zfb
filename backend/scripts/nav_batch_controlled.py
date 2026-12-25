@@ -1,0 +1,295 @@
+"""Controlled full-market NAV batch runner (owner-approved 2026-12-25).
+
+Runs INSIDE the api container (PYTHONPATH=/app) as a one-off process whose
+environment temporarily sets QUANT2_ENABLED=true and AKSHARE_ENABLED=true;
+the long-running api service keeps every switch off. This script refuses
+to collect unless exactly those two switches are on and the scheduler /
+observation / formal-research switches are off.
+
+Semantics preserved from the existing services (no new collection logic):
+- nav_batch_service queue in quant2_sync_runs.params: priority order,
+  checkpoint after every fund, daily_limit (default 200) and batch_size
+  (default 20) from settings, failed funds stay queued until the attempts
+  cap (settings.quant2_max_retries) and remain in the failed record.
+- sync_service.sync_nav: per-fund transaction, idempotent upsert,
+  legacy quant2_fund_nav.available_at stays NULL / basis 'unknown'
+  (AKShare gives no disclosure time; never fabricated or backfilled),
+  append-only versions get available_at = first-observed server time
+  (BACKFILL_FIRST_OBSERVED for history older than 7 days).
+- AKShare is owner-authorised for personal research only; this runner is
+  MORE conservative than settings: provider retries=1 (no retry storm;
+  a failed fund is retried on a later manual run via the queue) and a
+  2s minimum interval between upstream calls. Any rate-limit-looking
+  error, or >=3 failures in one batch, pauses the queue and stops.
+
+Queue refill is chunked (default 500 codes) instead of enqueueing all
+~30,915 funds at once: params JSON is rewritten at every checkpoint, so
+a full-market queue would rewrite megabytes per fund. Selection is
+deterministic (code order), skips funds that already have NAV rows,
+funds already queued/done in any nav_batch run, and funds whose failed
+attempts are exhausted (re-queue those explicitly with --include-failed
+after a cooldown). P1 = funds with portfolio holdings rows, else P3.
+
+Usage (one-off container; see docs/quant/d02/D02-NAV-BATCH-FIRST-RUN-*.md):
+  python scripts/nav_batch_controlled.py status
+  python scripts/nav_batch_controlled.py enqueue --limit 500
+  python scripts/nav_batch_controlled.py run --batches 1 --batch-size 5
+  python scripts/nav_batch_controlled.py run --batches 9   # 20/batch
+  python scripts/nav_batch_controlled.py report
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+import time
+from datetime import datetime, timezone
+
+sys.path.insert(0, "/app")
+
+from sqlalchemy import func, select  # noqa: E402
+
+from app.config import settings  # noqa: E402
+from app.database import SessionLocal  # noqa: E402
+from app.models import (Quant2Fund, Quant2FundHolding, Quant2FundNav,  # noqa: E402
+                        Quant2FundNavVersion, Quant2SyncRun)
+from app.quant2.providers.akshare_provider import AkshareProvider  # noqa: E402
+from app.quant2.services import nav_batch_service as batch  # noqa: E402
+
+RATE_LIMIT_RE = re.compile(
+    r"429|rate.?limit|too many|限流|频繁|forbidden|403", re.IGNORECASE)
+# Fund-specific upstream page shape (observed 2026-12-25 first batch):
+# money-market funds have no Data_netWorthTrend variable on the eastmoney
+# page and back-end-load share classes return an HTML page instead of the
+# JS payload, while neighbouring funds succeed. These are classified
+# separately from transient/rate-limit failures: they still consume an
+# attempt and stay in the failed record, but do not by themselves trip
+# the stop latch. Classification is suspected-deterministic, not proven.
+NO_NAV_PAGE_RE = re.compile(
+    r"Data_netWorthTrend is not defined|Unexpected token '<'")
+FAIL_STOP_PER_BATCH = 3
+
+
+def _switches() -> dict:
+    return {k: getattr(settings, k) for k in dir(settings)
+            if k.endswith("_enabled")}
+
+
+def _guard_collect() -> None:
+    sw = _switches()
+    print("SWITCHES " + json.dumps(sw, sort_keys=True), flush=True)
+    if not (settings.quant2_enabled and settings.akshare_enabled):
+        raise SystemExit("REFUSED: QUANT2_ENABLED and AKSHARE_ENABLED must "
+                         "both be true in this one-off process env")
+    on = [k for k, v in sw.items()
+           if v and k not in ("quant2_enabled", "akshare_enabled")]
+    if on:
+        raise SystemExit(f"REFUSED: unexpected switches on: {on}")
+
+
+def _counts(db) -> dict:
+    return {
+        "funds": db.scalar(select(func.count()).select_from(Quant2Fund)),
+        "nav_rows": db.scalar(select(func.count()).select_from(Quant2FundNav)),
+        "nav_funds": db.scalar(select(func.count(
+            func.distinct(Quant2FundNav.fund_code)))),
+        "nav_versions": db.scalar(select(func.count()).select_from(
+            Quant2FundNavVersion)),
+        "holdings_q2": db.scalar(select(func.count()).select_from(
+            Quant2FundHolding)),
+    }
+
+
+def _known_codes(db) -> tuple[set, set, dict]:
+    """(queued_or_done, exhausted_failed, failed_record) across all runs."""
+    queued_done, exhausted, failed = set(), set(), {}
+    for run in db.scalars(select(Quant2SyncRun).where(
+            Quant2SyncRun.job_type == batch.JOB)).all():
+        s = batch._state(run)
+        queued_done |= {q["code"] for q in s["queue"]} | set(s["done"])
+        for code, rec in (s["failed"] or {}).items():
+            failed[code] = rec
+            if code not in {q["code"] for q in s["queue"]}:
+                exhausted.add(code)
+    return queued_done, exhausted, failed
+
+
+def cmd_status(db, _args) -> dict:
+    return {"counts": _counts(db), "batch": batch.status(db),
+            "switches": _switches(),
+            "batch_size_setting": settings.quant2_nav_batch_size,
+            "daily_limit_setting": settings.quant2_nav_daily_limit,
+            "interval_setting": settings.quant2_request_interval_seconds,
+            "max_retries_setting": settings.quant2_max_retries}
+
+
+def cmd_enqueue(db, args) -> dict:
+    _guard_collect()
+    queued_done, exhausted, _ = _known_codes(db)
+    has_nav = set(db.scalars(select(Quant2FundNav.fund_code).distinct()).all())
+    p1 = set(db.scalars(select(Quant2FundHolding.fund_code).distinct()).all())
+    skip = queued_done | has_nav
+    if not args.include_failed:
+        skip |= exhausted
+    codes = [c for c in db.scalars(select(Quant2Fund.code)
+                                   .order_by(Quant2Fund.code)).all()
+             if c not in skip]
+    items = [{"code": c, "priority": "P1" if c in p1 else "P3"}
+             for c in codes[:args.limit]]
+    # P1 first even if its code sorts late: enqueue P1 chunk separately
+    # only when it falls outside the first chunk.
+    if not any(i["priority"] == "P1" for i in items):
+        extra = [{"code": c, "priority": "P1"} for c in sorted(p1 - skip)]
+        items = extra + items[:max(0, args.limit - len(extra))]
+    res = batch.enqueue(db, items)
+    return {"selected": len(items), "remaining_unqueued": len(codes) - len(items),
+            "p1_codes": sorted(p1), **{k: res[k] for k in
+            ("run_id", "added", "queue", "done", "day", "day_count")},
+            "rejected": res["rejected"]}
+
+
+def cmd_run(db, args) -> dict:
+    _guard_collect()
+    # Unpause only on explicit operator run; pause flag is the stop latch.
+    st = batch.status(db)
+    if st.get("paused"):
+        print("QUEUE_PAUSED -> resuming for this controlled run", flush=True)
+        batch.set_paused(db, False)
+    provider = AkshareProvider(interval=2.0, retries=1)
+    out = {"batches": [], "processed": 0, "succeeded": 0, "failed": 0,
+           "stopped_reason": None,
+           "started_at": datetime.now(timezone.utc).isoformat()}
+    for i in range(args.batches):
+        t0 = time.monotonic()
+        r = batch.run_batch(db, provider, batch_size=args.batch_size,
+                            daily_limit=settings.quant2_nav_daily_limit)
+        secs = round(time.monotonic() - t0, 1)
+        fails = [x for x in r.get("results", []) if x["status"] == "failed"]
+        for f in fails:
+            err = str(f.get("error") or "")
+            f["failure_class"] = ("rate_limit" if RATE_LIMIT_RE.search(err)
+                                  else "upstream_no_nav_page"
+                                  if NO_NAV_PAGE_RE.search(err) else "other")
+        ok = [x for x in r.get("results", []) if x["status"] == "succeeded"]
+        out["processed"] += r["processed"]
+        out["succeeded"] += len(ok)
+        out["failed"] += len(fails)
+        summary = {"batch_index": i, "seconds": secs,
+                   "processed": r["processed"], "succeeded": len(ok),
+                   "failed": len(fails), "reason": r.get("reason"),
+                   "queue": r.get("queue"), "done": r.get("done"),
+                   "day": r.get("day"), "day_count": r.get("day_count"),
+                   "results": r.get("results", [])}
+        out["batches"].append(summary)
+        print("BATCH " + json.dumps(summary, ensure_ascii=False), flush=True)
+        rate_limited = [f for f in fails
+                        if f["failure_class"] == "rate_limit"]
+        other_fails = [f for f in fails if f["failure_class"] == "other"]
+        summary["failed_by_class"] = {
+            c: sum(1 for f in fails if f["failure_class"] == c)
+            for c in ("rate_limit", "upstream_no_nav_page", "other")}
+        if rate_limited:
+            out["stopped_reason"] = "rate_limit_error"
+        elif len(other_fails) >= FAIL_STOP_PER_BATCH:
+            out["stopped_reason"] = f"other_failures>={FAIL_STOP_PER_BATCH}_in_batch"
+        elif r["processed"] == 0:
+            out["stopped_reason"] = r.get("reason") or "no_progress"
+        if out["stopped_reason"]:
+            if out["stopped_reason"] in (
+                    "rate_limit_error",
+                    f"other_failures>={FAIL_STOP_PER_BATCH}_in_batch"):
+                batch.set_paused(db, True)
+                print("QUEUE_PAUSED stop latch set", flush=True)
+            break
+    out["finished_at"] = datetime.now(timezone.utc).isoformat()
+    out["counts_after"] = _counts(db)
+    out["batch_status"] = batch.status(db)
+    return out
+
+
+def cmd_report(db, _args) -> dict:
+    def grouped(col, model):
+        return {str(k): v for k, v in db.execute(
+            select(col, func.count()).group_by(col)).all()}
+    per_fund = db.execute(
+        select(Quant2FundNav.fund_code, func.count(),
+               func.min(Quant2FundNav.nav_date),
+               func.max(Quant2FundNav.nav_date))
+        .group_by(Quant2FundNav.fund_code)
+        .order_by(Quant2FundNav.fund_code)).all()
+    sample = []
+    for code, n, dmin, dmax in per_fund[:5] + per_fund[-5:]:
+        latest = db.scalar(select(Quant2FundNav).where(
+            Quant2FundNav.fund_code == code)
+            .order_by(Quant2FundNav.nav_date.desc()))
+        sample.append({"code": code, "rows": n,
+                       "min_date": str(dmin), "max_date": str(dmax),
+                       "latest_unit_nav": str(latest.unit_nav),
+                       "latest_accum": (str(latest.accumulated_nav)
+                                        if latest.accumulated_nav is not None
+                                        else None)})
+    runs = db.scalars(select(Quant2SyncRun).where(
+        Quant2SyncRun.job_type.in_((batch.JOB, "sync_nav")))
+        .order_by(Quant2SyncRun.started_at.desc()).limit(30)).all()
+    _, exhausted, failed = _known_codes(db)
+    return {
+        "counts": _counts(db),
+        "legacy_available_at_basis": grouped(
+            Quant2FundNav.available_at_basis, Quant2FundNav),
+        "legacy_available_at_null": db.scalar(select(func.count()).where(
+            Quant2FundNav.available_at.is_(None))),
+        "legacy_quality": grouped(Quant2FundNav.quality_status, Quant2FundNav),
+        "version_basis": grouped(Quant2FundNavVersion.available_at_basis,
+                                 Quant2FundNavVersion),
+        "version_basis_level": grouped(Quant2FundNavVersion.basis_level,
+                                       Quant2FundNavVersion),
+        "version_available_at_null": db.scalar(select(func.count()).where(
+            Quant2FundNavVersion.available_at.is_(None))),
+        "version_disclosed_null": db.scalar(select(func.count()).where(
+            Quant2FundNavVersion.disclosed_at.is_(None),
+            Quant2FundNavVersion.disclosed_on.is_(None))),
+        "accum_null_rows": db.scalar(select(func.count()).where(
+            Quant2FundNav.accumulated_nav.is_(None))),
+        "per_fund_rows_min_max": (
+            [min(r[1] for r in per_fund), max(r[1] for r in per_fund)]
+            if per_fund else None),
+        "sample_funds": sample,
+        "failed_record": failed,
+        "exhausted_failed_codes": sorted(exhausted),
+        "batch_status": batch.status(db),
+        "recent_runs": [{"job": r.job_type, "status": r.status,
+                         "fetched": r.fetched, "inserted": r.inserted,
+                         "updated": r.updated, "skipped": r.skipped,
+                         "invalid": r.invalid, "cursor": r.cursor,
+                         "error": (r.error or "")[:300] or None,
+                         "started_at": str(r.started_at),
+                         "finished_at": str(r.finished_at)} for r in runs],
+    }
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("status")
+    e = sub.add_parser("enqueue")
+    e.add_argument("--limit", type=int, default=500)
+    e.add_argument("--include-failed", action="store_true")
+    r = sub.add_parser("run")
+    r.add_argument("--batches", type=int, default=1)
+    r.add_argument("--batch-size", type=int,
+                   default=settings.quant2_nav_batch_size)
+    sub.add_parser("report")
+    args = ap.parse_args()
+    with SessionLocal() as db:
+        fn = {"status": cmd_status, "enqueue": cmd_enqueue,
+              "run": cmd_run, "report": cmd_report}[args.cmd]
+        result = fn(db, args)
+    print("RESULT_JSON_BEGIN")
+    print(json.dumps(result, ensure_ascii=False, indent=1, default=str))
+    print("RESULT_JSON_END")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
