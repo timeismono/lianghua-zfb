@@ -23,7 +23,7 @@ main：`a0da1a2`（2026-12-16 后未推进，未经批准不合并）
 | S02.2 | 因子诊断完成 | 否定结论：704 尝试 FDR 无一显著，所有者已接受，评分 EXPERIMENTAL 权重 0 | S02.2 报告 |
 | S02.3 新闻 | 工程建成 | CONDITIONAL；人工标签 0/260；Sina/Tencent 独立性不足；正式封存待批 | s02-3/ 27 文件 |
 | S02.4/A02 | 设计冻结 R1.2（六文件 SHA256 锁定） | A03 前置未满足 | A02-FREEZE-RECORD |
-| D01.2 日历 | 技术封存 tag d01.2-final | R1–R6 未裁决；历史官方覆盖不全 | D01.2 FINAL 三件套 |
+| D01.2 日历 | 技术封存 tag d01.2-final | R1–R4 已裁决全 A（2026-12-25）；历史官方覆盖不全 | D01.2 FINAL 三件套 |
 | D02-A 基金/净值 PIT | 技术封存 tag d02-a-final | 覆盖 PARTIAL；幸存者偏差未解；分红完整性未证 | D02-A FINAL 三件套 |
 | B01 指数 | 封存 d02-b01-final | 业务库指数档案/日线 0 | B01 FINAL |
 | B02 ETF | 封存 d02-b02-final | IOPV BLOCKED；业务库 ETF 占位档案 1、日线 0 | B02 FINAL |
@@ -62,8 +62,9 @@ CROSS_SOURCE_VERIFIED/FORMAL_RESEARCH/A03_ML/实盘=BLOCKED。
    不分发、不绕限流；Tushare stub；其他数据源须逐项核实授权。
 2. 历史 PIT：真实披露时刻证据稀缺，禁止倒填；387,768 条
    NOT_ACCESSIBLE，不得宣称丢失或可恢复。
-3. 日历：NYSE 正文、BSE/NASDAQ 原件准入、谱系迁移、R1–R6
-   裁决、R5 持久化、R6 抽样任一缺失，B6 保持 BLOCKED。
+3. 日历：R1–R4 已裁决全 A（2026-12-25，安全默认+逐基金
+   policy 覆盖）、R5/R6 已执行；NYSE 正文、BSE/NASDAQ 原件
+   准入、谱系迁移任一缺失，B6 保持 BLOCKED。
 4. 跨源：独立第二源为零，VERIFIED 不得制造。
 5. 模型：Qlib/Chronos 有效性未证，权重 0；分钟级无合规源则冻结。
 6. 工程：前端测试薄弱；docs 占比 62%；公开仓库（意图未确认，
@@ -73,9 +74,9 @@ CROSS_SOURCE_VERIFIED/FORMAL_RESEARCH/A03_ML/实盘=BLOCKED。
 ## 5. 实施路线（依赖顺序）
 
 ### P0 正式研究前置
-- C02 续：R5 逐基金政策表迁移（0026，隔离分支实施，
-  不动业务库）→ R1–R4 裁决（所有者）→ BSE/NASDAQ 原件
-  准入与 NYSE 正文 → 谱系迁移 → R6 抽样（所有者批准预算）。
+- C02 续：R5 政策表 0026、R6 抽样 10/16、R1–R4 全 A
+  裁决（2026-12-25）均已完成 → BSE/NASDAQ 原件准入与
+  NYSE 正文 → 谱系迁移 → policy 覆盖扩样（预算批准）。
 - C03 跨源闭环：可行性完成（2026-12-24，
   `D02-C03-CROSS-SOURCE-FEASIBILITY.md`）：基金域推荐管理人
   官网为第二源、指数域中证/国证、日历域交易所官方、

@@ -1,7 +1,7 @@
 """D02-B-C02 authoritative-calendar governance (no new tables).
 
 Layers on D01 calendar_service PIT rows; never redefines R1-R6 owner
-decisions (still unruled -> safe defaults), never infers trading status
+decisions (ruled A 2026-12-25 -> safe defaults kept), never infers trading status
 from weekday/holiday, never upgrades B-level backfill to A, and never
 lets a local calendar PASS widen to other markets/years/funds.
 """
@@ -438,20 +438,35 @@ def dual_source_reconciliation(db: Session, *, market: str, year: int,
     }
 
 
-# --- R1-R6: owner decisions, still unruled; safe defaults only. ---
+# --- R1-R6: owner ruled 2026-12-25, all option A (safe default +
+# per-fund policy override). Ruling records the choice; it never
+# upgrades data evidence: original admission / NYSE body / lineage
+# migration remain independently BLOCKED. ---
 RULES = {
     "R1": {"product": "otc_fund_cn_a", "default": "BLOCKED",
-           "basis": "SSE+SZSE+BSE intersection unproven; BSE unverified"},
+           "ruling": "A", "ruled_at": "2026-12-25", "ruled_by": "owner",
+           "basis": "default SSE+SZSE+BSE intersection stays BLOCKED; "
+                    "evidenced per-fund policy overrides the default"},
     "R2": {"product": "qdii_hk", "default": "BLOCKED",
-           "basis": "four-market intersection unproven; manager pauses unknown"},
+           "ruling": "A", "ruled_at": "2026-12-25", "ruled_by": "owner",
+           "basis": "no category inference; QDII without evidenced "
+                    "per-fund policy is BLOCKED"},
     "R3": {"product": "hk_fund", "default": "CONDITIONAL",
-           "basis": "HKEX open is necessary, not sufficient"},
+           "ruling": "A", "ruled_at": "2026-12-25", "ruled_by": "owner",
+           "basis": "HKEX open is necessary, not sufficient; "
+                    "CONDITIONAL research-only, never formal execution"},
     "R4": {"product": "bse_stock", "default": "BLOCKED",
-           "basis": "BSE official source unverified; third-party not authority"},
-    "R5": {"product": "fund_calendar_policy", "default": "DESIGN_ONLY",
-           "basis": "policy table needs migration approval"},
-    "R6": {"product": "contract_sampling", "default": "NOT_APPROVED",
-           "basis": "sampling scope not owner-approved"},
+           "ruling": "A", "ruled_at": "2026-12-25", "ruled_by": "owner",
+           "basis": "authority stays BLOCKED until original admission; "
+                    "transcription usable only non-authoritative+WARNING"},
+    "R5": {"product": "fund_calendar_policy", "default": "EXECUTED",
+           "ruling": "A", "ruled_at": "2026-12-24", "ruled_by": "owner",
+           "basis": "policy table migration 0026 implemented and "
+                    "accepted isolated; business DB not upgraded"},
+    "R6": {"product": "contract_sampling", "default": "EXECUTED",
+           "ruling": "A", "ruled_at": "2026-12-24", "ruled_by": "owner",
+           "basis": "16-fund sampling executed; 10/16 official "
+                    "originals ingested isolated, 6 BLOCKED"},
 }
 
 
@@ -461,9 +476,13 @@ def rule_decision(rule: str, *, owner_ruling: str | None = None) -> dict:
     if rule not in RULES:
         raise ValueError(f"unknown rule {rule!r}")
     r = RULES[rule]
+    ruling = owner_ruling or r.get("ruling")
     return {"rule": rule, "product": r["product"], "basis": r["basis"],
-            "owner_ruling": owner_ruling,
-            "status": r["default"] if not owner_ruling else "RULED_PENDING_EVIDENCE",
+            "owner_ruling": ruling, "ruled_at": r.get("ruled_at"),
+            "ruled_by": r.get("ruled_by"),
+            # Ruled A keeps the safe default status; evidence gates
+            # (admission/NYSE/lineage) are unchanged by the ruling.
+            "status": r["default"],
             "formal_use_allowed": False}
 
 

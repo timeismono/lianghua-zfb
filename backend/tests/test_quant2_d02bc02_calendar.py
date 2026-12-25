@@ -199,12 +199,17 @@ def test_c02_dual_source_conflict_and_pseudo_independence(db_session_factory):
         assert pseudo["caller_upstream_ignored"] is True
 
 
-def test_c02_r1_r6_safe_defaults_unruled():
+def test_c02_r1_r6_ruled_a_safe_defaults_kept():
+    # Owner ruled R1-R4 all A on 2026-12-25; R5/R6 executed
+    # 2026-12-24. Ruling never upgrades evidence: safe-default
+    # statuses and formal_use_allowed=False are unchanged.
     for rule, default in [("R1", "BLOCKED"), ("R2", "BLOCKED"),
                           ("R3", "CONDITIONAL"), ("R4", "BLOCKED"),
-                          ("R5", "DESIGN_ONLY"), ("R6", "NOT_APPROVED")]:
+                          ("R5", "EXECUTED"), ("R6", "EXECUTED")]:
         d = gov.rule_decision(rule)
         assert d["status"] == default and d["formal_use_allowed"] is False
+        assert d["owner_ruling"] == "A" and d["ruled_by"] == "owner"
+    assert gov.rule_decision("R1")["ruled_at"] == "2026-12-25"
 
 
 def policy(**kw):
