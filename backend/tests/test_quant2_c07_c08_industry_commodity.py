@@ -130,7 +130,7 @@ def _contract(db, code="CU2602", **kw):
                 delivery_month="2026-02", source="shfe_official",
                 night_session=True, available_at=T0)
     args.update(kw)
-    return svc.register_contract(db, **args, enabled=True)
+    return svc.register_contract(db, **args, **ON)
 
 
 def test_c08_missing_explicit_and_rollover_blocked(db_session_factory):
