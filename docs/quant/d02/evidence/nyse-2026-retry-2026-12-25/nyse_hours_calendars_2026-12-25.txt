@@ -1,0 +1,23 @@
+Source URL: https://www.nyse.com/trade/hours-calendars
+Title: Holidays & Trading Hours
+Fetched via browser.open (text fetch, not live browser): 2026-12-25T02:29Z
+Page crawled timestamp reported by fetch tool: 2026-12-25 02:29 UTC
+Note: Extracted text below is verbatim fetched text lines L0-L23. Main holiday table was NOT present in extracted text; only footnotes were extracted.
+
+# Holidays & Trading Hours
+
+1 NYSE Arca Equities operates an Overnight Trading Session from 9:00 p.m. to 4:00 a.m., Sunday night through Thursday night. For each of the holidays listed, NYSE Arca Equities will not run an Overnight Trading Session commencing the evening before the holiday and resumes trading with an Overnight Trading Session at 9:00 p.m. the evening of the holiday unless otherwise noted below.
+
+2 Because the holiday falls on Saturday, January 1, 2028, no New Year’s Day holiday is observed.
+
+3 NYSE Arca Equities will resume trading with an Overnight Trading Session commencing at 9:00 p.m. on Sunday, March 28, 2027, and April 16, 2028, respectively.
+
+4 NYSE Arca Equities will resume trading with an Overnight Trading Session commencing at 9:00 p.m. on Sunday, June 20, 2027.
+
+5 Each market will close early at 1:00 p.m. (1:15 p.m. for eligible options) on Monday, July 3, 2028. NYSE American Equities, NYSE Arca Equities, NYSE National, and NYSE Texas late trading sessions will close at 5:00 p.m.
+
+6 Each market will close early at 1:00 p.m. (1:15 p.m. for eligible options) on Friday, November 27, 2026, November 26, 2027, and November 24, 2028, respectively (the day after Thanksgiving). NYSE American Equities, NYSE Arca Equities, NYSE National, and NYSE Texas late trading sessions will close at 5:00 p.m.
+
+7 Each market will close early at 1:00 p.m. (1:15 p.m. for eligible options) on Thursday, December 24, 2026. NYSE American Equities, NYSE Arca Equities, NYSE National, and NYSE Texas late trading sessions will close at 5:00 p.m.
+
+8 NYSE American Equities, NYSE Arca Equities, NYSE National, and NYSE Texas late trading sessions will close at 5:00 p.m. NYSE Arca Equities will resume trading with an Overnight Trading Session commencing at 9:00 p.m. on Sunday , December 26, 2027.

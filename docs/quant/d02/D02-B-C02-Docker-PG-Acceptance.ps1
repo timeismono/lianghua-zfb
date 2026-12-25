@@ -725,7 +725,15 @@ $script:RequiredNodes = @(
   "tests/test_quant2_c05_c08_audit_regression.py::test_p1_8_shanghai_observation_date_and_naive",
   "tests/test_quant2_c05_c08_audit_regression.py::test_p1_9_db_constraints_delivery_and_rollover_fk",
   "tests/test_quant2_c05_c08_audit_regression.py::test_p2_empty_universe_and_status_not_optimistic",
-  "tests/test_quant2_c05_c08_audit_regression.py::test_p2_census_claims_and_blocked_premium_forced_none"
+  "tests/test_quant2_c05_c08_audit_regression.py::test_p2_census_claims_and_blocked_premium_forced_none",
+  "tests/test_quant2_s10_system_acceptance.py::test_s10_switch_default_off_disabled",
+  "tests/test_quant2_s10_system_acceptance.py::test_s10_evaluate_takes_no_caller_status",
+  "tests/test_quant2_s10_system_acceptance.py::test_s10_overall_not_ready_while_blocked",
+  "tests/test_quant2_s10_system_acceptance.py::test_s10_engineering_pass_never_upgrades_data",
+  "tests/test_quant2_s10_system_acceptance.py::test_s10_live_switch_on_downgrades_safety",
+  "tests/test_quant2_s10_system_acceptance.py::test_s10_alembic_single_head_0030",
+  "tests/test_quant2_s10_system_acceptance.py::test_s10_api_master_off_404_and_switch_off_403",
+  "tests/test_quant2_s10_system_acceptance.py::test_s10_api_evaluated_and_unauthenticated"
 )
 $script:NodesFile = Join-Path $script:HelperDir "required_nodes.txt"
 Set-Content -Path $script:NodesFile -Encoding ASCII `
@@ -860,6 +868,8 @@ function Build-Manifest {
                       "backend/tests/test_quant2_c07_c08_industry_commodity.py",
                       "backend/tests/test_quant2_c05_etf_tracking.py",
                       "backend/tests/test_quant2_c05_c08_audit_regression.py",
+                      "backend/app/quant2/services/system_acceptance_service.py",
+                      "backend/tests/test_quant2_s10_system_acceptance.py",
                       "backend/app/quant2/services/etf_foundation_service.py",
                       "backend/app/quant2/api/etf_routes.py",
                       "backend/app/config.py",
@@ -1242,7 +1252,7 @@ try {
     -SimpleMatch "D02BC01_PG_TEST_URL"
   Assert-True ($null -ne $hitC01) `
     "C01 test file reads D02BC01_PG_TEST_URL"
-  Assert-True (@($script:RequiredNodes).Count -eq 276) "exactly 276 required D02-B-C02 nodes (248 prior + 6 C05 + 8 C07/C08 + 13 audit regression + 1 revision length)"
+  Assert-True (@($script:RequiredNodes).Count -eq 284) "exactly 284 required D02-B-C02 nodes (276 prior + 8 S10 system acceptance)"
   $dockerVer = Invoke-Native "docker version" "docker" @(
     "version", "--format", "{{.Server.Version}}")
   $script:DockerOk = $true

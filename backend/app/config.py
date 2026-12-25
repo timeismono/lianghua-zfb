@@ -91,6 +91,8 @@ class Settings(BaseSettings):
     # No registered contract = MISSING; rollover without evidence
     # stays BLOCKED regardless of this switch.
     quant2_commodity_enabled: bool = False
+    # S10 system-level acceptance verdict: default off, read-only.
+    quant2_system_acceptance_enabled: bool = False
 
 
 settings = Settings()

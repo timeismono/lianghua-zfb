@@ -1538,7 +1538,7 @@ def test_c02r2ar1p2_script_nodes_and_evidence_contract():
     from tests.test_quant2_d02bc02_r1_calendar import _script_text
     s = _script_text()
     assert "test_quant2_d02bc02_r2ar1p2_calendar.py" in s
-    assert "exactly 276 required" in s
+    assert "exactly 284 required" in s
     # W1: Docker Quote-Arg fails closed on embedded quotes /
     # newlines and doubles trailing backslashes when quoting.
     assert "argument contains a newline" in s

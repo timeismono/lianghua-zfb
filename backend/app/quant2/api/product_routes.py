@@ -26,6 +26,7 @@ from ..services import recommendation_service as rec
 from ..services import research_gate_service as gate
 from ..services import sim_ledger_service as sim
 from ..services import simulation_service as simul
+from ..services import system_acceptance_service as s10
 from .data_routes import require_quant2_enabled
 
 router = APIRouter(tags=["quant2-product"],
@@ -51,6 +52,13 @@ def _require_switch(enabled: bool, name: str):
         raise HTTPException(status_code=403, detail={
             "status": "DISABLED", "switch": name,
             "reason": f"{name}_is_off", **_meta()})
+
+
+@router.get("/quant2/system/acceptance")
+def system_acceptance(user: User = Depends(get_current_user)):
+    _require_switch(settings.quant2_system_acceptance_enabled,
+                    "quant2_system_acceptance_enabled")
+    return {**s10.evaluate(), **_meta()}
 
 
 @router.get("/quant2/product/status")
