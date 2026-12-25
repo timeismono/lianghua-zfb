@@ -19,13 +19,13 @@ parent version) that SQLite cannot express -- service layer enforces
 the same rules on every dialect. Downgrade refuses while any table
 has rows and diagnoses a missing table explicitly.
 
-Revision ID: 0030_quant2_c07_c08_industry_commodity
+Revision ID: 0030_quant2_c07_c08
 Revises: 0029_quant2_s09_sim_owner
 """
 from alembic import op
 import sqlalchemy as sa
 
-revision = '0030_quant2_c07_c08_industry_commodity'
+revision = '0030_quant2_c07_c08'
 down_revision = '0029_quant2_s09_sim_owner'
 branch_labels = None
 depends_on = None

@@ -377,7 +377,7 @@ def test_b04_migration_head_roundtrip_nonempty_blocked():
             env=env, capture_output=True, text=True)
     assert run("upgrade", "head").returncode == 0
     out = run("current")
-    assert "0030_quant2_c07_c08_industry_commodity" in out.stdout
+    assert "0030_quant2_c07_c08" in out.stdout
     assert run("check").returncode == 0
     assert run("downgrade", "0022_quant2_d02b03_stock").returncode == 0
     assert run("upgrade", "head").returncode == 0

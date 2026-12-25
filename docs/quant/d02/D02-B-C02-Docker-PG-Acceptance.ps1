@@ -44,7 +44,7 @@ param(
   [string]$ProjectDir = (Join-Path $env:USERPROFILE "lianghua-s023-review"),
   [string]$PgImage = "postgres:16",
   [string]$ExpectedGitSha = "",
-  [string]$ExpectedHead = "0030_quant2_c07_c08_industry_commodity",
+  [string]$ExpectedHead = "0030_quant2_c07_c08",
   [string]$ExpectedScriptSha256 = "",
   [switch]$PreflightOnly
 )
@@ -712,6 +712,7 @@ $script:RequiredNodes = @(
   "tests/test_quant2_c07_c08_industry_commodity.py::test_c08_missing_explicit_and_rollover_blocked",
   "tests/test_quant2_c07_c08_industry_commodity.py::test_c08_rollover_pit_and_night_session",
   "tests/test_quant2_c07_c08_industry_commodity.py::test_c08_invalid_contract_and_unknown_rollover_contract",
+  "tests/test_quant2_c07_c08_industry_commodity.py::test_all_alembic_revision_ids_fit_varchar32",
   "tests/test_quant2_c05_c08_audit_regression.py::test_p0_forged_past_claim_never_backfills",
   "tests/test_quant2_c05_c08_audit_regression.py::test_p0_direct_row_forged_available_not_pit_visible",
   "tests/test_quant2_c05_c08_audit_regression.py::test_p1_1_census_canonical_dedup",
@@ -1161,7 +1162,7 @@ function Assert-CandidateLock {
   # Missing or malformed expectations fail closed in both modes.
   Assert-True ($ExpectedGitSha -match '^[0-9a-fA-F]{40}$') "ExpectedGitSha is a full 40-hex commit SHA"
   Assert-True ($ExpectedScriptSha256 -match '^[0-9a-fA-F]{64}$') "ExpectedScriptSha256 is a full 64-hex SHA256"
-  Assert-True ($ExpectedHead -eq "0030_quant2_c07_c08_industry_commodity") "ExpectedHead is exactly 0030_quant2_c07_c08_industry_commodity"
+  Assert-True ($ExpectedHead -eq "0030_quant2_c07_c08") "ExpectedHead is exactly 0030_quant2_c07_c08"
   $head = Invoke-Native "candidate git HEAD" "git" @("-C", $ProjectDir, "rev-parse", "HEAD")
   $actualGitSha = $head.StdOut.Trim().ToLower()
   Log-Line ("candidate_git_sha=" + $actualGitSha)
@@ -1241,7 +1242,7 @@ try {
     -SimpleMatch "D02BC01_PG_TEST_URL"
   Assert-True ($null -ne $hitC01) `
     "C01 test file reads D02BC01_PG_TEST_URL"
-  Assert-True (@($script:RequiredNodes).Count -eq 275) "exactly 275 required D02-B-C02 nodes (248 prior + 6 C05 + 8 C07/C08 + 13 audit regression)"
+  Assert-True (@($script:RequiredNodes).Count -eq 276) "exactly 276 required D02-B-C02 nodes (248 prior + 6 C05 + 8 C07/C08 + 13 audit regression + 1 revision length)"
   $dockerVer = Invoke-Native "docker version" "docker" @(
     "version", "--format", "{{.Server.Version}}")
   $script:DockerOk = $true

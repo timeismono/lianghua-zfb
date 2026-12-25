@@ -210,3 +210,25 @@ def test_c08_invalid_contract_and_unknown_rollover_contract(
             effective_date=date(2026, 1, 15), rule="oi_crossover",
             evidence_ref="notice", available_at=T0, **ON)
         assert out["status"] == "BLOCKED"
+
+
+def test_all_alembic_revision_ids_fit_varchar32():
+    """alembic_version.version_num is varchar(32); a longer revision
+    id fails upgrade head on PostgreSQL (0030 was 38 chars)."""
+    import ast
+    from pathlib import Path
+    versions = (Path(__file__).resolve().parents[1]
+                / "alembic" / "versions")
+    ids = []
+    for path in sorted(versions.glob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in tree.body:
+            if (isinstance(node, ast.Assign)
+                    and getattr(node.targets[0], "id", "") == "revision"
+                    and isinstance(node.value, ast.Constant)):
+                ids.append((path.name, node.value.value))
+    assert ids
+    too_long = [(n, r) for n, r in ids if len(r) > 32]
+    assert too_long == []
+    assert ("0030_quant2_c07_c08_industry_commodity.py",
+            "0030_quant2_c07_c08") in ids

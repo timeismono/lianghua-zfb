@@ -150,7 +150,7 @@ def test_r5_migration_head_and_nonempty_downgrade_blocked():
                               cwd=backend, env=env, capture_output=True,
                               text=True)
     assert run("upgrade", "head").returncode == 0
-    assert "0030_quant2_c07_c08_industry_commodity" in run("current").stdout
+    assert "0030_quant2_c07_c08" in run("current").stdout
     assert run("heads").stdout.count("0030") == 1
     conn = sqlite3.connect(db_path)
     conn.execute(
