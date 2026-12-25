@@ -79,7 +79,7 @@ def _check(cid, layer, required, status, evidence, detail):
 def alembic_heads(versions_dir: Path | None = None) -> list[str]:
     """Heads of the on-disk revision graph (single head expected)."""
     root = versions_dir or (
-        Path(__file__).resolve().parents[2] / "alembic" / "versions")
+        Path(__file__).resolve().parents[3] / "alembic" / "versions")
     revisions, downs = {}, set()
     for path in sorted(root.glob("*.py")):
         text = path.read_text(encoding="utf-8", errors="ignore")
