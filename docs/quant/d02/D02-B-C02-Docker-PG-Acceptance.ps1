@@ -591,7 +591,7 @@ $script:RequiredNodes = @(
   "tests/test_quant2_d02bc02_calendar.py::test_c02_leap_cross_year_and_dst_boundaries",
   "tests/test_quant2_d02bc02_calendar.py::test_c02_available_equal_cutoff_excluded_and_backfill_not_a",
   "tests/test_quant2_d02bc02_calendar.py::test_c02_dual_source_conflict_and_pseudo_independence",
-  "tests/test_quant2_d02bc02_calendar.py::test_c02_r1_r6_safe_defaults_unruled",
+  "tests/test_quant2_d02bc02_calendar.py::test_c02_r1_r6_ruled_a_safe_defaults_kept",
   "tests/test_quant2_d02bc02_calendar.py::test_c02_fund_policy_pit_version_and_category_not_cycle",
   "tests/test_quant2_d02bc02_calendar.py::test_c02_fund_pause_and_open_vs_underlying",
   "tests/test_quant2_d02bc02_calendar.py::test_c02_denominator_unknown_blocks",
