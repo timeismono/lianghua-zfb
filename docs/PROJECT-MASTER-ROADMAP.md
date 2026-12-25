@@ -77,6 +77,12 @@ CROSS_SOURCE_VERIFIED/FORMAL_RESEARCH/A03_ML/实盘=BLOCKED。
 - C02 续：R5 政策表 0026、R6 抽样 10/16、R1–R4 全 A
   裁决（2026-12-25）均已完成 → BSE/NASDAQ 原件准入与
   NYSE 正文 → 谱系迁移 → policy 覆盖扩样（预算批准）。
+  C10 转录证据准入衔接已实施（2026-12-25：三份 2026 转录
+  哈希清单+结构化解析 BSE 39/NASDAQ 10+2/NYSE 10+2+
+  NYSE↔NASDAQ 互证仅佐证+待准入普查，开关默认关、无迁移
+  不写库；Docker 必测集 323→332；见
+  docs/quant/d02/D02-B-C10-CALENDAR-EVIDENCE-INTAKE.md）。
+  准入审核启动仍须所有者批准，日历恒 UNKNOWN。
 - C03 跨源闭环：可行性完成（2026-12-24，
   `D02-C03-CROSS-SOURCE-FEASIBILITY.md`）：基金域推荐管理人
   官网为第二源、指数域中证/国证、日历域交易所官方、

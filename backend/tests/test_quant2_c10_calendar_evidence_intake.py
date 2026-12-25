@@ -1,0 +1,117 @@
+"""C10 calendar transcription-evidence intake tests.
+
+Transcriptions stay STRUCTURED_TRANSCRIPTION / PENDING_ADMISSION:
+intake never grants VERIFIED/admissible/formal eligibility, never
+backfills available_at, and fails closed on hash mismatch/missing.
+"""
+import hashlib
+import os
+from pathlib import Path
+
+from app.config import settings
+from app.quant2.services import calendar_evidence_intake_service as svc
+
+REPO = Path(__file__).resolve().parents[2]
+
+
+def _census():
+    env = os.environ.get("D02BC02_EVIDENCE_DIR")
+    if os.environ.get("D02BC02_DOCKER_ACCEPTANCE") == "1":
+        assert env and Path(env).is_dir(), "evidence mount missing"
+        return svc.intake_census(REPO, evidence_dir=Path(env))
+    return _census()
+
+
+def test_switch_defaults_off():
+    assert settings.quant2_calendar_evidence_intake_enabled is False
+
+
+def test_real_manifest_all_hash_match_and_pending():
+    c = _census()
+    assert [i["market"] for i in c["items"]] == ["BSE", "NASDAQ", "NYSE"]
+    for i in c["items"]:
+        assert i["integrity"] == "TRANSCRIPTION_HASH_MATCH"
+        assert i["evidence_type"] == "STRUCTURED_TRANSCRIPTION"
+        assert i["status"] == "PENDING_ADMISSION"
+        assert i["admissible"] is False and i["verified"] is False
+        assert i["formal_research_eligible"] is False
+        assert i["available_at"] == i["first_observed_at"]
+    assert c["pending_admission"] == 3
+    assert c["admissible_count"] == 0 and c["verified_count"] == 0
+    assert c["authoritative_calendar"] == "UNKNOWN"
+    assert c["formal_research"] == "BLOCKED"
+
+
+def test_parsed_counts_real_files():
+    c = _census()
+    by = {i["market"]: i for i in c["items"]}
+    assert (by["BSE"]["closed_days"], by["BSE"]["early_close_days"]) == (39, 0)
+    assert (by["NASDAQ"]["closed_days"],
+            by["NASDAQ"]["early_close_days"]) == (10, 2)
+    assert (by["NYSE"]["closed_days"],
+            by["NYSE"]["early_close_days"]) == (10, 2)
+    bse_days = {e["day"] for e in by["BSE"]["entries"]}
+    # Enumerated weekend closures must not be dropped.
+    assert {"2026-02-14", "2026-09-20"} <= bse_days
+    assert "2026-02-24" not in bse_days  # reopening day
+
+
+def test_available_at_never_backfilled_to_claimed_publication():
+    c = _census()
+    bse = c["items"][0]
+    assert bse["claimed_publication_date"] == "2025-12-22"
+    assert bse["available_at"].startswith("2026-12-20")
+    assert bse["available_at"][:10] != bse["claimed_publication_date"]
+
+
+def test_nyse_nasdaq_agreement_is_corroboration_only():
+    c = _census()
+    x = c["cross_check"]
+    assert x["result"] == "CORROBORATION_ONLY"
+    assert x["agreed_entries"] == 12
+    assert x["independence"] == "UNKNOWN" and x["verified"] is False
+
+
+def _spec(tmp_path, text, sha=None):
+    p = tmp_path / "ev.txt"
+    p.write_text(text, encoding="utf-8")
+    return {"market": "NYSE", "year": 2026, "path": "ev.txt",
+            "sha256": sha or hashlib.sha256(p.read_bytes()).hexdigest(),
+            "source_url": "https://example.invalid", "announcement_id": None,
+            "first_observed_at": "2026-12-25T00:00:00+08:00",
+            "claimed_publication_date": None}
+
+
+def test_hash_mismatch_fails_closed(tmp_path):
+    spec = _spec(tmp_path, "2026-01-01 | Closed\n", sha="0" * 64)
+    item = svc.intake_item(tmp_path, spec)
+    assert item["integrity"] == "HASH_MISMATCH"
+    assert item["entries"] == [] and item["verified"] is False
+
+
+def test_missing_file_fails_closed(tmp_path):
+    spec = _spec(tmp_path, "x")
+    spec["path"] = "nope.txt"
+    item = svc.intake_item(tmp_path, spec)
+    assert item["integrity"] == "MISSING" and item["entries"] == []
+
+
+def test_conflict_keeps_both_sides():
+    items = [
+        {"market": "NYSE", "integrity": "TRANSCRIPTION_HASH_MATCH",
+         "entries": [{"day": "2026-01-01", "status": "CLOSED"}]},
+        {"market": "NASDAQ", "integrity": "TRANSCRIPTION_HASH_MATCH",
+         "entries": [{"day": "2026-01-02", "status": "CLOSED"}]},
+    ]
+    x = svc.cross_check(items)
+    assert x["result"] == "CONFLICT"
+    assert x["only_nyse"] == ["2026-01-01|CLOSED"]
+    assert x["only_nasdaq"] == ["2026-01-02|CLOSED"]
+    assert x["verified"] is False
+
+
+def test_no_provider_or_db_imports():
+    src = Path(svc.__file__).read_text(encoding="utf-8")
+    for banned in ("sqlalchemy", "akshare", "requests", "httpx",
+                   "urllib", "socket"):
+        assert banned not in src

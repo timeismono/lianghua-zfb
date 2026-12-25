@@ -106,6 +106,10 @@ class Settings(BaseSettings):
     # real NAV sync scope still needs owner approval) and never
     # grants formal-research eligibility, regardless of this switch.
     quant2_coverage_expansion_enabled: bool = False
+    # C10 calendar transcription-evidence intake: default off.
+    # Intake is read-only census of pending-admission transcriptions;
+    # it never admits, verifies, or upgrades evidence regardless.
+    quant2_calendar_evidence_intake_enabled: bool = False
 
 
 settings = Settings()
