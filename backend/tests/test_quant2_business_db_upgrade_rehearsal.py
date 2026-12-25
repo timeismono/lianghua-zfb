@@ -256,9 +256,18 @@ def test_rehearsal_switches_default_off():
 
 
 def test_rehearsal_script_nodes_and_head():
-    script = (BACKEND.parent / "docs" / "quant" / "d02" /
-              "D02-B-C02-Docker-PG-Acceptance.ps1").read_text(
-                  encoding="utf-8", errors="ignore")
+    env_path = os.environ.get("D02B06_ACCEPTANCE_SCRIPT")
+    if env_path:
+        path = Path(env_path)
+        assert path.is_file(), f"acceptance script unreadable: {env_path}"
+        script = path.read_text(encoding="utf-8", errors="ignore")
+    elif os.environ.get("D02B06_DOCKER_ACCEPTANCE") == "1":
+        raise AssertionError("D02B06_ACCEPTANCE_SCRIPT required in "
+                             "Docker acceptance; fallback forbidden")
+    else:
+        script = (BACKEND.parent / "docs" / "quant" / "d02" /
+                  "D02-B-C02-Docker-PG-Acceptance.ps1").read_text(
+                      encoding="utf-8", errors="ignore")
     assert f"exactly {EXPECTED_NODES} required" in script
     assert HEAD_REV in script
     for node in (
