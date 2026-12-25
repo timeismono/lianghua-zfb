@@ -1,0 +1,50 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: calreg_rehearsal
+      POSTGRES_USER: calreg
+      POSTGRES_PASSWORD: ${CALREG_PW:?CALREG_PW required}
+    volumes:
+      - rehearsal_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U calreg -d calreg_rehearsal"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  api:
+    image: lianghua-calreg-api:bb3421e
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg://calreg:${CALREG_PW:?CALREG_PW required}@db:5432/calreg_rehearsal
+      QUANT_ENABLED: "false"
+      QUANT2_ENABLED: "true"
+      QUANT2_SCHEDULER_ENABLED: "false"
+      AKSHARE_ENABLED: "false"
+      TUSHARE_ENABLED: "false"
+      NEWS_ENABLED: "false"
+      NEWS_SCHEDULER_ENABLED: "false"
+      FINNHUB_ENABLED: "false"
+      NEWS_LLM_ENABLED: "false"
+      QUANT2_CROSS_SOURCE_ENABLED: "false"
+      QUANT2_SIM_ENABLED: "false"
+      QUANT2_QUALITY_ENABLED: "false"
+      QUANT2_OBSERVATION_ENABLED: "false"
+      QUANT2_ALLOCATION_ENABLED: "false"
+      QUANT2_SIMULATION_ENABLED: "false"
+      QUANT2_RECOMMENDATION_ENABLED: "false"
+      QUANT2_ETF_TRACKING_ENABLED: "false"
+      QUANT2_INDUSTRY_ENABLED: "false"
+      QUANT2_COMMODITY_ENABLED: "false"
+      QUANT2_SYSTEM_ACCEPTANCE_ENABLED: "false"
+      QUANT2_CORP_ACTION_EVIDENCE_ENABLED: "false"
+      QUANT2_COVERAGE_EXPANSION_ENABLED: "false"
+      QUANT2_CALENDAR_EVIDENCE_INTAKE_ENABLED: "true"
+      CALENDAR_REVIEWER_USERNAMES: ""
+    volumes:
+      - C:\Users\Public\pfm-calreg-20261225:/calreg
+    working_dir: /app
+volumes:
+  rehearsal_pgdata:

@@ -1,0 +1,34 @@
+{
+  "announcements": [
+    {
+      "announcement_id": "北证公告〔2025〕58号",
+      "announcement_pk": "2ab04e17-7467-467e-9d73-3ea5f42ff33e",
+      "available_at": null,
+      "evidence_type": "STRUCTURED_TRANSCRIPTION",
+      "market": "BSE",
+      "observed_at": "2026-12-25T15:36:28.771086+00:00",
+      "published_at": "2025-12-22T00:00:00+00:00",
+      "source_document_sha256": null,
+      "source_url": "https://www.bse.cn/important_news/200027428.html",
+      "structured_payload_sha256": "31dd15ca0d72b28f4d25712f56fc02f719474a10d844d75d6e6f9e037831d558",
+      "submitted_by": "claude-dev-agent",
+      "verification_status": "PENDING",
+      "verified_by": null
+    }
+  ],
+  "counts": {
+    "alembic": "0032_quant2_c09_cov",
+    "quant2_calendar_announcement_reviews": 0,
+    "quant2_calendar_announcements": 1,
+    "quant2_calendar_snapshots": 0,
+    "quant2_fund_holdings": 268,
+    "quant2_fund_nav": 308260,
+    "quant2_fund_nav_versions": 308260,
+    "quant2_funds": 30915,
+    "quant2_news_entity_links": 97,
+    "quant2_news_fund_impacts": 0,
+    "quant2_news_items": 40,
+    "quant2_trading_calendar": 0,
+    "sync_running": 0
+  }
+}

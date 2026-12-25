@@ -82,7 +82,12 @@ CROSS_SOURCE_VERIFIED/FORMAL_RESEARCH/A03_ML/实盘=BLOCKED。
   NYSE↔NASDAQ 互证仅佐证+待准入普查，开关默认关、无迁移
   不写库；Docker 必测集 323→332；见
   docs/quant/d02/D02-B-C10-CALENDAR-EVIDENCE-INTAKE.md）。
-  准入审核启动仍须所有者批准，日历恒 UNKNOWN。
+  C11 准入审核已启动（2026-12-25：BSE 登记业务库 PENDING
+  pk 2ab04e17、提交人开发代理、未自审；NASDAQ/NYSE 被 D01
+  schema 阻断 BLOCKED_SCHEMA，待所有者决定 BSE 批准/拒绝与
+  是否批准 0033 证据市场扩展；见
+  docs/quant/d02/D02-B-C11-CALENDAR-ADMISSION-REVIEW.md）。
+  日历恒 UNKNOWN。
 - C03 跨源闭环：可行性完成（2026-12-24，
   `D02-C03-CROSS-SOURCE-FEASIBILITY.md`）：基金域推荐管理人
   官网为第二源、指数域中证/国证、日历域交易所官方、

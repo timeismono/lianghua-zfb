@@ -1,0 +1,34 @@
+# One-off registration override, layered LAST for `compose run` only.
+# The long-running api service is never recreated with this file:
+# QUANT2 + intake switches are true only inside the one-off container,
+# every other switch stays false, reviewer list stays empty.
+services:
+  api:
+    image: lianghua-calreg-api:bb3421e
+    environment:
+      QUANT_ENABLED: "false"
+      QUANT2_ENABLED: "true"
+      QUANT2_SCHEDULER_ENABLED: "false"
+      AKSHARE_ENABLED: "false"
+      TUSHARE_ENABLED: "false"
+      NEWS_ENABLED: "false"
+      NEWS_SCHEDULER_ENABLED: "false"
+      FINNHUB_ENABLED: "false"
+      NEWS_LLM_ENABLED: "false"
+      QUANT2_CROSS_SOURCE_ENABLED: "false"
+      QUANT2_SIM_ENABLED: "false"
+      QUANT2_QUALITY_ENABLED: "false"
+      QUANT2_OBSERVATION_ENABLED: "false"
+      QUANT2_ALLOCATION_ENABLED: "false"
+      QUANT2_SIMULATION_ENABLED: "false"
+      QUANT2_RECOMMENDATION_ENABLED: "false"
+      QUANT2_ETF_TRACKING_ENABLED: "false"
+      QUANT2_INDUSTRY_ENABLED: "false"
+      QUANT2_COMMODITY_ENABLED: "false"
+      QUANT2_SYSTEM_ACCEPTANCE_ENABLED: "false"
+      QUANT2_CORP_ACTION_EVIDENCE_ENABLED: "false"
+      QUANT2_COVERAGE_EXPANSION_ENABLED: "false"
+      QUANT2_CALENDAR_EVIDENCE_INTAKE_ENABLED: "true"
+      CALENDAR_REVIEWER_USERNAMES: ""
+    volumes:
+      - C:\Users\Public\pfm-calreg-20261225:/calreg

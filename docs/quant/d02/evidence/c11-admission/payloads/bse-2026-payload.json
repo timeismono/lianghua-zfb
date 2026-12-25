@@ -1,0 +1,287 @@
+{
+  "closed": [
+    {
+      "end": "2026-01-03",
+      "holiday_name": "元旦",
+      "start": "2026-01-01"
+    },
+    {
+      "end": "2026-01-04",
+      "holiday_name": "周末休市",
+      "start": "2026-01-04"
+    },
+    {
+      "end": "2026-02-14",
+      "holiday_name": "周末休市",
+      "start": "2026-02-14"
+    },
+    {
+      "end": "2026-02-23",
+      "holiday_name": "春节",
+      "start": "2026-02-15"
+    },
+    {
+      "end": "2026-02-28",
+      "holiday_name": "周末休市",
+      "start": "2026-02-28"
+    },
+    {
+      "end": "2026-04-06",
+      "holiday_name": "清明节",
+      "start": "2026-04-04"
+    },
+    {
+      "end": "2026-05-05",
+      "holiday_name": "劳动节",
+      "start": "2026-05-01"
+    },
+    {
+      "end": "2026-05-09",
+      "holiday_name": "周末休市",
+      "start": "2026-05-09"
+    },
+    {
+      "end": "2026-06-21",
+      "holiday_name": "端午节",
+      "start": "2026-06-19"
+    },
+    {
+      "end": "2026-09-20",
+      "holiday_name": "周末休市",
+      "start": "2026-09-20"
+    },
+    {
+      "end": "2026-09-27",
+      "holiday_name": "中秋节",
+      "start": "2026-09-25"
+    },
+    {
+      "end": "2026-10-07",
+      "holiday_name": "国庆节",
+      "start": "2026-10-01"
+    },
+    {
+      "end": "2026-10-10",
+      "holiday_name": "周末休市",
+      "start": "2026-10-10"
+    }
+  ],
+  "evidence_type": "STRUCTURED_TRANSCRIPTION",
+  "half_days": [],
+  "market": "BSE",
+  "notice_no": "北证公告〔2025〕58号",
+  "published_on": "2025-12-22",
+  "registration": {
+    "announcement_id_kind": "OFFICIAL_NOTICE_NUMBER",
+    "available_at": null,
+    "available_at_rule": "None until reviewed; then max(first_observed_at, reviewed_at), never backfilled",
+    "claimed_first_observed_at": "2026-12-20T05:28:00+00:00",
+    "claimed_publication_date": "2025-12-22",
+    "closed_days": 39,
+    "early_close_days": 0,
+    "entries": [
+      {
+        "day": "2026-01-01",
+        "detail": "",
+        "status": "CLOSED"
+      },
+      {
+        "day": "2026-01-02",
+        "detail": "",
+        "status": "CLOSED"
+      },
+      {
+        "day": "2026-01-03",
+        "detail": "",
+        "status": "CLOSED"
+      },
+      {
+        "day": "2026-01-04",
+        "detail": "",
+        "status": "CLOSED"
+      },
+      {
+        "day": "2026-02-14",
+        "detail": "",
+        "status": "CLOSED"
+      },
+      {
+        "day": "2026-02-15",
+        "detail": "",
+        "status": "CLOSED"
+      },
+      {
+        "day": "2026-02-16",
+        "detail": "",
+        "status": "CLOSED"
+      },
+      {
+        "day": "2026-02-17",
+        "detail": "",
+        "status": "CLOSED"
+      },
+      {
+        "day": "2026-02-18",
+        "detail": "",
+        "status": "CLOSED"
+      },
+      {
+        "day": "2026-02-19",
+        "detail": "",
+        "status": "CLOSED"
+      },
+      {
+        "day": "2026-02-20",
+        "detail": "",
+        "status": "CLOSED"
+      },
+      {
+        "day": "2026-02-21",
+        "detail": "",
+        "status": "CLOSED"
+      },
+      {
+        "day": "2026-02-22",
+        "detail": "",
+        "status": "CLOSED"
+      },
+      {
+        "day": "2026-02-23",
+        "detail": "",
+        "status": "CLOSED"
+      },
+      {
+        "day": "2026-02-28",
+        "detail": "",
+        "status": "CLOSED"
+      },
+      {
+        "day": "2026-04-04",
+        "detail": "",
+        "status": "CLOSED"
+      },
+      {
+        "day": "2026-04-05",
+        "detail": "",
+        "status": "CLOSED"
+      },
+      {
+        "day": "2026-04-06",
+        "detail": "",
+        "status": "CLOSED"
+      },
+      {
+        "day": "2026-05-01",
+        "detail": "",
+        "status": "CLOSED"
+      },
+      {
+        "day": "2026-05-02",
+        "detail": "",
+        "status": "CLOSED"
+      },
+      {
+        "day": "2026-05-03",
+        "detail": "",
+        "status": "CLOSED"
+      },
+      {
+        "day": "2026-05-04",
+        "detail": "",
+        "status": "CLOSED"
+      },
+      {
+        "day": "2026-05-05",
+        "detail": "",
+        "status": "CLOSED"
+      },
+      {
+        "day": "2026-05-09",
+        "detail": "",
+        "status": "CLOSED"
+      },
+      {
+        "day": "2026-06-19",
+        "detail": "",
+        "status": "CLOSED"
+      },
+      {
+        "day": "2026-06-20",
+        "detail": "",
+        "status": "CLOSED"
+      },
+      {
+        "day": "2026-06-21",
+        "detail": "",
+        "status": "CLOSED"
+      },
+      {
+        "day": "2026-09-20",
+        "detail": "",
+        "status": "CLOSED"
+      },
+      {
+        "day": "2026-09-25",
+        "detail": "",
+        "status": "CLOSED"
+      },
+      {
+        "day": "2026-09-26",
+        "detail": "",
+        "status": "CLOSED"
+      },
+      {
+        "day": "2026-09-27",
+        "detail": "",
+        "status": "CLOSED"
+      },
+      {
+        "day": "2026-10-01",
+        "detail": "",
+        "status": "CLOSED"
+      },
+      {
+        "day": "2026-10-02",
+        "detail": "",
+        "status": "CLOSED"
+      },
+      {
+        "day": "2026-10-03",
+        "detail": "",
+        "status": "CLOSED"
+      },
+      {
+        "day": "2026-10-04",
+        "detail": "",
+        "status": "CLOSED"
+      },
+      {
+        "day": "2026-10-05",
+        "detail": "",
+        "status": "CLOSED"
+      },
+      {
+        "day": "2026-10-06",
+        "detail": "",
+        "status": "CLOSED"
+      },
+      {
+        "day": "2026-10-07",
+        "detail": "",
+        "status": "CLOSED"
+      },
+      {
+        "day": "2026-10-10",
+        "detail": "",
+        "status": "CLOSED"
+      }
+    ],
+    "official_announcement_number": "北证公告〔2025〕58号",
+    "purpose": "PENDING admission review by owner; registration grants no VERIFIED/admissible/formal use",
+    "submitted_by": "claude-dev-agent",
+    "transcription_path": "docs/quant/d02/evidence/bse-2026-notice-200027428.txt",
+    "transcription_sha256": "18b692b0b31076f637ab15a4916e6742d883428cf542c0a509ecfd86fe8e0e1a"
+  },
+  "source_url": "https://www.bse.cn/important_news/200027428.html",
+  "year": 2026
+}

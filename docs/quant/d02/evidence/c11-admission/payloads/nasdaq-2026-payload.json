@@ -1,0 +1,140 @@
+{
+  "closed": [
+    {
+      "end": "2026-01-01",
+      "holiday_name": "New Year's Day",
+      "start": "2026-01-01"
+    },
+    {
+      "end": "2026-01-19",
+      "holiday_name": "MLK, Jr. Day",
+      "start": "2026-01-19"
+    },
+    {
+      "end": "2026-02-16",
+      "holiday_name": "Presidents Day",
+      "start": "2026-02-16"
+    },
+    {
+      "end": "2026-04-03",
+      "holiday_name": "Good Friday",
+      "start": "2026-04-03"
+    },
+    {
+      "end": "2026-05-25",
+      "holiday_name": "Memorial Day",
+      "start": "2026-05-25"
+    },
+    {
+      "end": "2026-06-19",
+      "holiday_name": "Juneteenth",
+      "start": "2026-06-19"
+    },
+    {
+      "end": "2026-07-03",
+      "holiday_name": "Independence Day (Observed)",
+      "start": "2026-07-03"
+    },
+    {
+      "end": "2026-09-07",
+      "holiday_name": "Labor Day",
+      "start": "2026-09-07"
+    },
+    {
+      "end": "2026-11-26",
+      "holiday_name": "Thanksgiving Day",
+      "start": "2026-11-26"
+    },
+    {
+      "end": "2026-12-25",
+      "holiday_name": "Christmas Day",
+      "start": "2026-12-25"
+    }
+  ],
+  "evidence_type": "STRUCTURED_TRANSCRIPTION",
+  "half_days": [
+    "2026-11-27",
+    "2026-12-24"
+  ],
+  "market": "NASDAQ",
+  "notice_no": "NASDAQ-2026-HOLIDAY-SCHEDULE-TRANSCRIPTION",
+  "published_on": null,
+  "registration": {
+    "announcement_id_kind": "INTERNAL_REGISTRATION_KEY_NOT_OFFICIAL_NOTICE_NO",
+    "available_at": null,
+    "available_at_rule": "None until reviewed; then max(first_observed_at, reviewed_at), never backfilled",
+    "claimed_first_observed_at": "2026-12-20T05:28:00+00:00",
+    "claimed_publication_date": null,
+    "closed_days": 10,
+    "early_close_days": 2,
+    "entries": [
+      {
+        "day": "2026-01-01",
+        "detail": "New Year's Day: Closed",
+        "status": "CLOSED"
+      },
+      {
+        "day": "2026-01-19",
+        "detail": "MLK, Jr. Day: Closed",
+        "status": "CLOSED"
+      },
+      {
+        "day": "2026-02-16",
+        "detail": "Presidents Day: Closed",
+        "status": "CLOSED"
+      },
+      {
+        "day": "2026-04-03",
+        "detail": "Good Friday: Closed",
+        "status": "CLOSED"
+      },
+      {
+        "day": "2026-05-25",
+        "detail": "Memorial Day: Closed",
+        "status": "CLOSED"
+      },
+      {
+        "day": "2026-06-19",
+        "detail": "Juneteenth: Closed",
+        "status": "CLOSED"
+      },
+      {
+        "day": "2026-07-03",
+        "detail": "Independence Day (Observed): Closed",
+        "status": "CLOSED"
+      },
+      {
+        "day": "2026-09-07",
+        "detail": "Labor Day: Closed",
+        "status": "CLOSED"
+      },
+      {
+        "day": "2026-11-26",
+        "detail": "Thanksgiving Day: Closed",
+        "status": "CLOSED"
+      },
+      {
+        "day": "2026-11-27",
+        "detail": "Early Close: 1:00 p.m.",
+        "status": "EARLY_CLOSE"
+      },
+      {
+        "day": "2026-12-24",
+        "detail": "Early Close: 1:00 p.m.",
+        "status": "EARLY_CLOSE"
+      },
+      {
+        "day": "2026-12-25",
+        "detail": "Christmas Day: Closed",
+        "status": "CLOSED"
+      }
+    ],
+    "official_announcement_number": null,
+    "purpose": "PENDING admission review by owner; registration grants no VERIFIED/admissible/formal use",
+    "submitted_by": "claude-dev-agent",
+    "transcription_path": "docs/quant/d02/evidence/nasdaq-2026-holiday-schedule.txt",
+    "transcription_sha256": "5606db16b562cd04c790b6f0dbf8a395f85a60fb1a9acd700b66d4d670b0d882"
+  },
+  "source_url": "https://www.nasdaq.com/market-activity/stock-market-holiday-schedule",
+  "year": 2026
+}

@@ -1,0 +1,118 @@
+{
+  "authoritative_calendar": "UNKNOWN",
+  "count_delta": {
+    "quant2_calendar_announcement_reviews": 0,
+    "quant2_calendar_announcements": 0,
+    "quant2_calendar_snapshots": 0,
+    "quant2_fund_holdings": 0,
+    "quant2_fund_nav": 0,
+    "quant2_fund_nav_versions": 0,
+    "quant2_funds": 0,
+    "quant2_news_entity_links": 0,
+    "quant2_news_fund_impacts": 0,
+    "quant2_news_items": 0,
+    "quant2_trading_calendar": 0,
+    "sync_running": 0
+  },
+  "counts_after": {
+    "alembic": "0032_quant2_c09_cov",
+    "quant2_calendar_announcement_reviews": 0,
+    "quant2_calendar_announcements": 1,
+    "quant2_calendar_snapshots": 0,
+    "quant2_fund_holdings": 0,
+    "quant2_fund_nav": 0,
+    "quant2_fund_nav_versions": 0,
+    "quant2_funds": 0,
+    "quant2_news_entity_links": 0,
+    "quant2_news_fund_impacts": 0,
+    "quant2_news_items": 0,
+    "quant2_trading_calendar": 0,
+    "sync_running": 0
+  },
+  "counts_before": {
+    "alembic": "0032_quant2_c09_cov",
+    "quant2_calendar_announcement_reviews": 0,
+    "quant2_calendar_announcements": 1,
+    "quant2_calendar_snapshots": 0,
+    "quant2_fund_holdings": 0,
+    "quant2_fund_nav": 0,
+    "quant2_fund_nav_versions": 0,
+    "quant2_funds": 0,
+    "quant2_news_entity_links": 0,
+    "quant2_news_fund_impacts": 0,
+    "quant2_news_items": 0,
+    "quant2_trading_calendar": 0,
+    "sync_running": 0
+  },
+  "formal_research": "BLOCKED",
+  "identity": {
+    "database": "calreg_rehearsal",
+    "host": "db",
+    "user": "calreg"
+  },
+  "mode": "execute",
+  "results": [
+    {
+      "admissible": false,
+      "announcement_pk": "8be2a738-9d5c-415c-b049-eec01521f28f",
+      "available_at": null,
+      "closed_days": 39,
+      "early_close_days": 0,
+      "evidence_type": "STRUCTURED_TRANSCRIPTION",
+      "formal_research_eligible": false,
+      "market": "BSE",
+      "observed_at": "2026-12-25T15:34:24.055847+00:00",
+      "registration_id": "北证公告〔2025〕58号",
+      "source_document_sha256": null,
+      "source_url": "https://www.bse.cn/important_news/200027428.html",
+      "status": "ALREADY_REGISTERED",
+      "structured_payload_sha256": "31dd15ca0d72b28f4d25712f56fc02f719474a10d844d75d6e6f9e037831d558",
+      "submitted_by": "claude-dev-agent",
+      "transcription_sha256": "18b692b0b31076f637ab15a4916e6742d883428cf542c0a509ecfd86fe8e0e1a",
+      "verification_status": "PENDING",
+      "verified": false
+    },
+    {
+      "admissible": false,
+      "announcement_pk": null,
+      "available_at": null,
+      "closed_days": 10,
+      "early_close_days": 2,
+      "evidence_type": "STRUCTURED_TRANSCRIPTION",
+      "formal_research_eligible": false,
+      "market": "NASDAQ",
+      "reason": "D01 announcement contract holds only ['BSE', 'HKEX', 'SSE', 'SZSE'] (service MARKETS + exact OFFICIAL_DOMAINS + DB check ck_q2_cal_ann_market); registering under another market would falsify identity, and dropping the constraint without a migration would falsify the schema contract",
+      "registration_id": "NASDAQ-2026-HOLIDAY-SCHEDULE-TRANSCRIPTION",
+      "source_url": "https://www.nasdaq.com/market-activity/stock-market-holiday-schedule",
+      "status": "BLOCKED_SCHEMA",
+      "submitted_by": "claude-dev-agent",
+      "transcription_sha256": "5606db16b562cd04c790b6f0dbf8a395f85a60fb1a9acd700b66d4d670b0d882",
+      "verified": false
+    },
+    {
+      "admissible": false,
+      "announcement_pk": null,
+      "available_at": null,
+      "closed_days": 10,
+      "early_close_days": 2,
+      "evidence_type": "STRUCTURED_TRANSCRIPTION",
+      "formal_research_eligible": false,
+      "market": "NYSE",
+      "reason": "D01 announcement contract holds only ['BSE', 'HKEX', 'SSE', 'SZSE'] (service MARKETS + exact OFFICIAL_DOMAINS + DB check ck_q2_cal_ann_market); registering under another market would falsify identity, and dropping the constraint without a migration would falsify the schema contract",
+      "registration_id": "NYSE-2026-HOLIDAY-SCHEDULE-TRANSCRIPTION",
+      "source_url": "https://www.nyse.com/trade/hours-calendars",
+      "status": "BLOCKED_SCHEMA",
+      "submitted_by": "claude-dev-agent",
+      "transcription_sha256": "561ed1d0277c31c0bd63f5edef06b2e67f5fe734a4a5e05fa8561d3916184c6b",
+      "verified": false
+    }
+  ],
+  "switches": {
+    "off_count": 21,
+    "reviewer_usernames_set": false,
+    "temporarily_on": [
+      "QUANT2_CALENDAR_EVIDENCE_INTAKE_ENABLED",
+      "QUANT2_ENABLED"
+    ]
+  }
+}

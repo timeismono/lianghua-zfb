@@ -1,0 +1,140 @@
+{
+  "closed": [
+    {
+      "end": "2026-01-01",
+      "holiday_name": null,
+      "start": "2026-01-01"
+    },
+    {
+      "end": "2026-01-19",
+      "holiday_name": null,
+      "start": "2026-01-19"
+    },
+    {
+      "end": "2026-02-16",
+      "holiday_name": null,
+      "start": "2026-02-16"
+    },
+    {
+      "end": "2026-04-03",
+      "holiday_name": null,
+      "start": "2026-04-03"
+    },
+    {
+      "end": "2026-05-25",
+      "holiday_name": null,
+      "start": "2026-05-25"
+    },
+    {
+      "end": "2026-06-19",
+      "holiday_name": null,
+      "start": "2026-06-19"
+    },
+    {
+      "end": "2026-07-03",
+      "holiday_name": "Closed (observed)",
+      "start": "2026-07-03"
+    },
+    {
+      "end": "2026-09-07",
+      "holiday_name": null,
+      "start": "2026-09-07"
+    },
+    {
+      "end": "2026-11-26",
+      "holiday_name": null,
+      "start": "2026-11-26"
+    },
+    {
+      "end": "2026-12-25",
+      "holiday_name": null,
+      "start": "2026-12-25"
+    }
+  ],
+  "evidence_type": "STRUCTURED_TRANSCRIPTION",
+  "half_days": [
+    "2026-11-27",
+    "2026-12-24"
+  ],
+  "market": "NYSE",
+  "notice_no": "NYSE-2026-HOLIDAY-SCHEDULE-TRANSCRIPTION",
+  "published_on": null,
+  "registration": {
+    "announcement_id_kind": "INTERNAL_REGISTRATION_KEY_NOT_OFFICIAL_NOTICE_NO",
+    "available_at": null,
+    "available_at_rule": "None until reviewed; then max(first_observed_at, reviewed_at), never backfilled",
+    "claimed_first_observed_at": "2026-12-25T00:00:00+08:00",
+    "claimed_publication_date": null,
+    "closed_days": 10,
+    "early_close_days": 2,
+    "entries": [
+      {
+        "day": "2026-01-01",
+        "detail": "Closed",
+        "status": "CLOSED"
+      },
+      {
+        "day": "2026-01-19",
+        "detail": "Closed",
+        "status": "CLOSED"
+      },
+      {
+        "day": "2026-02-16",
+        "detail": "Closed",
+        "status": "CLOSED"
+      },
+      {
+        "day": "2026-04-03",
+        "detail": "Closed",
+        "status": "CLOSED"
+      },
+      {
+        "day": "2026-05-25",
+        "detail": "Closed",
+        "status": "CLOSED"
+      },
+      {
+        "day": "2026-06-19",
+        "detail": "Closed",
+        "status": "CLOSED"
+      },
+      {
+        "day": "2026-07-03",
+        "detail": "Closed (observed)",
+        "status": "CLOSED"
+      },
+      {
+        "day": "2026-09-07",
+        "detail": "Closed",
+        "status": "CLOSED"
+      },
+      {
+        "day": "2026-11-26",
+        "detail": "Closed",
+        "status": "CLOSED"
+      },
+      {
+        "day": "2026-11-27",
+        "detail": "Early close 1:00 p.m. ET",
+        "status": "EARLY_CLOSE"
+      },
+      {
+        "day": "2026-12-24",
+        "detail": "Early close 1:00 p.m. ET",
+        "status": "EARLY_CLOSE"
+      },
+      {
+        "day": "2026-12-25",
+        "detail": "Closed",
+        "status": "CLOSED"
+      }
+    ],
+    "official_announcement_number": null,
+    "purpose": "PENDING admission review by owner; registration grants no VERIFIED/admissible/formal use",
+    "submitted_by": "claude-dev-agent",
+    "transcription_path": "docs/quant/d02/evidence/nyse-2026-holiday-schedule-transcription.txt",
+    "transcription_sha256": "561ed1d0277c31c0bd63f5edef06b2e67f5fe734a4a5e05fa8561d3916184c6b"
+  },
+  "source_url": "https://www.nyse.com/trade/hours-calendars",
+  "year": 2026
+}
