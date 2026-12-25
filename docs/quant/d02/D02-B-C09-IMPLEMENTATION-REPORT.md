@@ -111,3 +111,23 @@ head/计数断言同步。Docker/PS5.1 待所有者 PC 实机验收。
    如实保留，不宣称已防）。
 5. 业务库升级 0011→0032 须备份+隔离演练+所有者批准
    （未授权）。
+
+## PC 实机验收归档（2026-12-25）
+
+- 候选 `08b2bb9a4146d602be7e6196f0e9c55ffff735f1`，分支
+  `feature/d02-b-c02-authoritative-calendar`，main
+  `a0da1a2` 未动。
+- 独立 clone `C:\Users\Public\lianghua-c09-review`（公开仓
+  HTTPS clone，未在业务 Compose 目录 checkout）；业务库
+  0011 未连接未写；Docker Desktop 当时未运行，由验收驱动
+  启动后等待就绪（29.10.1），MuMu/Lumivance 进程未触碰。
+- W1 entry PASS（SelfTest 34/34、静态 52/52）；Docker
+  PostgreSQL ACCEPTANCE_PASS，JUnit 314 tests / 0 failures /
+  0 errors / 0 skipped，隔离清理 PASS。Run
+  `20261225130614-120872`，manifest SHA256
+  `3e52c680bf54d2e2b5e759e2a9d79beadad593177a064ea5884f4ede95cfd79f`，
+  JUnit SHA256
+  `0517ace68ddc2eb112b97795b905775cb8a9bb1782b9418d9fdcd6a93066d687`。
+- 门禁不变：覆盖 PARTIAL、分母 UNKNOWN、幸存者未解、
+  collection_authorized 恒 False、正式研究 BLOCKED、
+  权重 0；工程验收 PASS 不等于覆盖/数据通过。
