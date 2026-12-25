@@ -159,7 +159,7 @@ CROSS_SOURCE_VERIFIED/FORMAL_RESEARCH/A03_ML/实盘=BLOCKED。
   统一规则层：15:00 截止、T+1 确认、未确认不入持仓、现金预留防
   重复使用、赎回冻结/到账分离、费用扣除、收益曲线/最大回撤/基准
   对比，开关 quant2_sim_enabled 默认关，API+页面已接，Docker 节点
-  276，含 C05/C07/C08 与审计回归）；S10 系统级验收框架已实施（2026-12-25，system_acceptance_service 五层派生判定、调用方不可注入状态、开关默认关、总体 NOT_READY_FOR_FORMAL_USE，Docker 节点 284 待实机重跑；见 docs/quant/S10-SYSTEM-ACCEPTANCE.md）。NYSE 2026 正文 2026-12-25 重试：官网可达但文本提取不完整（主表未提取/PDF 颜色标记），仍 BLOCKED 未准入，证据 docs/quant/d02/evidence/nyse-2026-retry-2026-12-25/。
+  276，含 C05/C07/C08 与审计回归）；S10 系统级验收框架已实施（2026-12-25，system_acceptance_service 五层派生判定、调用方不可注入状态、开关默认关、总体 NOT_READY_FOR_FORMAL_USE，Docker 284 所有者 PC 实机 PASS 2026-12-25 候选 6061936；见 docs/quant/S10-SYSTEM-ACCEPTANCE.md）。NYSE 2026 正文 2026-12-25 重试：官网可达但文本提取不完整（主表未提取/PDF 颜色标记），仍 BLOCKED 未准入，证据 docs/quant/d02/evidence/nyse-2026-retry-2026-12-25/。
 
 ## 6. 每阶段验收标准
 
