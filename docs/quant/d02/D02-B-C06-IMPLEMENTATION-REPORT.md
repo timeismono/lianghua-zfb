@@ -108,3 +108,10 @@ sim 路由的既存冲突、b5b6 B7 文档 NOT_RUN 字面断言过期。
    独立锚定/签名（完整性仍 PARTIAL，与 OriginalEvidenceStore
    同级诚实口径）。
 4. 业务库升级 0011→0031 须备份+隔离演练+所有者批准（未授权）。
+
+## PC 实机验收归档（2026-12-25）
+
+- 候选 `29bad892081e51439db4bda6c5e7036c76ac5a63`（c42abe6 + W1 entry ExpectedHead 同步 0031 修复，入口脚本此前仍锁 0030，验收前自查发现并修复，未改参数凑过）。
+- 独立 clone `C:\Users\Public\lianghua-c06-review`（bundle 传输），未在业务 Compose 目录 checkout；业务库 0011 未连接未写；Docker Desktop 当时未运行，由验收脚本启动后等待就绪（29.10.1），MuMu/Lumivance 进程未触碰。
+- W1 entry PASS（SelfTest 34/34、静态 52/52）；Docker PostgreSQL ACCEPTANCE_PASS，JUnit 298 tests / 0 failures / 0 errors / 0 skipped，隔离清理 PASS。Run `20261225123428-266635`，manifest SHA256 `3b1a990317d042f1c90ad1322621785a7cff43d2c5a400b47aced6129b2dd7d8`。
+- 门禁不变：三样本原件 PENDING、admissible 恒 False、正式研究 BLOCKED、权重 0；工程验收 PASS 不等于数据/准入通过。
