@@ -62,3 +62,18 @@ fail-closed 不回退宿主树。
 1. 是否批准启动 D01 注册来源+公告审核，把三份转录送准入
    审核（审核人须异于提交人）；未批准前日历恒 UNKNOWN。
 2. 跨源第二源探针的管理人顺序与逐站授权核实。
+
+## 实机验收归档（2026-12-25，所有者 PC，SSH 执行）
+
+- 候选 `bb3421e99cc8b42aa37aad92e0f3e1f01b3d0d95`，独立 clone
+  `C:\Users\Public\lianghua-c10-20261225`（未在业务 Compose
+  目录 checkout，业务库未写、开关全关不变）。
+- Docker PG 验收：**332 passed**（323 prior + 9 C10），
+  JUnit tests=332 failures=0 errors=0 skipped=0，
+  `D02BC02_DOCKER_POSTGRESQL_ACCEPTANCE_PASS`，DOCKER_EXIT=0；
+  junit SHA256 `ed3f34e4…e27cc`，manifest SHA256
+  `b9d36d7a…c47b`，验收日志 SHA256 `6641a25f…0f91`。
+- 失败历史保留：本地首版 BSE 解析漏并列枚举周末休市日
+  （2/14、9/20，37→39 修正）；提交前自审抓到 ps1 白名单
+  重复行且证据 context 清单未加 NYSE 文件，修正后整轮验收，
+  未删/弱化任何检查。所有者最终验收仍待。
