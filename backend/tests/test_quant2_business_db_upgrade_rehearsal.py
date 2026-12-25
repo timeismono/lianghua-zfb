@@ -256,13 +256,13 @@ def test_rehearsal_switches_default_off():
 
 
 def test_rehearsal_script_nodes_and_head():
-    env_path = os.environ.get("D02B06_ACCEPTANCE_SCRIPT")
+    env_path = os.environ.get("D02BC02_ACCEPTANCE_SCRIPT")
     if env_path:
         path = Path(env_path)
         assert path.is_file(), f"acceptance script unreadable: {env_path}"
         script = path.read_text(encoding="utf-8", errors="ignore")
-    elif os.environ.get("D02B06_DOCKER_ACCEPTANCE") == "1":
-        raise AssertionError("D02B06_ACCEPTANCE_SCRIPT required in "
+    elif os.environ.get("D02BC02_DOCKER_ACCEPTANCE") == "1":
+        raise AssertionError("D02BC02_ACCEPTANCE_SCRIPT required in "
                              "Docker acceptance; fallback forbidden")
     else:
         script = (BACKEND.parent / "docs" / "quant" / "d02" /
@@ -411,7 +411,7 @@ def test_rehearsal_pg_upgrade_0011_to_head_preserves_stock():
     PG test server. Locally skipped without D02B06_PG_TEST_URL; in
     Docker acceptance the URL is mandatory (no silent fallback)."""
     env_url = os.environ.get("D02B06_PG_TEST_URL")
-    if os.environ.get("D02B06_DOCKER_ACCEPTANCE") == "1" and not env_url:
+    if os.environ.get("D02BC02_DOCKER_ACCEPTANCE") == "1" and not env_url:
         raise AssertionError(
             "D02B06_PG_TEST_URL required in Docker acceptance")
     if not env_url:
