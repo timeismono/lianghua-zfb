@@ -2,7 +2,7 @@
 
 更新：2026-12-25（C06/C09 实机 PASS + 业务库升级演练 + NYSE 证据取得）
 仓库：timeismono/lianghua-zfb（PUBLIC）
-当前工程分支：`feature/d02-b-c02-authoritative-calendar` @ `ca61b98`（C06 Docker 298、C09 Docker 314 所有者 PC 实机 PASS，2026-12-25；业务库升级演练候选在其上，Docker 节点 323 待实机）
+当前工程分支：`feature/d02-b-c02-authoritative-calendar` @ `ca61b98`（C06 Docker 298、C09 Docker 314 所有者 PC 实机 PASS，2026-12-25；业务库升级演练候选 73c6502 Docker 323 实机 PASS 2026-12-25）
 main：`a0da1a2`（2026-12-16 后未推进，未经批准不合并）
 
 ## 1. 总目标

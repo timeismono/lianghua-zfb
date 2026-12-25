@@ -126,3 +126,26 @@ PG 函数）与 timestamptz 语义以 Docker PG 节点为准；SQLite 结果
 
 1. 是否批准业务库升级 0011→0032 及备份/停机窗口。
 2. 首次 NAV 同步范围（与升级相互独立，仍待批准）。
+
+## 7. 实机验收归档（2026-12-25，所有者 PC，SSH 执行）
+
+- 候选：`73c650257f808e1e9562da177a1d9d7b2bdb87e4`
+  （演练提交 dfa4e92 + 两次脚本挂载 env 修复 e502880/73c6502；
+  独立 clone `C:\Users\Public\lianghua-rehearsal-20261225`，
+  未在业务 Compose 目录 checkout；MuMu 运行中未抢占/未关闭）。
+- W1 entry：PASS（PS5.1，SelfTest 34/34、静态 52、preflight）。
+- Docker PG 验收：**323 passed**（314 prior + 9 演练，含 PG
+  隔离 schema 0011→head 存量保留节点），
+  `D02BC02_DOCKER_POSTGRESQL_ACCEPTANCE_PASS`，DOCKER_EXIT=0。
+- 失败历史保留：本地首跑 6 failed（§3）；PC 首跑脚本 LF 哈希
+  口径错误 FAIL；Docker Desktop 未启动致 preflight FAIL 两轮
+  （同会话启动后恢复）；dfa4e92 Docker 322/323（脚本路径未走
+  挂载 env）；run4 SSH 中断未完成；run5 pip 下载哈希不匹配
+  构建失败（网络瞬时）；e502880 Docker 322/323（误用
+  D02B06_ACCEPTANCE_SCRIPT，实为 C01 脚本挂载，正确为
+  D02BC02_ACCEPTANCE_SCRIPT）。逐项修复整轮重跑，未删/弱化
+  任何检查。
+- NYSE 2026 转录证据同轮归档：
+  `evidence/nyse-2026-holiday-schedule-transcription.txt`
+  SHA256 `561ed1d0277c31c0bd63f5edef06b2e67f5fe734a4a5e05fa8561d3916184c6b`
+  （STRUCTURED_TRANSCRIPTION，待准入，门禁不变）。
