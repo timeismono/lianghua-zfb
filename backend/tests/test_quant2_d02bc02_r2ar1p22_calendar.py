@@ -373,7 +373,7 @@ def test_c02r2ar1p22_script_nodes_contract():
     from tests.test_quant2_d02bc02_r1_calendar import _script_text
     s = _script_text()
     assert "test_quant2_d02bc02_r2ar1p22_calendar.py" in s
-    assert "exactly 284 required" in s
+    assert "exactly 298 required" in s
     for name in (
             "test_c02r2ar1p22_a_coverage_date_type_contract",
             "test_c02r2ar1p22_b_notice_no_type_contract",

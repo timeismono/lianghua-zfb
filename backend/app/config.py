@@ -93,6 +93,14 @@ class Settings(BaseSettings):
     quant2_commodity_enabled: bool = False
     # S10 system-level acceptance verdict: default off, read-only.
     quant2_system_acceptance_enabled: bool = False
+    # C06 corporate-action official-original evidence binding:
+    # default off. Registration/review never grants admission
+    # (admissible stays false) regardless of this switch.
+    quant2_corp_action_evidence_enabled: bool = False
+    # C06 reviewers: comma-separated usernames allowed to review
+    # evidence bindings (must also differ from the submitter).
+    # Empty (default) = nobody may review: fail-closed.
+    corp_action_reviewer_usernames: str = ""
 
 
 settings = Settings()

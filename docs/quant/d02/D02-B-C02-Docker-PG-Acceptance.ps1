@@ -1,5 +1,5 @@
 # D02-B-C02 Docker PostgreSQL acceptance (owner PC, PS 5.1)
-# Stage: D02-B-C02 + R1 + R1-P1 + R2a + R2a-R1 + R2a-R1-P1 + R2a-R1-P2 + R2a-R1-P2.1 + R2a-R1-P2.2 + W1 PS5.1 quoting fix + R5 fund policy + C05/C07/C08 audit fix (248 prior + 6 C05 + 8 C07/C08 + 13 audit regression = 275 nodes)
+# Stage: D02-B-C02 + R1 + R1-P1 + R2a + R2a-R1 + R2a-R1-P1 + R2a-R1-P2 + R2a-R1-P2.1 + R2a-R1-P2.2 + W1 PS5.1 quoting fix + R5 fund policy + C05/C07/C08 audit fix + S10 system acceptance + C06 corp-action evidence (284 prior + 14 C06 = 298 nodes)
 # DOCKER_POSTGRESQL_GATE=BLOCKED / NOT_RUN until run on the owner PC
 # and the log is returned. Embedded pgserver does NOT substitute:
 # the test image deliberately does not install pgserver, so an
@@ -44,7 +44,7 @@ param(
   [string]$ProjectDir = (Join-Path $env:USERPROFILE "lianghua-s023-review"),
   [string]$PgImage = "postgres:16",
   [string]$ExpectedGitSha = "",
-  [string]$ExpectedHead = "0030_quant2_c07_c08",
+  [string]$ExpectedHead = "0031_quant2_c06_corp_ev",
   [string]$ExpectedScriptSha256 = "",
   [switch]$PreflightOnly
 )
@@ -731,9 +731,23 @@ $script:RequiredNodes = @(
   "tests/test_quant2_s10_system_acceptance.py::test_s10_overall_not_ready_while_blocked",
   "tests/test_quant2_s10_system_acceptance.py::test_s10_engineering_pass_never_upgrades_data",
   "tests/test_quant2_s10_system_acceptance.py::test_s10_live_switch_on_downgrades_safety",
-  "tests/test_quant2_s10_system_acceptance.py::test_s10_alembic_single_head_0030",
+  "tests/test_quant2_s10_system_acceptance.py::test_s10_alembic_single_head_0031",
   "tests/test_quant2_s10_system_acceptance.py::test_s10_api_master_off_404_and_switch_off_403",
-  "tests/test_quant2_s10_system_acceptance.py::test_s10_api_evaluated_and_unauthenticated"
+  "tests/test_quant2_s10_system_acceptance.py::test_s10_api_evaluated_and_unauthenticated",
+  "tests/test_quant2_c06_corp_action_evidence.py::test_c06_switch_default_off_and_samples_pending_blocked",
+  "tests/test_quant2_c06_corp_action_evidence.py::test_c06_register_official_binding_pending_no_available",
+  "tests/test_quant2_c06_corp_action_evidence.py::test_c06_tampered_hash_rejected_register_and_review",
+  "tests/test_quant2_c06_corp_action_evidence.py::test_c06_domain_whitelist_exact",
+  "tests/test_quant2_c06_corp_action_evidence.py::test_c06_self_review_and_role_separation",
+  "tests/test_quant2_c06_corp_action_evidence.py::test_c06_verified_available_max_and_strict_pit",
+  "tests/test_quant2_c06_corp_action_evidence.py::test_c06_transcription_never_upgrades_to_official",
+  "tests/test_quant2_c06_corp_action_evidence.py::test_c06_idempotent_and_aba_revision_chain",
+  "tests/test_quant2_c06_corp_action_evidence.py::test_c06_hash_only_pending_review_requires_bytes",
+  "tests/test_quant2_c06_corp_action_evidence.py::test_c06_rejected_terminal_and_review_conflict",
+  "tests/test_quant2_c06_corp_action_evidence.py::test_c06_time_and_type_contracts",
+  "tests/test_quant2_c06_corp_action_evidence.py::test_c06_db_checks_lock_admissible_and_separation",
+  "tests/test_quant2_c06_corp_action_evidence.py::test_c06_migration_roundtrip_and_nonempty_downgrade_blocked",
+  "tests/test_quant2_c06_corp_action_evidence.py::test_c06_api_gates"
 )
 $script:NodesFile = Join-Path $script:HelperDir "required_nodes.txt"
 Set-Content -Path $script:NodesFile -Encoding ASCII `
@@ -870,6 +884,9 @@ function Build-Manifest {
                       "backend/tests/test_quant2_c05_c08_audit_regression.py",
                       "backend/app/quant2/services/system_acceptance_service.py",
                       "backend/tests/test_quant2_s10_system_acceptance.py",
+                      "backend/alembic/versions/0031_quant2_c06_corp_evidence.py",
+                      "backend/app/quant2/services/corp_action_evidence_service.py",
+                      "backend/tests/test_quant2_c06_corp_action_evidence.py",
                       "backend/app/quant2/services/etf_foundation_service.py",
                       "backend/app/quant2/api/etf_routes.py",
                       "backend/app/config.py",
@@ -1172,7 +1189,7 @@ function Assert-CandidateLock {
   # Missing or malformed expectations fail closed in both modes.
   Assert-True ($ExpectedGitSha -match '^[0-9a-fA-F]{40}$') "ExpectedGitSha is a full 40-hex commit SHA"
   Assert-True ($ExpectedScriptSha256 -match '^[0-9a-fA-F]{64}$') "ExpectedScriptSha256 is a full 64-hex SHA256"
-  Assert-True ($ExpectedHead -eq "0030_quant2_c07_c08") "ExpectedHead is exactly 0030_quant2_c07_c08"
+  Assert-True ($ExpectedHead -eq "0031_quant2_c06_corp_ev") "ExpectedHead is exactly 0031_quant2_c06_corp_ev"
   $head = Invoke-Native "candidate git HEAD" "git" @("-C", $ProjectDir, "rev-parse", "HEAD")
   $actualGitSha = $head.StdOut.Trim().ToLower()
   Log-Line ("candidate_git_sha=" + $actualGitSha)
@@ -1221,6 +1238,9 @@ try {
                       "backend/alembic/versions/0030_quant2_c07_c08_industry_commodity.py",
                       "backend/app/quant2/services/industry_commodity_service.py",
                       "backend/tests/test_quant2_c07_c08_industry_commodity.py",
+                      "backend/alembic/versions/0031_quant2_c06_corp_evidence.py",
+                      "backend/app/quant2/services/corp_action_evidence_service.py",
+                      "backend/tests/test_quant2_c06_corp_action_evidence.py",
                      "backend/tests/test_quant2_c04_observation_log.py",
                      "backend/tests/test_quant2_c04_observation_wiring.py")) {
     Assert-True (Test-Path (Join-Path $ProjectDir $rel)) `
@@ -1252,7 +1272,7 @@ try {
     -SimpleMatch "D02BC01_PG_TEST_URL"
   Assert-True ($null -ne $hitC01) `
     "C01 test file reads D02BC01_PG_TEST_URL"
-  Assert-True (@($script:RequiredNodes).Count -eq 284) "exactly 284 required D02-B-C02 nodes (276 prior + 8 S10 system acceptance)"
+  Assert-True (@($script:RequiredNodes).Count -eq 298) "exactly 298 required D02-B-C02 nodes (284 prior + 14 C06 corp-action evidence)"
   $dockerVer = Invoke-Native "docker version" "docker" @(
     "version", "--format", "{{.Server.Version}}")
   $script:DockerOk = $true

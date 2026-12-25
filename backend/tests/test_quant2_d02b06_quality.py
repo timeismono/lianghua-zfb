@@ -507,9 +507,9 @@ def test_b06_migration_roundtrip_nonempty_blocked(tmp_path):
                               cwd=backend, env=env, capture_output=True,
                               text=True)
     assert run("upgrade", "head").returncode == 0
-    assert "0030_quant2_c07_c08" in run("current").stdout
+    assert "0031_quant2_c06_corp_ev" in run("current").stdout
     assert run("check").returncode == 0
-    assert run("heads").stdout.count("0030") == 1
+    assert run("heads").stdout.count("0031") == 1
     assert run("downgrade", "0024_quant2_d02b05_xsrc").returncode == 0
     assert run("upgrade", "head").returncode == 0
     from sqlalchemy import create_engine, text

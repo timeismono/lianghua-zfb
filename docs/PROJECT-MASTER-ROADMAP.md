@@ -102,7 +102,13 @@ CROSS_SOURCE_VERIFIED/FORMAL_RESEARCH/A03_ML/实盘=BLOCKED。
   KNOWN/UNKNOWN/MISSING/CONFLICT、溢价扫描 premium_scan
   含价格/净值数据等级、IOPV 显式 BLOCKED 状态、开关
   quant2_etf_tracking_enabled 默认关；真实映射覆盖仍 PARTIAL，
-  IOPV 无受治理盘中源维持 BLOCKED）；C06 公司行为官方原件；
+  IOPV 无受治理盘中源维持 BLOCKED）；C06 公司行为官方原件
+  登记/准入框架工程层已实施（0031 迁移：事件版本-原件绑定、
+  公告编号/机构/精确域名白名单/服务端 SHA256/受信首观时刻、
+  四类证据、PENDING-VERIFIED-REJECTED 异人审核、未审核
+  available_at NULL、转录/第三方永不官方、admissible CHECK
+  锁死 False、开关默认关；三样本原件未取得恒 PENDING、
+  300750 偏差 2.34e-5 保留，Docker 298 节点待 PC 验收）；
   C07 行业分类/历史成分工程层已实施（0030 迁移：分类版本
   登记 scheme/version/source/available_at、历史成分 PIT 选版
   严格 available_at<cutoff、无证据 UNKNOWN、CURRENT_SNAPSHOT

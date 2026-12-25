@@ -2442,3 +2442,78 @@ class Quant2CommodityRollover(Base):
         ForeignKeyConstraint(["exchange", "from_contract", "product_code"], ["quant2_commodity_contracts.exchange", "quant2_commodity_contracts.contract_code", "quant2_commodity_contracts.product_code"], name="fk_q2_cmdty_rollover_from", ondelete="RESTRICT"),
         ForeignKeyConstraint(["exchange", "to_contract", "product_code"], ["quant2_commodity_contracts.exchange", "quant2_commodity_contracts.contract_code", "quant2_commodity_contracts.product_code"], name="fk_q2_cmdty_rollover_to", ondelete="RESTRICT"),
     )
+
+
+# --- C06 corporate-action official-original evidence binding ---
+class Quant2CorpActionEvidenceBinding(Base):
+    """Append-only binding of one corporate-action event version to
+    one piece of announcement evidence (C06).
+
+    Payload fields are immutable after registration (a correction is
+    a new revision row chained via revision_of_id, A->B->A retained);
+    the only in-place transition is the review state machine
+    PENDING -> VERIFIED/REJECTED by a reviewer distinct from the
+    submitter. available_at is NULL until VERIFIED, then
+    max(first_observed_at, reviewed_at) with first_observed_at from
+    the trusted server clock only. admissible / formal eligibility
+    are CHECK-locked false: this layer never grants D01-style
+    authority admission, and transcription / third-party evidence
+    can never become official-source-bound by review."""
+    __tablename__ = "quant2_corp_action_evidence_bindings"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    binding_key: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    version_seq: Mapped[int] = mapped_column(Integer, nullable=False)
+    revision_of_id: Mapped[str | None] = mapped_column(
+        ForeignKey("quant2_corp_action_evidence_bindings.id", ondelete="RESTRICT"), nullable=True, index=True)
+    corp_action_version_id: Mapped[str] = mapped_column(
+        ForeignKey("quant2_corporate_action_versions.id", ondelete="RESTRICT"), nullable=False, index=True)
+    security_id: Mapped[str] = mapped_column(String(48), nullable=False, index=True)
+    market: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
+    code: Mapped[str] = mapped_column(String(12), nullable=False, index=True)
+    event_source_record_id: Mapped[str] = mapped_column(String(240), nullable=False)
+    event_raw_payload_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    evidence_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    institution_code: Mapped[str] = mapped_column(String(20), nullable=False)
+    institution_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    announcement_no: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    source_url: Mapped[str] = mapped_column(String(1000), nullable=False)
+    source_host: Mapped[str] = mapped_column(String(255), nullable=False)
+    original_sha256: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    original_byte_length: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    bytes_present: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    official_source_bound: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    published_evidence: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    claimed_first_observed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    first_observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    submitted_by: Mapped[str] = mapped_column(String(120), nullable=False)
+    review_status: Mapped[str] = mapped_column(String(16), nullable=False, default="PENDING", index=True)
+    reviewed_by: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    review_note: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    available_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    admissible: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    formal_research_eligible: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    payload_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    detail: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    __table_args__ = (
+        UniqueConstraint("binding_key", "version_seq", name="uq_q2_ca_ev_binding_seq"),
+        Index("ix_q2_ca_ev_pit", "security_id", "review_status", "available_at"),
+        CheckConstraint("security_id = market || ':' || code", name="ck_q2_ca_ev_identity"),
+        CheckConstraint("market IN ('CN_SH','CN_SZ','CN_BJ')", name="ck_q2_ca_ev_market"),
+        CheckConstraint("evidence_type IN ('ORIGINAL_DOCUMENT','STRUCTURED_TRANSCRIPTION','DYNAMIC_PAGE_SNAPSHOT','THIRD_PARTY_REFERENCE')", name="ck_q2_ca_ev_type"),
+        CheckConstraint("review_status IN ('PENDING','VERIFIED','REJECTED')", name="ck_q2_ca_ev_review_status"),
+        CheckConstraint("length(original_sha256) = 64 AND length(payload_hash) = 64 AND length(binding_key) = 64", name="ck_q2_ca_ev_hash_len"),
+        CheckConstraint("NOT admissible AND NOT formal_research_eligible", name="ck_q2_ca_ev_never_admissible"),
+        CheckConstraint("NOT official_source_bound OR evidence_type IN ('ORIGINAL_DOCUMENT','DYNAMIC_PAGE_SNAPSHOT')", name="ck_q2_ca_ev_official_type"),
+        CheckConstraint("evidence_type <> 'ORIGINAL_DOCUMENT' OR (announcement_no IS NOT NULL AND length(trim(announcement_no)) > 0)", name="ck_q2_ca_ev_original_notice"),
+        CheckConstraint("evidence_type <> 'DYNAMIC_PAGE_SNAPSHOT' OR published_at IS NULL", name="ck_q2_ca_ev_dynamic_no_published"),
+        CheckConstraint("published_at IS NULL OR (published_evidence IS NOT NULL AND length(trim(published_evidence)) > 0)", name="ck_q2_ca_ev_published_evidence"),
+        CheckConstraint("(review_status = 'PENDING' AND reviewed_by IS NULL AND reviewed_at IS NULL AND available_at IS NULL) OR (review_status = 'REJECTED' AND reviewed_by IS NOT NULL AND reviewed_at IS NOT NULL AND available_at IS NULL) OR (review_status = 'VERIFIED' AND reviewed_by IS NOT NULL AND reviewed_at IS NOT NULL AND available_at IS NOT NULL AND available_at >= first_observed_at AND available_at >= reviewed_at)", name="ck_q2_ca_ev_review_available"),
+        CheckConstraint("reviewed_by IS NULL OR reviewed_by <> submitted_by", name="ck_q2_ca_ev_reviewer_separation"),
+        CheckConstraint("published_at IS NULL OR published_at <= first_observed_at", name="ck_q2_ca_ev_published_le_observed"),
+        CheckConstraint("claimed_first_observed_at IS NULL OR claimed_first_observed_at <= first_observed_at", name="ck_q2_ca_ev_claimed_le_observed"),
+        CheckConstraint("original_byte_length IS NULL OR original_byte_length > 0", name="ck_q2_ca_ev_byte_length"),
+        CheckConstraint("version_seq >= 1", name="ck_q2_ca_ev_version_seq"),
+    )

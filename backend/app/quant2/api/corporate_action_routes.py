@@ -182,3 +182,132 @@ def verify(body: VerifyIn, db: Session = Depends(get_db),
             "observed_factor_ratio": _s(out["observed_factor_ratio"]),
             "numeric_rel_diff": _s(out["numeric_rel_diff"]),
             "tolerance": _s(out["tolerance"])}
+
+
+# --- C06 official-original evidence binding -------------------------
+# Reads require login; writes require login+CSRF+operator allowlist
+# (gate_deps, empty = nobody) and the C06 switch (default off ->
+# 403 DISABLED). Review additionally requires the reviewer
+# allowlist (empty = nobody) and a reviewer != submitter; review
+# never grants admission (admissible stays false).
+import base64 as _base64
+import binascii as _binascii
+
+from ..services import corp_action_evidence_service as c06
+from ..services.calendar_governance_service import (
+    AuthenticatedPrincipal, REVIEWER_ROLE)
+
+
+def _c06_disabled():
+    return HTTPException(status_code=403, detail={
+        "status": "DISABLED",
+        "reason": "QUANT2_CORP_ACTION_EVIDENCE_ENABLED=false",
+        "admissible": False, "formal_research_eligible": False})
+
+
+def _decode_bytes(value: str | None):
+    if value is None:
+        return None
+    try:
+        return _base64.b64decode(value, validate=True)
+    except (_binascii.Error, ValueError):
+        raise HTTPException(422, "original_bytes_b64_invalid") from None
+
+
+@router.get("/quant2/corporate-action/c06/status")
+def c06_status(db: Session = Depends(get_db),
+               user: User = Depends(get_current_user)):
+    return c06.sample_status(db)
+
+
+@router.get("/quant2/corporate-action/c06/bindings/{security_id}")
+def c06_bindings(security_id: str, cutoff: datetime | None = None,
+                 db: Session = Depends(get_db),
+                 user: User = Depends(get_current_user)):
+    if not settings.quant2_corp_action_evidence_enabled:
+        raise _c06_disabled()
+    try:
+        return c06.list_bindings(db, security_id, cutoff=cutoff)
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from None
+
+
+class C06RegisterIn(BaseModel):
+    corp_action_version_id: str
+    evidence_type: str
+    institution_code: str
+    institution_name: str | None = None
+    announcement_no: str | None = None
+    source_url: str
+    original_bytes_b64: str | None = None
+    declared_sha256: str | None = None
+    published_at: datetime | None = None
+    published_evidence: str | None = None
+    claimed_first_observed_at: datetime | None = None
+    revision_of_id: str | None = None
+
+
+@router.post("/quant2/corporate-action/c06/bindings")
+def c06_register(body: C06RegisterIn, db: Session = Depends(get_db),
+                 user: User = Depends(require_operator)):
+    if not settings.quant2_corp_action_evidence_enabled:
+        raise _c06_disabled()
+    try:
+        return c06.register_binding(
+            db, corp_action_version_id=body.corp_action_version_id,
+            evidence_type=body.evidence_type,
+            institution_code=body.institution_code,
+            institution_name=body.institution_name,
+            announcement_no=body.announcement_no,
+            source_url=body.source_url,
+            original_bytes=_decode_bytes(body.original_bytes_b64),
+            declared_sha256=body.declared_sha256,
+            published_at=body.published_at,
+            published_evidence=body.published_evidence,
+            claimed_first_observed_at=body.claimed_first_observed_at,
+            revision_of_id=body.revision_of_id,
+            submitter_context=AuthenticatedPrincipal(
+                principal_id=user.username, authenticated=True,
+                auth_method="session"))
+    except c06.C06Disabled:
+        raise _c06_disabled() from None
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(422, str(e)) from None
+
+
+class C06ReviewIn(BaseModel):
+    decision: str
+    original_bytes_b64: str | None = None
+    note: str | None = None
+
+
+@router.post("/quant2/corporate-action/c06/bindings/{binding_id}/review")
+def c06_review(binding_id: str, body: C06ReviewIn,
+               db: Session = Depends(get_db),
+               user: User = Depends(require_operator)):
+    if not settings.quant2_corp_action_evidence_enabled:
+        raise _c06_disabled()
+    reviewers = {u.strip() for u in
+                 settings.corp_action_reviewer_usernames.split(",")
+                 if u.strip()}
+    if user.username not in reviewers:
+        raise HTTPException(
+            status_code=403,
+            detail={"status": "BLOCKED",
+                    "reason": "CORP_ACTION_REVIEWER_REQUIRED",
+                    "admissible": False})
+    try:
+        return c06.review_binding(
+            db, binding_id, decision=body.decision,
+            original_bytes=_decode_bytes(body.original_bytes_b64),
+            note=body.note,
+            reviewer_context=AuthenticatedPrincipal(
+                principal_id=user.username, authenticated=True,
+                auth_method="session",
+                roles=frozenset({REVIEWER_ROLE})))
+    except c06.C06Disabled:
+        raise _c06_disabled() from None
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(422, str(e)) from None
