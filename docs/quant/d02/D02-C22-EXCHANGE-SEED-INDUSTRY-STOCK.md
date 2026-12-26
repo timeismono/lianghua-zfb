@@ -28,8 +28,18 @@ user=pfm alembic=0032_quant2_c09_cov，sync_running=0
 UNVERIFIED、独立性 UNKNOWN、价/量/额/持仓单位 UNKNOWN
 不变；seed 后五对独立性复核 UNKNOWN、独立源数 NULL。
 
-执行结果：见 `evidence/c22-exchange-lineage-seed/
-EXECUTION-RECORD.md`（PC Docker 验收后执行回填）。
+执行结果（2026-12-27 00:55 Asia/Shanghai，批次结束后）：
+dry-run `DRY_RUN_WOULD_SEED`（8→8）→ seed **`SEEDED`**
+（四条 INSERTED v1，lineage 8→12，available_at=
+2026-12-26T16:55:03.353931+00:00 FIRST_OBSERVED/B）→
+seed 再跑 `ALREADY_SEEDED_IDEMPOTENT`（四条 DUPLICATE）
+→ status 复核五对 UNKNOWN/独立源数 NULL。四步 exit 0，
+运行 api 未重启、23 开关全 false、health ok、quant2
+404；funds 30915/nav 773175（262 只）/holdings 268/
+news 40/links 97/impacts 0/calendar 1460/index_daily 0/
+etf_daily 0 不变。首候选 Docker 381/384 失败保留，修复
+后新候选全量复跑。详见
+`evidence/c22-exchange-lineage-seed/EXECUTION-RECORD.md`。
 
 ## 2. 行业域：申万探针 + 谱系目录登记
 
@@ -125,5 +135,17 @@ BLOCKED 不变，formal 恒 false、权重 0。
 
 ## 6. PC Docker 验收
 
-见 `evidence/c22-exchange-lineage-seed/EXECUTION-RECORD.md`
-（候选提交后 PC 独立 clone W1 + Docker 全量回填）。
+候选 81482e90cbda49ae451819bf31c10ab27ec6663d（首候选
+641fd08 Docker 381/384，C18 三节点失败保留，修复范围
+后新候选复跑），PC 独立 clone
+C:\Users\Public\lianghua-c22-20261227（业务 Compose
+目录未 checkout、运行 api 未重启）：W1 entry PASS，
+Docker 全量 **384 passed**（JUnit tests=384 failures=0
+errors=0 skipped=0），
+D02BC02_DOCKER_POSTGRESQL_ACCEPTANCE_PASS，exit 0。
+manifest_sha256=
+867c6ddce2458f658913a20dce3c686688e1ce285395841779a851c5caf0fd49，
+junit_sha256=
+c00094a5af165ef203abf1b5626f5d66b4b507e12c31e3c6f2170ebee9a48e27，
+验收日志在 PC AppData\Local\lianghua-d02bc02\
+20261227004637-903989\acceptance.log。

@@ -1,4 +1,4 @@
-# 发布门禁矩阵（2026-12-26）
+# 发布门禁矩阵（2026-12-27）
 
 总判定：**NOT_READY_FOR_FORMAL_USE**。技术封存不扩大研究
 许可；任一 BLOCKED/UNKNOWN 未经证据+所有者批准不得升级；
@@ -10,7 +10,7 @@
 | HISTORICAL_PIT | PARTIAL | available_at 证据积累；历史永不倒填 |
 | FUND_POLICY | PARTIAL | 逐基金 policy 覆盖扩样（预算批准） |
 | AUTHORITATIVE_CALENDAR | UNKNOWN | 四市场源 formal 化单独裁决+美市 0033 裁决（暂缓中）；现 SSE（原件审核）/SZSE/BSE/HKEX 均 VERIFIED_INGESTED 365 行，snapshot UNKNOWN/PENDING、formal false，四市场齐不自动升级 |
-| CROSS_SOURCE_VERIFIED | BLOCKED | 独立第二源谱系证明（现 VERIFIED=0；C17 指数 60 日样本零冲突仍 PENDING，C18 条款核查：书面许可口径未持有、授权 UNVERIFIED，INDEX_DAILY 谱系 3 条已入业务库，csindex/cni 正式准入待所有者裁决；C19 ETF 480 格全 EXACT 仍 PENDING，ETF_DAILY 谱系已入业务库（C20，lineage 共 5）、东财 ETF 正式准入待裁决；C20 商品新浪主连 vs 上期所官方 24/24 EXACT 仍 PENDING，商品谱系 3 条已入业务库（C21，lineage 共 8）；C21 CZCE/INE/GFEX 官方对账 24/24 EXACT 仍 PENDING、DCE 反爬 BLOCKED，四所谱系入业务库/官方正式准入待裁决） |
+| CROSS_SOURCE_VERIFIED | BLOCKED | 独立第二源谱系证明（现 VERIFIED=0；C17 指数 60 日样本零冲突仍 PENDING，C18 条款核查：书面许可口径未持有、授权 UNVERIFIED，INDEX_DAILY 谱系 3 条已入业务库，csindex/cni 正式准入待所有者裁决；C19 ETF 480 格全 EXACT 仍 PENDING，ETF_DAILY 谱系已入业务库（C20，lineage 共 5）、东财 ETF 正式准入待裁决；C20 商品新浪主连 vs 上期所官方 24/24 EXACT 仍 PENDING，商品谱系 3 条已入业务库（C21，lineage 共 8）；C21 CZCE/INE/GFEX 官方对账 24/24 EXACT 仍 PENDING、DCE 反爬 BLOCKED 无样本，四所官方谱系 4 条已入业务库（C22，lineage 共 12）、官方正式准入待裁决；C22 申万行业探针 OK/东财行业限流 BLOCKED、股票新浪 vs 腾讯/Baostock OHLC 各 40/40 EXACT 仍 PENDING，申万/股票谱系入业务库待裁决） |
 | FORMAL_RESEARCH | BLOCKED | 上述门禁全解+服务层门禁放行（C01 硬阻断无绕过） |
 | A03_ML | BLOCKED | A02 五项前置逐项验收+所有者批准 |
 | 实盘/自动申赎 | BLOCKED（永久红线） | 不设解除路径；仅模拟/决策辅助 |
@@ -20,8 +20,9 @@
 
 ## 验收证据口径
 
-- Docker 必测集 378 节点（PC PASS @49aef51，W1 entry
-  PASS，JUnit 378/0/0/0）。
+- Docker 必测集 384 节点（PC PASS @81482e9，W1 entry
+  PASS，JUnit 384/0/0/0；首候选 641fd08 381/384
+  C18 三节点失败保留，修复后全量复跑）。
 - 业务库已升级 0011→0032（备份+隔离恢复验证，开关全关
   部署；重启须三文件 compose）。
 - 失败证据保留（B05 300750、HKEX ACCESS_DENIED），
