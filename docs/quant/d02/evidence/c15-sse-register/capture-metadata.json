@@ -1,0 +1,16 @@
+{
+  "source_url": "https://www.sse.com.cn/disclosure/announcement/general/c/c_20251222_10802507.shtml",
+  "final_url": "https://www.sse.com.cn/disclosure/announcement/general/c/c_20251222_10802507.shtml",
+  "observed_at_utc": "2026-12-26T06:36:27.592250+00:00",
+  "http_status": 200,
+  "content_type": "text/html",
+  "content_encoding": "identity",
+  "bytes": 29180,
+  "sha256": "8adf4e5e2c283c886c169bc95f89b23a25c82f8e74bb94520d7e308a5723959d",
+  "notice_no": "上证公告〔2025〕45号",
+  "claimed_publication_date": "2025-12-22",
+  "status": "SOURCE_CAPTURE_ONLY",
+  "formal_use_allowed": false,
+  "first_raw_body_observed_utc": "2026-12-26T06:36:19.070397+00:00",
+  "first_body_hash_matches_archived_body": true
+}
