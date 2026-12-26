@@ -136,3 +136,14 @@ AUTHORITATIVE_CALENDAR=UNKNOWN、B6/正式研究 BLOCKED、权重 0；
 4. 恢复审核名单为空、22/23 开关全 false，复核计数与
    health，归档审核证据并报告。门禁仍 UNKNOWN/BLOCKED，
    直至注册源准入与谱系等后续门槛另行批准完成。
+
+## 执行结果（2026-12-26，owner 裁决只批准 BSE、0033 暂缓）
+
+分离校验提交 5a2c0a5，PC Docker 337 PASS（JUnit 337/0/0/0），
+新代码三文件 compose 部署、23 开关全关。BSE 以 owner 为审核人
+（≠提交人 claude-dev-agent）VERIFIED（转录一致性，
+MANUAL_STRUCTURED_TRANSCRIPTION_REVIEW），ingest 365 行，
+formal_use_allowed=false，snapshot UNKNOWN/PENDING/WARNING。
+NASDAQ/NYSE 未动仍 BLOCKED_SCHEMA，0033 暂缓。门禁不变：
+AUTHORITATIVE_CALENDAR=UNKNOWN。证据：
+`evidence/c11-review/EXECUTION-RECORD.md`。

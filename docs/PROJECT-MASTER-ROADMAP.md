@@ -88,7 +88,9 @@ CROSS_SOURCE_VERIFIED/FORMAL_RESEARCH/A03_ML/实盘=BLOCKED。
   0033 暂缓；审核分离服务层校验已补（2026-12-26：
   review_announcement 归一化比对 reviewer≠submitted_by，
   自审/变体/缺失/非法 fail-closed，Docker 必测集 332→337，
-  PC Docker 验收待跑）；见
+  PC Docker 337 PASS；新代码三文件 compose 部署开关 23 全关；
+  BSE 审核已执行 VERIFIED（转录一致性）+ingest 365 行，
+  formal 恒 false，NASDAQ/NYSE 仍 BLOCKED_SCHEMA）；见
   docs/quant/d02/D02-B-C11-CALENDAR-ADMISSION-REVIEW.md）。
   日历恒 UNKNOWN。
 - C03 跨源闭环：可行性完成（2026-12-24，
