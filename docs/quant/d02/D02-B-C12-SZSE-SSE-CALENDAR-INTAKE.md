@@ -66,5 +66,14 @@ AUTHORITATIVE_CALENDAR=UNKNOWN、正式研究 BLOCKED、权重 0；
 
 ## PC Docker 验收
 
-待本轮 SSH 执行后回填（候选 SHA / JUnit / 日志哈希）；
-未跑通前记 NOT_RUN，不冒充通过。
+2026-12-26 所有者 PC（SSH 自行执行，独立 clone
+`C:\Users\曹天赐\lianghua-b5b6-final-review-20261224-170954`，
+未在业务 Compose 目录 checkout、业务库未写）：
+候选 `a742dbef4662e81a12dbf27cd8177698c78e0b47`，
+W1 entry 全门通过（selftest 34/34、preflight 340 节点、
+c02 证据上下文 9 文件），Docker PG 验收 **340 passed**
+（JUnit tests=340 failures=0 errors=0 skipped=0，
+`D02BC02_DOCKER_POSTGRESQL_ACCEPTANCE_PASS`，DOCKER_EXIT=0）；
+junit SHA256 `ea2d5f39…15792a`，manifest SHA256
+`309e5468…f38ca6a`，验收全日志 SHA256 `bf999467…b2b84`
+（VM /tmp/docker340.log 副本）。所有者最终验收仍待。
