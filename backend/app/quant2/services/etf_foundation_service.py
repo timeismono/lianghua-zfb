@@ -117,6 +117,28 @@ SOURCE_INTERFACES = {
                      "adjustment": "UNKNOWN",
                      "markets": ("CN_SH", "CN_SZ"), "currency": "CNY",
                      "upstream_authorisation": "UNVERIFIED"},
+    # C19: lineage provider_id aliases for the same interfaces in
+    # the ETF_DAILY domain (cross_source_service.SOURCE_LINEAGE).
+    # Identical interface/unit/adjustment claims; the alias exists
+    # so collection can bind the lineage identity directly.
+    "akshare_em_etf": {"interface": "fund_etf_hist_em",
+                       "provider": "em",
+                       "fields": "日期/开盘/收盘/最高/最低/成交量/成交额/涨跌幅",
+                       "volume_unit": "UNKNOWN",
+                       "amount_unit": "UNKNOWN",
+                       "adjustment": "NONE",
+                       "markets": ("CN_SH", "CN_SZ"),
+                       "currency": "CNY",
+                       "upstream_authorisation": "UNVERIFIED"},
+    "akshare_sina_etf": {"interface": "fund_etf_hist_sina",
+                         "provider": "sina",
+                         "fields": "date/open/high/low/close/volume",
+                         "volume_unit": "UNKNOWN",
+                         "amount_unit": "UNKNOWN",
+                         "adjustment": "UNKNOWN",
+                         "markets": ("CN_SH", "CN_SZ"),
+                         "currency": "CNY",
+                         "upstream_authorisation": "UNVERIFIED"},
 }
 
 
@@ -1257,7 +1279,7 @@ def collect_etf(db: Session, provider, etf_security_id: str, *,
         raise ValueError(
             f"{source_kind} verified markets {meta['markets']} do not "
             f"include {market}; overseas collection refused/isolated")
-    if source_kind == "akshare_sina":
+    if meta["provider"] == "sina":
         provider_code = {"CN_SH": "sh", "CN_SZ": "sz"}[market] + code
     else:
         provider_code = code
@@ -1277,7 +1299,7 @@ def collect_etf(db: Session, provider, etf_security_id: str, *,
     db.add(run)
     db.flush()
     try:
-        if source_kind == "akshare_sina":
+        if meta["provider"] == "sina":
             rows = provider.get_etf_daily_sina(provider_code)
         else:
             bars = provider.get_etf_daily(

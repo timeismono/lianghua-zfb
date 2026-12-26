@@ -35,14 +35,14 @@ snapshot 均 UNKNOWN/PENDING/WARNING、formal 全 false，
 | 公司行为 | 三样本原件 PENDING | 300750 偏差 2.34e-5 FAIL 保留 |
 | 行业/商品 | UNKNOWN / MISSING | 无证据不回填历史 |
 | IOPV | BLOCKED | 无受治理盘中源 |
-| 跨源 VERIFIED | 0 | 独立第二源未证；基金净值 79 格 PENDING；C17 指数 60 日×3 对 OHLC 720 格零冲突 PENDING（量额单位未声明 UNRESOLVED，谱系 16 条中 INDEX_DAILY 3 条已入业务库（C18，UNVERIFIED/UNKNOWN，其余 13 条未登记）） |
+| 跨源 VERIFIED | 0 | 独立第二源未证；基金净值 79 格 PENDING；C17 指数 60 日×3 对 OHLC 720 格零冲突 PENDING；C19 ETF 60 日×2 只 OHLC 480 格全 EXACT PENDING（东财手样/新浪份样量比≈100、量额单位未声明 UNRESOLVED、新浪复权 UNKNOWN；谱系 18 条中 INDEX_DAILY 3 条已入业务库（C18），ETF_DAILY 2 条登记待批、其余 13 条未登记） |
 | 支付宝渠道池 | 可购买 0 / 分母 UNKNOWN | 与全市场池解耦，未采集 |
 
 ## 3. 完成度（四分，不合并、不虚报百分比）
 
 - **工程**：D01.2/D02-A/B01–B06/C01 技术封存；C02–C13、
-  S03–S10 工程层实施（开关默认关）；Docker 必测集 358
-  节点（PC PASS @498d1cf，含 C18 条款核查/谱系 seed 3 节点）。工程链基本闭环。
+  S03–S10 工程层实施（开关默认关）；Docker 必测集 365
+  节点（C19 ETF 跨源 7 节点，PC 验收见 C19 报告）。工程链基本闭环。
 - **数据**：未闭环。NAV 覆盖 98/30,915 只、日历 SSE+SZSE+BSE+HKEX
   准入齐（formal false）、跨源 VERIFIED=0、多域
   0 行/UNKNOWN/MISSING。

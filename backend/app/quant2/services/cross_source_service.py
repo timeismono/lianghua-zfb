@@ -518,6 +518,79 @@ SOURCE_LINEAGE = [
                          "written permission; no personal-"
                          "research permission found, "
                          "authorization stays UNVERIFIED"}),
+    # C19 ETF-daily lineage (2026-12-26 small sample). Both sides
+    # are aggregators republishing exchange bars; distinct
+    # upstreams are NOT evidenced independence: neither production
+    # chain is evidenced, every authorization is UNVERIFIED,
+    # revision policies are UNKNOWN, volume/amount units are
+    # undeclared upstream (AKShare 1.20.81 docstrings/source carry
+    # no unit declaration; magnitude observations in evidence/c19
+    # are not declarations), and the sina adjustment basis is
+    # UNKNOWN while eastmoney adjust="" is NONE -- unlike bases
+    # never upgrade. Numeric agreement therefore stays
+    # PENDING_VERIFICATION, VERIFIED stays 0.
+    dict(provider_id="akshare_em_etf",
+         upstream_source_id="eastmoney", source_family="eastmoney",
+         data_domain="ETF_DAILY",
+         interface="fund_etf_hist_em", source_role="AGGREGATOR",
+         source_ref="akshare 1.20.81 -> eastmoney push2his "
+                    "stock/kline/get (adjust='' unadjusted); C19 "
+                    "probe 2026-12-26 VM egress push2 "
+                    "rate-limited, PC egress 510300/159915 OK "
+                    "510500 rate-limited, never retried, "
+                    "evidence/c19",
+         authorization_status="UNVERIFIED",
+         supported_markets=["CN_SH", "CN_SZ"],
+         supported_security_types=["ETF"],
+         supported_fields=["open", "high", "low", "close",
+                           "volume", "amount", "change_pct"],
+         time_precision="DATE", update_frequency="UNKNOWN",
+         revision_policy="UNKNOWN",
+         semantic_basis="UNADJUSTED",
+         units={"price": "CNY", "volume": "UNKNOWN",
+                "amount": "UNKNOWN", "change_pct": "UNKNOWN"},
+         independence_status="UNKNOWN",
+         detail={"gaps": "authorization UNVERIFIED; revision "
+                         "policy UNKNOWN; volume unit undeclared "
+                         "(C19 sina/em volume ratio "
+                         "99.99999-100.00001 over 60d x2: em "
+                         "hands-like, sina shares-like, "
+                         "magnitude only, not a declaration); "
+                         "amount/change_pct units undeclared; "
+                         "pairwise independence vs sina "
+                         "republication chain not evidenced",
+                 "etf_foundation_source_key": "akshare_em"}),
+    dict(provider_id="akshare_sina_etf",
+         upstream_source_id="sina", source_family="sina",
+         data_domain="ETF_DAILY",
+         interface="fund_etf_hist_sina", source_role="AGGREGATOR",
+         source_ref="akshare 1.20.81 -> sina finance "
+                    "hisdata_klc2/klc_kl.js; C19 probe "
+                    "2026-12-26 sh510300/sz159915/sh510500 OK, "
+                    "evidence/c19",
+         authorization_status="UNVERIFIED",
+         supported_markets=["CN_SH", "CN_SZ"],
+         supported_security_types=["ETF"],
+         supported_fields=["open", "high", "low", "close",
+                           "volume"],
+         time_precision="DATE", update_frequency="UNKNOWN",
+         revision_policy="UNKNOWN",
+         semantic_basis="ADJUSTMENT_UNKNOWN",
+         units={"price": "CNY", "volume": "UNKNOWN",
+                "amount": "UNKNOWN"},
+         independence_status="UNKNOWN",
+         detail={"gaps": "authorization UNVERIFIED (sina terms "
+                         "RESTRICTED per C03 record; no licence "
+                         "held by this project); revision policy "
+                         "UNKNOWN; adjustment basis UNKNOWN, "
+                         "never labelled NONE; volume unit "
+                         "undeclared (C19 magnitude 510300 "
+                         "2026-12-25 volume 936467332 is "
+                         "shares-like, magnitude only, not a "
+                         "unit declaration); no amount field; "
+                         "pairwise independence vs eastmoney "
+                         "republication chain not evidenced",
+                 "etf_foundation_source_key": "akshare_sina"}),
 ]
 
 
@@ -1074,6 +1147,76 @@ def compare_index_daily_sample(left_rows, right_rows, *,
             "fields": fields, "volume_amount": unresolved,
             "result_status": result, "verified_count": 0,
             "formal_use_allowed": False}
+
+
+# --- C19 ETF-daily small-sample comparison (pure, no DB) --------------------
+ETF_OHLC_FIELDS = INDEX_OHLC_FIELDS
+ETF_PRICE_TOLERANCE = Decimal("0.01")
+ETF_ADJUSTMENT_BASES = ("NONE", "FORWARD", "BACKWARD", "UNKNOWN")
+
+
+def compare_etf_daily_sample(left_rows, right_rows, *,
+                             left_source, right_source,
+                             left_adjustment="UNKNOWN",
+                             right_adjustment="UNKNOWN",
+                             independence_status="UNKNOWN",
+                             price_tolerance=ETF_PRICE_TOLERANCE,
+                             volume_units_verified=False,
+                             amount_units_verified=False,
+                             volume_amount_rel_tolerance=
+                             Decimal("0.001")) -> dict:
+    """Pure OHLC comparison of two ETF-daily samples (C19).
+
+    Same classification contract as compare_index_daily_sample
+    (EXACT only on zero diff; volume/amount UNRESOLVED until both
+    units are verified from upstream declarations -- a shares-like
+    or hands-like magnitude is not a declaration), plus the ETF
+    adjustment-basis gate: unless both sides carry the same known
+    basis, ADJUSTMENT_BASIS_UNVERIFIED (or _MISMATCH for two known
+    unlike bases) is recorded as a blocker and agreement caps at
+    PENDING_VERIFICATION. This function never grants VERIFIED and
+    formal_use_allowed is always False.
+    """
+    for side, basis in (("left", left_adjustment),
+                        ("right", right_adjustment)):
+        if basis not in ETF_ADJUSTMENT_BASES:
+            raise ValueError(
+                f"{side}_adjustment must be one of "
+                f"{ETF_ADJUSTMENT_BASES}: {basis!r}")
+    out = compare_index_daily_sample(
+        left_rows, right_rows, left_source=left_source,
+        right_source=right_source,
+        independence_status=independence_status,
+        price_tolerance=price_tolerance,
+        volume_units_verified=volume_units_verified,
+        amount_units_verified=amount_units_verified,
+        volume_amount_rel_tolerance=volume_amount_rel_tolerance)
+    blockers = []
+    if left_adjustment == "UNKNOWN" or \
+            right_adjustment == "UNKNOWN":
+        basis_status = "UNKNOWN"
+        blockers.append("ADJUSTMENT_BASIS_UNVERIFIED")
+    elif left_adjustment != right_adjustment:
+        basis_status = "MISMATCH"
+        blockers.append("ADJUSTMENT_BASIS_MISMATCH")
+    else:
+        basis_status = "COMPARABLE"
+    if independence_status != "INDEPENDENT_EVIDENCED":
+        blockers.append("INDEPENDENCE_UNKNOWN")
+    if not volume_units_verified:
+        blockers.append("VOLUME_UNIT_UNVERIFIED")
+    if not amount_units_verified:
+        blockers.append("AMOUNT_UNIT_UNVERIFIED")
+    out.update({"data_domain": "ETF_DAILY",
+                "left_adjustment": left_adjustment,
+                "right_adjustment": right_adjustment,
+                "adjustment_basis_status": basis_status,
+                "blockers": blockers})
+    # Agreement under any blocker (or even none) never exceeds
+    # PENDING_VERIFICATION from a pure function.
+    assert out["verified_count"] == 0
+    assert out["formal_use_allowed"] is False
+    return out
 
 
 # --- 3. complete bound-record manifest (D02-B05-R2) ---------------------------

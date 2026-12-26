@@ -10,7 +10,7 @@
 | HISTORICAL_PIT | PARTIAL | available_at 证据积累；历史永不倒填 |
 | FUND_POLICY | PARTIAL | 逐基金 policy 覆盖扩样（预算批准） |
 | AUTHORITATIVE_CALENDAR | UNKNOWN | 四市场源 formal 化单独裁决+美市 0033 裁决（暂缓中）；现 SSE（原件审核）/SZSE/BSE/HKEX 均 VERIFIED_INGESTED 365 行，snapshot UNKNOWN/PENDING、formal false，四市场齐不自动升级 |
-| CROSS_SOURCE_VERIFIED | BLOCKED | 独立第二源谱系证明（现 VERIFIED=0；C17 指数 60 日样本零冲突仍 PENDING，C18 条款核查：书面许可口径未持有、授权 UNVERIFIED，INDEX_DAILY 谱系 3 条已入业务库，csindex/cni 正式准入待所有者裁决） |
+| CROSS_SOURCE_VERIFIED | BLOCKED | 独立第二源谱系证明（现 VERIFIED=0；C17 指数 60 日样本零冲突仍 PENDING，C18 条款核查：书面许可口径未持有、授权 UNVERIFIED，INDEX_DAILY 谱系 3 条已入业务库，csindex/cni 正式准入待所有者裁决；C19 ETF 480 格全 EXACT 仍 PENDING，ETF_DAILY 谱系入业务库/东财正式准入待裁决） |
 | FORMAL_RESEARCH | BLOCKED | 上述门禁全解+服务层门禁放行（C01 硬阻断无绕过） |
 | A03_ML | BLOCKED | A02 五项前置逐项验收+所有者批准 |
 | 实盘/自动申赎 | BLOCKED（永久红线） | 不设解除路径；仅模拟/决策辅助 |
@@ -20,8 +20,8 @@
 
 ## 验收证据口径
 
-- Docker 必测集 358 节点（PC PASS @498d1cf，W1 entry
-  PASS，JUnit 358/0/0/0）。
+- Docker 必测集 365 节点（C19 候选 PC 验收见 C19 报告；
+  前轮 358 节点 PC PASS @498d1cf）。
 - 业务库已升级 0011→0032（备份+隔离恢复验证，开关全关
   部署；重启须三文件 compose）。
 - 失败证据保留（B05 300750、HKEX ACCESS_DENIED），

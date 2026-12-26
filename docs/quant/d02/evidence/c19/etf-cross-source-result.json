@@ -1,0 +1,249 @@
+{
+ "stage": "C19",
+ "date": "2026-12-26",
+ "akshare": "1.20.81",
+ "protocol": "VM egress, 1 eastmoney call (rate-limited, not retried) + 3 sina calls, interval >=3.5s, fail-stop per source; available_at=FIRST_OBSERVED, no backfill; raw rows not stored, hashes/counts only",
+ "calls": [
+  {
+   "etf": "CN_SH:510300",
+   "source": "em",
+   "ok": false,
+   "error": "Push2RateLimitError: 东方财富 push2 行情服务器断开了连接，通常是短时间内请求过多，当前 IP 被临时限流。首次限流一般约 5 分钟后恢复，反复触发后可能需要 40 分钟以上；等待期间不要重复调用东方财富的行情接口，否则会延长限流。",
+   "observed_at": "2026-12-26T13:14:42.861788+00:00"
+  },
+  {
+   "etf": "CN_SH:510300",
+   "source": "sina",
+   "ok": true,
+   "rows": 3545,
+   "sha256": "7fa600ba1da34b43d734fecde1581ce52de10d64a8100672120c35cd9de13def",
+   "observed_at": "2026-12-26T13:14:58.250982+00:00",
+   "range": [
+    "2012-05-28",
+    "2026-12-25"
+   ]
+  },
+  {
+   "etf": "CN_SZ:159915",
+   "source": "sina",
+   "ok": true,
+   "rows": 3653,
+   "sha256": "ee1a0713aabf2104af4ffc3111e17ab40f4bfc9885a83088e64b7b3fe22f28eb",
+   "observed_at": "2026-12-26T13:15:04.572557+00:00",
+   "range": [
+    "2011-12-09",
+    "2026-12-25"
+   ]
+  },
+  {
+   "etf": "CN_SH:510500",
+   "source": "sina",
+   "ok": true,
+   "rows": 3348,
+   "sha256": "5e5905e4bf8f5d4c8b0e68414bac022cab59d88f4579a269a803bb29de0c8755",
+   "observed_at": "2026-12-26T13:15:08.960984+00:00",
+   "range": [
+    "2013-03-15",
+    "2026-12-25"
+   ]
+  },
+  {
+   "etf": "CN_SH:510300",
+   "source": "em",
+   "egress": "pc",
+   "ok": true,
+   "rows": 78,
+   "sha256": "44fcf1ef90e1758d82e8b27d3fae238ff5c38f82519b01380ac0edc79577c3a0",
+   "observed_at": "2026-12-26T13:43:24.625796+00:00",
+   "range": [
+    "2026-09-01",
+    "2026-12-25"
+   ]
+  },
+  {
+   "etf": "CN_SZ:159915",
+   "source": "em",
+   "egress": "pc",
+   "ok": true,
+   "rows": 78,
+   "sha256": "1c33042a0ec8d8ec5f3f9954ac1bbf3f77463000fd481537d22e019c7909ba08",
+   "observed_at": "2026-12-26T13:43:28.401281+00:00",
+   "range": [
+    "2026-09-01",
+    "2026-12-25"
+   ]
+  },
+  {
+   "etf": "CN_SH:510500",
+   "source": "em",
+   "egress": "pc",
+   "ok": false,
+   "error": "Push2RateLimitError: 东方财富 push2 行情服务器断开了连接，通常是短时间内请求过多，当前 IP 被临时限流。首次限流一般约 5 分钟后恢复，反复触发后可能需要 40 分钟以上；等待期间不要重复调用东方财富的行情接口，否则会延长限流。",
+   "observed_at": "2026-12-26T13:43:32.158212+00:00"
+  }
+ ],
+ "eastmoney_status": "VM_EGRESS_RATE_LIMITED; PC_EGRESS 510300/159915 OK, 510500 RATE_LIMITED_NOT_RETRIED",
+ "pair_comparison": {
+  "window": "2026-09-28..2026-12-25",
+  "common_days_per_pair": 60,
+  "tolerance": "0.01",
+  "pairs": {
+   "CN_SH:510300": {
+    "window": [
+     "2026-09-28",
+     "2026-12-25"
+    ],
+    "common_days": 60,
+    "fields": {
+     "open": {
+      "counts": {
+       "EXACT": 60,
+       "WITHIN_TOLERANCE": 0,
+       "CONFLICT": 0,
+       "MISSING": 0
+      },
+      "max_abs_diff": "0.000",
+      "conflict_dates": [],
+      "missing_dates": []
+     },
+     "high": {
+      "counts": {
+       "EXACT": 60,
+       "WITHIN_TOLERANCE": 0,
+       "CONFLICT": 0,
+       "MISSING": 0
+      },
+      "max_abs_diff": "0.000",
+      "conflict_dates": [],
+      "missing_dates": []
+     },
+     "low": {
+      "counts": {
+       "EXACT": 60,
+       "WITHIN_TOLERANCE": 0,
+       "CONFLICT": 0,
+       "MISSING": 0
+      },
+      "max_abs_diff": "0.000",
+      "conflict_dates": [],
+      "missing_dates": []
+     },
+     "close": {
+      "counts": {
+       "EXACT": 60,
+       "WITHIN_TOLERANCE": 0,
+       "CONFLICT": 0,
+       "MISSING": 0
+      },
+      "max_abs_diff": "0.000",
+      "conflict_dates": [],
+      "missing_dates": []
+     }
+    },
+    "result_status": "PENDING_VERIFICATION",
+    "blockers": [
+     "ADJUSTMENT_BASIS_UNVERIFIED",
+     "INDEPENDENCE_UNKNOWN",
+     "VOLUME_UNIT_UNVERIFIED",
+     "AMOUNT_UNIT_UNVERIFIED"
+    ],
+    "volume_ratio_sina_over_em_range": [
+     "99.99999393539374961464481117",
+     "100.0000073555813861205986282"
+    ],
+    "amount_over_sina_volume_x_close_range": [
+     "0.9815314693217544490707833766",
+     "1.010228485934125709131831207"
+    ]
+   },
+   "CN_SZ:159915": {
+    "window": [
+     "2026-09-28",
+     "2026-12-25"
+    ],
+    "common_days": 60,
+    "fields": {
+     "open": {
+      "counts": {
+       "EXACT": 60,
+       "WITHIN_TOLERANCE": 0,
+       "CONFLICT": 0,
+       "MISSING": 0
+      },
+      "max_abs_diff": "0.000",
+      "conflict_dates": [],
+      "missing_dates": []
+     },
+     "high": {
+      "counts": {
+       "EXACT": 60,
+       "WITHIN_TOLERANCE": 0,
+       "CONFLICT": 0,
+       "MISSING": 0
+      },
+      "max_abs_diff": "0.000",
+      "conflict_dates": [],
+      "missing_dates": []
+     },
+     "low": {
+      "counts": {
+       "EXACT": 60,
+       "WITHIN_TOLERANCE": 0,
+       "CONFLICT": 0,
+       "MISSING": 0
+      },
+      "max_abs_diff": "0.000",
+      "conflict_dates": [],
+      "missing_dates": []
+     },
+     "close": {
+      "counts": {
+       "EXACT": 60,
+       "WITHIN_TOLERANCE": 0,
+       "CONFLICT": 0,
+       "MISSING": 0
+      },
+      "max_abs_diff": "0.000",
+      "conflict_dates": [],
+      "missing_dates": []
+     }
+    },
+    "result_status": "PENDING_VERIFICATION",
+    "blockers": [
+     "ADJUSTMENT_BASIS_UNVERIFIED",
+     "INDEPENDENCE_UNKNOWN",
+     "VOLUME_UNIT_UNVERIFIED",
+     "AMOUNT_UNIT_UNVERIFIED"
+    ],
+    "volume_ratio_sina_over_em_range": [
+     "99.99999798381620468521910457",
+     "100.0000025225899844157448448"
+    ],
+    "amount_over_sina_volume_x_close_range": [
+     "0.9518157010411820240914168317",
+     "1.027984144845471031922750799"
+    ]
+   }
+  },
+  "total_cells": 480,
+  "exact": 480,
+  "within_tolerance": 0,
+  "conflict": 0,
+  "missing": 0,
+  "result_status": "PENDING_VERIFICATION",
+  "verified_count": 0
+ },
+ "units": {
+  "volume": "UNKNOWN",
+  "amount": "UNKNOWN",
+  "note": "AKShare 1.20.81 docstrings/source carry no unit declaration; sina/em volume ratio 99.99999..100.00001 over 60d x2 (em hands-like, sina shares-like), em amount/(sina volume x close) 0.95..1.03 (CNY magnitude); magnitude only, never upgraded"
+ },
+ "adjustment": {
+  "akshare_em_etf": "NONE (adjust='' param)",
+  "akshare_sina_etf": "UNKNOWN"
+ },
+ "independence": "UNKNOWN",
+ "authorization": "UNVERIFIED both",
+ "verified_count": 0,
+ "formal_use_allowed": false
+}
