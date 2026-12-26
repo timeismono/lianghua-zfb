@@ -122,8 +122,19 @@ B04 FAIL（基线 2147c2f 同节点同环境复跑同样失败，
 
 ## 7. PC Docker 验收
 
-状态：见本节末尾执行记录（候选提交后 W1 entry→Docker
-全量，355 节点；失败史保留）。
+候选 b91ccb4f4b932026b8244d28e026ba55746103ac，PC 独立
+clone C:\Users\Public\lianghua-c17-20261226（业务 Compose
+目录未 checkout、运行 api 未动、业务库未写）：
+W1 entry PASS（selftest 34/34、static 52/52、preflight
+PASS），Docker 全量 **355 passed**（JUnit tests=355
+failures=0 errors=0 skipped=0，244.87s），
+D02BC02_DOCKER_POSTGRESQL_ACCEPTANCE_PASS，exit 0，
+首轮通过无失败史。manifest_sha256=
+a9f1c5320bf79114ae80c22afb0e14848442e526f809ae946b995a4df6f3b089，
+junit_sha256=
+75888abc226f6cc2d6286970545d36affe63e1ac58e4af35aa1814fbb329755b，
+验收日志在 PC AppData\Local\lianghua-d02bc02\
+20261226152129-740317\acceptance.log。
 
 ## 证据 SHA256
 

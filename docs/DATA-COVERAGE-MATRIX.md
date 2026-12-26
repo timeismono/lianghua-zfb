@@ -35,14 +35,14 @@ snapshot 均 UNKNOWN/PENDING/WARNING、formal 全 false，
 | 公司行为 | 三样本原件 PENDING | 300750 偏差 2.34e-5 FAIL 保留 |
 | 行业/商品 | UNKNOWN / MISSING | 无证据不回填历史 |
 | IOPV | BLOCKED | 无受治理盘中源 |
-| 跨源 VERIFIED | 0 | 独立第二源未证，79 格 PENDING |
+| 跨源 VERIFIED | 0 | 独立第二源未证；基金净值 79 格 PENDING；C17 指数 60 日×3 对 OHLC 720 格零冲突 PENDING（量额单位未声明 UNRESOLVED，谱系登记 16 条仅隔离库 seed，业务库未登记） |
 | 支付宝渠道池 | 可购买 0 / 分母 UNKNOWN | 与全市场池解耦，未采集 |
 
 ## 3. 完成度（四分，不合并、不虚报百分比）
 
 - **工程**：D01.2/D02-A/B01–B06/C01 技术封存；C02–C13、
-  S03–S10 工程层实施（开关默认关）；Docker 必测集 348
-  节点（PC PASS @7235fb0，含 C14 HKEX 准入+audit formal 修复）。工程链基本闭环。
+  S03–S10 工程层实施（开关默认关）；Docker 必测集 355
+  节点（PC PASS @b91ccb4，含 C17 指数跨源谱系/比较 7 节点）。工程链基本闭环。
 - **数据**：未闭环。NAV 覆盖 98/30,915 只、日历 SSE+SZSE+BSE+HKEX
   准入齐（formal false）、跨源 VERIFIED=0、多域
   0 行/UNKNOWN/MISSING。
