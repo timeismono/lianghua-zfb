@@ -1,0 +1,133 @@
+{
+  "announcement_pk": "7bba61b6-b602-4eb1-a1e8-570f5e575895",
+  "authoritative_calendar": "UNKNOWN",
+  "count_delta": {
+    "bse_calendar_rows": 0,
+    "bse_closed": 0,
+    "bse_open": 0,
+    "hkex_calendar_rows": 0,
+    "hkex_closed": 0,
+    "hkex_half_day_rows": 0,
+    "hkex_open": 0,
+    "quant2_calendar_announcement_reviews": 0,
+    "quant2_calendar_announcements": 0,
+    "quant2_calendar_snapshots": 0,
+    "quant2_fund_holdings": 0,
+    "quant2_fund_nav": 0,
+    "quant2_fund_nav_versions": 0,
+    "quant2_funds": 0,
+    "quant2_news_entity_links": 0,
+    "quant2_news_fund_impacts": 0,
+    "quant2_news_items": 0,
+    "quant2_trading_calendar": 0,
+    "sync_running": 0,
+    "szse_calendar_rows": 0,
+    "szse_closed": 0,
+    "szse_open": 0
+  },
+  "counts_after": {
+    "alembic": "0032_quant2_c09_cov",
+    "bse_calendar_rows": 365,
+    "bse_closed": 123,
+    "bse_open": 242,
+    "hkex_calendar_rows": 365,
+    "hkex_closed": 118,
+    "hkex_half_day_rows": 3,
+    "hkex_open": 247,
+    "quant2_calendar_announcement_reviews": 3,
+    "quant2_calendar_announcements": 3,
+    "quant2_calendar_snapshots": 3,
+    "quant2_fund_holdings": 268,
+    "quant2_fund_nav": 308260,
+    "quant2_fund_nav_versions": 308260,
+    "quant2_funds": 30915,
+    "quant2_news_entity_links": 97,
+    "quant2_news_fund_impacts": 0,
+    "quant2_news_items": 40,
+    "quant2_trading_calendar": 1095,
+    "sync_running": 0,
+    "szse_calendar_rows": 365,
+    "szse_closed": 123,
+    "szse_open": 242
+  },
+  "counts_before": {
+    "alembic": "0032_quant2_c09_cov",
+    "bse_calendar_rows": 365,
+    "bse_closed": 123,
+    "bse_open": 242,
+    "hkex_calendar_rows": 365,
+    "hkex_closed": 118,
+    "hkex_half_day_rows": 3,
+    "hkex_open": 247,
+    "quant2_calendar_announcement_reviews": 3,
+    "quant2_calendar_announcements": 3,
+    "quant2_calendar_snapshots": 3,
+    "quant2_fund_holdings": 268,
+    "quant2_fund_nav": 308260,
+    "quant2_fund_nav_versions": 308260,
+    "quant2_funds": 30915,
+    "quant2_news_entity_links": 97,
+    "quant2_news_fund_impacts": 0,
+    "quant2_news_items": 40,
+    "quant2_trading_calendar": 1095,
+    "sync_running": 0,
+    "szse_calendar_rows": 365,
+    "szse_closed": 123,
+    "szse_open": 242
+  },
+  "formal_research": "BLOCKED",
+  "formal_use_allowed": false,
+  "half_day_check": {
+    "2026-02-13": {
+      "effective_cutoff": "16:00:00",
+      "exchange_session_close": "16:00:00",
+      "session_type": "FULL"
+    },
+    "2026-02-16": {
+      "effective_cutoff": "12:00:00",
+      "exchange_session_close": "12:00:00",
+      "session_type": "HALF_DAY"
+    },
+    "authority_level": "UNKNOWN",
+    "formal_use_allowed": false,
+    "tz_name": "Asia/Hong_Kong"
+  },
+  "identity": {
+    "database": "private_fund_manager",
+    "host": "db",
+    "user": "pfm"
+  },
+  "mode": "status",
+  "reviewer": "3266492408",
+  "snapshots": [
+    {
+      "admission_reasons": [
+        "source_not_registered_verified_official"
+      ],
+      "authority_level": "UNKNOWN",
+      "available_at": "2026-12-26T05:53:11.589530+00:00",
+      "quality_status": "WARNING",
+      "record_count": 365,
+      "snapshot_id": "83926146-9f8b-4c59-b30f-53543e66bb7c",
+      "source": "hkex_official_notice_transcription",
+      "verification_status": "PENDING"
+    }
+  ],
+  "source_document_sha256": null,
+  "source_url": "https://www.hkex.com.hk/-/media/HKEX-Market/Services/Circulars-and-Notices/Participant-and-Members-Circulars/SEHK/2025/ce_SEHK_CT_075_2025.pdf",
+  "status": "STATUS",
+  "structured_payload_sha256": "e94cd72f1dfe8a1fc40390aff10b92a5668c47933959255586380183262a6fe9",
+  "submitted_by": "claude-dev-agent",
+  "switches": {
+    "off_count": 21,
+    "reviewer_usernames_exact_owner": false,
+    "temporarily_on": [
+      "QUANT2_CALENDAR_EVIDENCE_INTAKE_ENABLED",
+      "QUANT2_ENABLED"
+    ]
+  },
+  "transcription_sha256": "7097a40e402ee8c769bcd29ec59d12cecd741a21fcb46fcbbaf6ba0984215a88",
+  "verification_status": "VERIFIED",
+  "verified_at": "2026-12-26T05:53:11.589530+00:00",
+  "verified_by": "3266492408"
+}
