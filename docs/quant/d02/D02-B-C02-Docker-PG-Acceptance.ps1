@@ -1,5 +1,5 @@
 # D02-B-C02 Docker PostgreSQL acceptance (owner PC, PS 5.1)
-# Stage: D02-B-C02 + R1 + R1-P1 + R2a + R2a-R1 + R2a-R1-P1 + R2a-R1-P2 + R2a-R1-P2.1 + R2a-R1-P2.2 + W1 PS5.1 quoting fix + R5 fund policy + C05/C07/C08 audit fix + S10 system acceptance + C06 corp-action evidence + C09 coverage-expansion planning + C10 calendar evidence intake + C11 review separation + C12 SZSE intake/SSE blocked + C13 HKEX intake/stale-lock recovery + C12 SZSE official-URL admission prep + C14 announcement_audit formal-from-snapshot fix + C17 index cross-source lineage/compare + C18 terms check/lineage seed scope + C19 ETF cross-source lineage/compare + C20 commodity cross-source lineage/compare + C21 exchange-official commodity lineage/compare + C22 exchange seed scope/industry-stock probe + C23 shenwan-stock seed scope/L2-corpaction probe (384 prior + 6 C23 nodes = 390 nodes)
+# Stage: D02-B-C02 + R1 + R1-P1 + R2a + R2a-R1 + R2a-R1-P1 + R2a-R1-P2 + R2a-R1-P2.1 + R2a-R1-P2.2 + W1 PS5.1 quoting fix + R5 fund policy + C05/C07/C08 audit fix + S10 system acceptance + C06 corp-action evidence + C09 coverage-expansion planning + C10 calendar evidence intake + C11 review separation + C12 SZSE intake/SSE blocked + C13 HKEX intake/stale-lock recovery + C12 SZSE official-URL admission prep + C14 announcement_audit formal-from-snapshot fix + C17 index cross-source lineage/compare + C18 terms check/lineage seed scope + C19 ETF cross-source lineage/compare + C20 commodity cross-source lineage/compare + C21 exchange-official commodity lineage/compare + C22 exchange seed scope/industry-stock probe + C23 shenwan-stock seed scope/L2-corpaction probe + C24 corp-nav-factor seed scope/NAV second-source probe (390 prior + 6 C24 nodes = 396 nodes)
 # DOCKER_POSTGRESQL_GATE=BLOCKED / NOT_RUN until run on the owner PC
 # and the log is returned. Embedded pgserver does NOT substitute:
 # the test image deliberately does not install pgserver, so an
@@ -382,7 +382,7 @@ sys.exit(1 if problems else 0)
 Set-Content -Path (Join-Path $script:HelperDir "check_junit.py") `
   -Encoding ASCII -Value $checkJunitPy
 
-# Required nodes travel by FILE, never by host argv: at 390 nodes
+# Required nodes travel by FILE, never by host argv: at 396 nodes
 # the docker-run command line exceeded the Windows CreateProcess
 # limit ("filename or extension is too long", 2026-12-26 run
 # 20261226140119-949658, failure retained). The helper reads the
@@ -865,7 +865,13 @@ $script:RequiredNodes = @(
   "tests/test_quant2_c23_sw_stock_seed.py::test_c23_excluded_records_stay_catalog_only",
   "tests/test_quant2_c23_sw_stock_seed.py::test_c23_seed_idempotent_pairs_unknown",
   "tests/test_quant2_c23_sw_stock_seed.py::test_c23_probe_honesty_l2_empty_dividend_secondary",
-  "tests/test_quant2_c23_sw_stock_seed.py::test_c23_business_seed_scope_is_sixteen"
+  "tests/test_quant2_c23_sw_stock_seed.py::test_c23_business_seed_scope_is_sixteen",
+  "tests/test_quant2_c24_corp_nav_factor_seed.py::test_c24_catalog_unchanged_26",
+  "tests/test_quant2_c24_corp_nav_factor_seed.py::test_c24_seed_records_unknowns",
+  "tests/test_quant2_c24_corp_nav_factor_seed.py::test_c24_excluded_records_stay_catalog_only",
+  "tests/test_quant2_c24_corp_nav_factor_seed.py::test_c24_seed_idempotent_pairs_unknown",
+  "tests/test_quant2_c24_corp_nav_factor_seed.py::test_c24_probe_honesty_secondary_and_republication",
+  "tests/test_quant2_c24_corp_nav_factor_seed.py::test_c24_business_seed_scope_is_twenty_three"
 )
 $script:NodesFile = Join-Path $script:HelperDir "required_nodes.txt"
 Set-Content -Path $script:NodesFile -Encoding ASCII `
@@ -1411,7 +1417,7 @@ try {
     -SimpleMatch "D02BC01_PG_TEST_URL"
   Assert-True ($null -ne $hitC01) `
     "C01 test file reads D02BC01_PG_TEST_URL"
-  Assert-True (@($script:RequiredNodes).Count -eq 390) "exactly 390 required D02-B-C02 nodes (384 prior + 6 C23 shenwan-stock seed)"
+  Assert-True (@($script:RequiredNodes).Count -eq 396) "exactly 396 required D02-B-C02 nodes (390 prior + 6 C24 corp-nav-factor seed)"
   $dockerVer = Invoke-Native "docker version" "docker" @(
     "version", "--format", "{{.Server.Version}}")
   $script:DockerOk = $true
