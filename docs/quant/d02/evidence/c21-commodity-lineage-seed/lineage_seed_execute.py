@@ -174,8 +174,8 @@ def main():
         if len(seen) != len(set(seen)):
             fail(f"duplicate provider versions: {seen}")
         for r in existing:
-            if r["version"] != 1:
-                fail(f"{r['provider_id']} version {r['version']} != 1")
+            if r["version"] != "v1":
+                fail(f"{r['provider_id']} version {r['version']} != v1")
             if r["authorization_status"] != "UNVERIFIED":
                 fail(f"{r['provider_id']} authorization not UNVERIFIED")
             if r["independence_status"] != "UNKNOWN":
