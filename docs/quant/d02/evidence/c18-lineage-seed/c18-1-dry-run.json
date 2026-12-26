@@ -1,0 +1,51 @@
+{
+  "mode": "dry-run",
+  "db": "private_fund_manager",
+  "user": "pfm",
+  "alembic": "0032_quant2_c09_cov",
+  "counts_before": {
+    "lineage_total": 0,
+    "funds": 30915,
+    "nav": 308260,
+    "holdings_q2": 268,
+    "news": 40,
+    "links": 97,
+    "impacts": 0,
+    "announcements": 4,
+    "reviews": 4,
+    "snapshots": 4,
+    "trading_calendar": 1460,
+    "index_daily": 0,
+    "sync_running": 0
+  },
+  "lineage_before": [],
+  "catalog_providers": [
+    "akshare_sina_index",
+    "akshare_csindex",
+    "akshare_cni"
+  ],
+  "formal_use_allowed": false,
+  "verified_count": 0,
+  "status": "DRY_RUN_WOULD_SEED",
+  "would_register": [
+    "akshare_sina_index",
+    "akshare_csindex",
+    "akshare_cni"
+  ],
+  "counts_after": {
+    "lineage_total": 0,
+    "funds": 30915,
+    "nav": 308260,
+    "holdings_q2": 268,
+    "news": 40,
+    "links": 97,
+    "impacts": 0,
+    "announcements": 4,
+    "reviews": 4,
+    "snapshots": 4,
+    "trading_calendar": 1460,
+    "index_daily": 0,
+    "sync_running": 0
+  },
+  "lineage_after": []
+}

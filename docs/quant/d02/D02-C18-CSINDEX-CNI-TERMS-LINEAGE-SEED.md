@@ -58,7 +58,17 @@ user=pfm alembic=0032_quant2_c09_cov，sync_running=0
 才写。available_at=登记观察时间（FIRST_OBSERVED，
 basis B），不倒填至 C17 探针日。
 
-执行结果：待回填（dry-run/seed/幂等复跑/status 四步）。
+执行结果（2026-12-26 19:30–19:32，21:10 NAV 批次前）：
+dry-run `DRY_RUN_WOULD_SEED`（0→0）→ seed **`SEEDED`**
+（三条 INSERTED v1，lineage 0→3，available_at=
+2026-12-26T11:31:37.926078+00:00 FIRST_OBSERVED/B，
+三条均 UNVERIFIED/UNKNOWN）→ seed 再跑
+`ALREADY_SEEDED_IDEMPOTENT`（三条 DUPLICATE）→ status
+复核三对 UNKNOWN/独立源数 NULL。四步 exit 0，运行 api
+未重启、23 开关全 false、名单空、health ok；funds
+30915/nav 308260/holdings 268/news 40/links 97/
+calendar 1460/index_daily 0 不变。详见
+`evidence/c18-lineage-seed/EXECUTION-RECORD.md`。
 
 ## 3. 门禁评估
 
@@ -110,7 +120,15 @@ FORMAL_RESEARCH/A03/live BLOCKED 不变，formal 恒 false，
 seed 后三对 UNKNOWN 且其余 13 条不可见）。Docker 必测
 集 355→358，脚本/计数断言全同步。
 
-验收结果：待回填。
+验收结果：候选 498d1cf4beac558304564338d98e5b6000fc3211，
+PC 独立 clone C:\Users\Public\lianghua-c18-20261226：
+W1 entry PASS（selftest 34/34、static 52/52、preflight
+PASS），Docker 全量 **358 passed**（JUnit 358/0/0/0，
+539.90s），D02BC02_DOCKER_POSTGRESQL_ACCEPTANCE_PASS，
+exit 0，首轮通过。manifest_sha256=
+b826b077bc24e0392390eebeae653c5bbe2b972d8018da42901677f181c5c3cb，
+junit_sha256=
+06fed74f5633b456d6d9a2de669be1f627b2447326d1608c2efa967c867c02b5。
 
 ## 证据哈希
 
