@@ -591,6 +591,135 @@ SOURCE_LINEAGE = [
                          "pairwise independence vs eastmoney "
                          "republication chain not evidenced",
                  "etf_foundation_source_key": "akshare_sina"}),
+    # C20 commodity main-continuous lineage (2026-12-26). Both
+    # sides are aggregators republishing exchange futures bars as
+    # a spliced main-contract series: the rollover rule and the
+    # contract identity behind each date are not disclosed by
+    # either interface, so a spliced series is never a single
+    # contract's history (C08 rollover evidence stays BLOCKED).
+    # Eastmoney is requested with fqt=1 (adjusted continuous) in
+    # akshare 1.20.81 source, sina main-continuous carries no
+    # adjustment parameter -- unlike bases. Price units are
+    # per-product (CNY/g, CNY/t, ...) and undeclared by the
+    # interfaces, volume/open-interest/amount units likewise
+    # UNKNOWN. Authorization UNVERIFIED, independence UNKNOWN:
+    # numeric agreement stays PENDING_VERIFICATION, VERIFIED 0.
+    dict(provider_id="akshare_sina_futures_main",
+         upstream_source_id="sina", source_family="sina",
+         data_domain="COMMODITY",
+         interface="futures_main_sina", source_role="AGGREGATOR",
+         source_ref="akshare 1.20.81 -> sina finance "
+                    "InnerFuturesNewService.getDailyKLine "
+                    "main-continuous (AU0/RB0/CU0 form); C20 "
+                    "probe 2026-12-26 AU0/RB0/CU0 OK 78 rows "
+                    "each 2026-09-01..2026-12-25, OHLC/settle/"
+                    "open-interest exact vs SHFE official "
+                    "max-OI contract 2d x3 (AU volume off by "
+                    "1 on 2026-12-25), evidence/c20",
+         authorization_status="UNVERIFIED",
+         supported_markets=["CN_SHFE", "CN_DCE", "CN_CZCE",
+                            "CN_INE", "CN_GFEX"],
+         supported_security_types=["FUTURES_MAIN_CONTINUOUS"],
+         supported_fields=["open", "high", "low", "close",
+                           "volume", "open_interest", "settle"],
+         time_precision="DATE", update_frequency="UNKNOWN",
+         revision_policy="UNKNOWN",
+         semantic_basis="MAIN_CONTRACT_SPLICED",
+         units={"price": "UNKNOWN", "volume": "UNKNOWN",
+                "amount": "UNKNOWN", "open_interest": "UNKNOWN"},
+         independence_status="UNKNOWN",
+         detail={"gaps": "authorization UNVERIFIED (sina terms "
+                         "RESTRICTED per C03 record; no licence "
+                         "held by this project); revision policy "
+                         "UNKNOWN; main-contract rollover rule "
+                         "and per-date contract identity "
+                         "undisclosed, spliced series never "
+                         "single-contract history (C08 rollover "
+                         "evidence BLOCKED); price unit "
+                         "per-product undeclared; volume/"
+                         "open-interest units undeclared; no "
+                         "amount field; pairwise independence "
+                         "vs eastmoney republication chain not "
+                         "evidenced"}),
+    dict(provider_id="akshare_em_futures",
+         upstream_source_id="eastmoney", source_family="eastmoney",
+         data_domain="COMMODITY",
+         interface="futures_hist_em", source_role="AGGREGATOR",
+         source_ref="akshare 1.20.81 -> eastmoney push2his "
+                    "stock/kline/get fqt=1 (adjusted "
+                    "main-continuous); C20 probe 2026-12-26 "
+                    "BLOCKED both egress (VM futsse-static "
+                    "proxy disconnect, PC push2 rate-limited, "
+                    "never retried), evidence/c20",
+         authorization_status="UNVERIFIED",
+         supported_markets=["CN_SHFE", "CN_DCE", "CN_CZCE",
+                            "CN_INE", "CN_GFEX"],
+         supported_security_types=["FUTURES_MAIN_CONTINUOUS"],
+         supported_fields=["open", "high", "low", "close",
+                           "volume", "amount", "open_interest",
+                           "change_pct"],
+         time_precision="DATE", update_frequency="UNKNOWN",
+         revision_policy="UNKNOWN",
+         semantic_basis="MAIN_CONTRACT_ADJUSTED",
+         units={"price": "UNKNOWN", "volume": "UNKNOWN",
+                "amount": "UNKNOWN", "open_interest": "UNKNOWN",
+                "change_pct": "UNKNOWN"},
+         independence_status="UNKNOWN",
+         detail={"gaps": "authorization UNVERIFIED; revision "
+                         "policy UNKNOWN; fqt=1 adjusted "
+                         "continuous basis unlike sina spliced "
+                         "basis, rollover/adjustment rule "
+                         "undisclosed (C08 rollover evidence "
+                         "BLOCKED); price unit per-product "
+                         "undeclared; volume/amount/open-"
+                         "interest/change_pct units undeclared; "
+                         "push2 rate-limit history; pairwise "
+                         "independence vs sina republication "
+                         "chain not evidenced"}),
+    # SHFE is the exchange itself publishing per-contract daily
+    # bars: producer-side values, SINGLE_CONTRACT basis. Sina
+    # main-continuous matching the max-open-interest contract
+    # evidences republication fidelity and that date's contract
+    # identity, never independent production -- pairwise
+    # independence stays UNKNOWN, authorization UNVERIFIED (no
+    # site terms granting systematic collection evidenced).
+    dict(provider_id="akshare_shfe_daily",
+         upstream_source_id="shfe", source_family="shfe",
+         data_domain="COMMODITY",
+         interface="futures_daily_shfe", source_role="OFFICIAL",
+         source_ref="akshare 1.20.81 -> tsite.shfe.com.cn "
+                    "official daily per-contract bars; C20 "
+                    "probe 2026-12-26 20261224/20261225 OK "
+                    "312 contracts/day, evidence/c20",
+         authorization_status="UNVERIFIED",
+         supported_markets=["CN_SHFE"],
+         supported_security_types=["FUTURES_CONTRACT"],
+         supported_fields=["open", "high", "low", "close",
+                           "volume", "amount", "open_interest",
+                           "settle", "pre_settle"],
+         time_precision="DATE", update_frequency="UNKNOWN",
+         revision_policy="UNKNOWN",
+         semantic_basis="SINGLE_CONTRACT",
+         units={"price": "UNKNOWN", "volume": "UNKNOWN",
+                "amount": "UNKNOWN", "open_interest": "UNKNOWN"},
+         independence_status="UNKNOWN",
+         detail={"gaps": "authorization UNVERIFIED (no site "
+                         "terms granting systematic collection "
+                         "or personal-research use evidenced; "
+                         "formal admission needs owner "
+                         "approval); revision policy UNKNOWN "
+                         "(C20 AU2702 2026-12-25 volume differs "
+                         "by 1 vs sina, timing/revision "
+                         "unresolved); price unit per-product "
+                         "undeclared in interface; volume/"
+                         "amount/open-interest units undeclared "
+                         "(turnover magnitude consistent with "
+                         "10k-CNY scale, observation only); "
+                         "SHFE varieties only, DCE/CZCE/INE/"
+                         "GFEX official dailies not yet "
+                         "registered; pairwise independence vs "
+                         "aggregator republication not evidenced "
+                         "as independent production"}),
 ]
 
 
@@ -1214,6 +1343,128 @@ def compare_etf_daily_sample(left_rows, right_rows, *,
                 "blockers": blockers})
     # Agreement under any blocker (or even none) never exceeds
     # PENDING_VERIFICATION from a pure function.
+    assert out["verified_count"] == 0
+    assert out["formal_use_allowed"] is False
+    return out
+
+
+# --- C20 commodity main-continuous comparison (pure, no DB) -----------------
+COMMODITY_OHLC_FIELDS = INDEX_OHLC_FIELDS
+COMMODITY_BASES = ("MAIN_CONTRACT_SPLICED", "MAIN_CONTRACT_ADJUSTED",
+                   "SINGLE_CONTRACT", "UNKNOWN")
+
+
+def compare_commodity_daily_sample(left_rows, right_rows, *,
+                                   left_source, right_source,
+                                   price_tolerance,
+                                   left_basis="UNKNOWN",
+                                   right_basis="UNKNOWN",
+                                   independence_status="UNKNOWN",
+                                   volume_units_verified=False,
+                                   amount_units_verified=False,
+                                   open_interest_units_verified=False,
+                                   volume_amount_rel_tolerance=
+                                   Decimal("0.001")) -> dict:
+    """Pure OHLC comparison of two commodity daily samples (C20).
+
+    Same classification contract as compare_index_daily_sample
+    (EXACT only on zero diff; volume/amount UNRESOLVED until both
+    units are verified from upstream declarations), plus:
+
+    - price_tolerance is mandatory with no default: futures tick
+      sizes are per-product (AU 0.02 CNY/g, RB 1 CNY/t, CU 10
+      CNY/t), so a universal tolerance would manufacture either
+      conflicts or agreement. The caller states the product tick
+      basis; a missing/non-positive tolerance fails closed.
+    - series-basis gate: MAIN_CONTRACT_SPLICED (sina) vs
+      MAIN_CONTRACT_ADJUSTED (eastmoney fqt=1) are unlike bases
+      (BASIS_MISMATCH); UNKNOWN on either side is
+      BASIS_UNVERIFIED. Even matching spliced/adjusted bases keep
+      ROLLOVER_EVIDENCE_MISSING: neither interface discloses the
+      rollover rule or per-date contract identity, and C08 keeps
+      rollover evidence BLOCKED without it -- a spliced series is
+      never single-contract history.
+    - open interest joins volume/amount as UNRESOLVED until its
+      unit is verified from an upstream declaration.
+
+    This function never grants VERIFIED and formal_use_allowed is
+    always False.
+    """
+    for side, basis in (("left", left_basis), ("right", right_basis)):
+        if basis not in COMMODITY_BASES:
+            raise ValueError(
+                f"{side}_basis must be one of {COMMODITY_BASES}: "
+                f"{basis!r}")
+    tol = _finite(price_tolerance)
+    if tol is None or tol <= 0:
+        raise ValueError("price_tolerance must be a positive "
+                         "per-product tick basis (no default)")
+    out = compare_index_daily_sample(
+        left_rows, right_rows, left_source=left_source,
+        right_source=right_source,
+        independence_status=independence_status,
+        price_tolerance=tol,
+        volume_units_verified=volume_units_verified,
+        amount_units_verified=amount_units_verified,
+        volume_amount_rel_tolerance=volume_amount_rel_tolerance)
+    blockers = []
+    if left_basis == "UNKNOWN" or right_basis == "UNKNOWN":
+        basis_status = "UNKNOWN"
+        blockers.append("BASIS_UNVERIFIED")
+    elif left_basis != right_basis:
+        basis_status = "MISMATCH"
+        blockers.append("BASIS_MISMATCH")
+    else:
+        basis_status = "COMPARABLE"
+    if left_basis in ("MAIN_CONTRACT_SPLICED",
+                      "MAIN_CONTRACT_ADJUSTED") or \
+            right_basis in ("MAIN_CONTRACT_SPLICED",
+                            "MAIN_CONTRACT_ADJUSTED"):
+        # Spliced/adjusted continuous series without disclosed
+        # rollover rule or per-date contract identity: C08
+        # rollover evidence stays BLOCKED however well OHLC agree.
+        blockers.append("ROLLOVER_EVIDENCE_MISSING")
+    if independence_status != "INDEPENDENT_EVIDENCED":
+        blockers.append("INDEPENDENCE_UNKNOWN")
+    if not volume_units_verified:
+        blockers.append("VOLUME_UNIT_UNVERIFIED")
+    if not amount_units_verified:
+        blockers.append("AMOUNT_UNIT_UNVERIFIED")
+    if not open_interest_units_verified:
+        blockers.append("OPEN_INTEREST_UNIT_UNVERIFIED")
+        out["volume_amount"]["open_interest"] = {
+            "status": "UNRESOLVED",
+            "reason": "units not verified from upstream "
+                      "declarations; not compared",
+            "compared": 0}
+    else:
+        rel = _finite(volume_amount_rel_tolerance)
+        left = _index_rows_by_date(left_rows, "left")
+        right = _index_rows_by_date(right_rows, "right")
+        counts = {"EXACT": 0, "WITHIN_TOLERANCE": 0, "CONFLICT": 0,
+                  "MISSING": 0}
+        for d in sorted(set(left) | set(right)):
+            lv = _finite(left[d].get("open_interest")) \
+                if d in left else None
+            rv = _finite(right[d].get("open_interest")) \
+                if d in right else None
+            if lv is None or rv is None:
+                counts["MISSING"] += 1
+            elif lv == rv:
+                counts["EXACT"] += 1
+            elif max(abs(lv), abs(rv)) > 0 and \
+                    abs(lv - rv) / max(abs(lv), abs(rv)) <= rel:
+                counts["WITHIN_TOLERANCE"] += 1
+            else:
+                counts["CONFLICT"] += 1
+        out["volume_amount"]["open_interest"] = {
+            "status": "COMPARED", "counts": counts,
+            "compared": sum(counts.values())}
+    out.update({"data_domain": "COMMODITY",
+                "left_basis": left_basis,
+                "right_basis": right_basis,
+                "basis_status": basis_status,
+                "blockers": blockers})
     assert out["verified_count"] == 0
     assert out["formal_use_allowed"] is False
     return out

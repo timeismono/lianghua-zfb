@@ -1,0 +1,394 @@
+{
+  "stage": "C20 commodity main-continuous cross-source",
+  "date": "2026-12-26",
+  "akshare_version": "1.20.81",
+  "protocol": "low-frequency, >=3.5s between calls, fail-stop per source, no retry, no rate-limit bypass; available_at = observation time (FIRST_OBSERVED), never backfilled",
+  "calls": [
+    {
+      "source": "sina",
+      "symbol": "AU0",
+      "status": "OK",
+      "observed_at": "2026-12-26T14:50:56.724396+00:00",
+      "rows": 78,
+      "columns": [
+        "日期",
+        "开盘价",
+        "最高价",
+        "最低价",
+        "收盘价",
+        "成交量",
+        "持仓量",
+        "动态结算价"
+      ],
+      "first_date": "2026-09-01",
+      "last_date": "2026-12-25",
+      "csv_sha256": "fcf24bca620719e9c33fa19824abd7173809df307b2ac9fd34b2b948143a9181"
+    },
+    {
+      "source": "sina",
+      "symbol": "RB0",
+      "status": "OK",
+      "observed_at": "2026-12-26T14:51:14.904360+00:00",
+      "rows": 78,
+      "columns": [
+        "日期",
+        "开盘价",
+        "最高价",
+        "最低价",
+        "收盘价",
+        "成交量",
+        "持仓量",
+        "动态结算价"
+      ],
+      "first_date": "2026-09-01",
+      "last_date": "2026-12-25",
+      "csv_sha256": "db6044b9c39ff62a593b6bfebb3360877809169c5bcdac57c38c1b1061b06a87"
+    },
+    {
+      "source": "sina",
+      "symbol": "CU0",
+      "status": "OK",
+      "observed_at": "2026-12-26T14:51:23.900391+00:00",
+      "rows": 78,
+      "columns": [
+        "日期",
+        "开盘价",
+        "最高价",
+        "最低价",
+        "收盘价",
+        "成交量",
+        "持仓量",
+        "动态结算价"
+      ],
+      "first_date": "2026-09-01",
+      "last_date": "2026-12-25",
+      "csv_sha256": "dbac6a4e822c422e0dd5e0904c5348c2bb5980352c3d25c82a2156224c1dec2f"
+    },
+    {
+      "source": "eastmoney",
+      "symbol": "AU0",
+      "status": "FAILED",
+      "observed_at": "2026-12-26T14:51:30.553921+00:00",
+      "error_type": "KeyError",
+      "error": "'AU'"
+    },
+    {
+      "source": "eastmoney",
+      "symbol": "沪金主连",
+      "code": "AU0",
+      "status": "FAILED",
+      "observed_at": "2026-12-26T14:55:26.592504+00:00",
+      "error_type": "ProxyError",
+      "error": "HTTPSConnectionPool(host='futsse-static.eastmoney.com', port=443): Max retries exceeded with url: /redis?msgid=113_13 (Caused by ProxyError('Unable to connect to proxy', RemoteDisconnected('Remote end closed connection without response')))"
+    },
+    {
+      "source": "shfe_official",
+      "date": "20261225",
+      "status": "OK",
+      "observed_at": "2026-12-26T14:57:34.398261+00:00",
+      "rows": 312,
+      "columns": [
+        "symbol",
+        "date",
+        "open",
+        "high",
+        "low",
+        "close",
+        "volume",
+        "open_interest",
+        "turnover",
+        "settle",
+        "pre_settle",
+        "variety"
+      ],
+      "csv_sha256": "a3101757128cb62f6015764875524ea0770acd1469c233f5fad9303479d6c780"
+    },
+    {
+      "source": "shfe_official",
+      "date": "20261224",
+      "status": "OK",
+      "observed_at": "2026-12-26T14:57:40.901380+00:00",
+      "rows": 312,
+      "columns": [
+        "symbol",
+        "date",
+        "open",
+        "high",
+        "low",
+        "close",
+        "volume",
+        "open_interest",
+        "turnover",
+        "settle",
+        "pre_settle",
+        "variety"
+      ],
+      "csv_sha256": "3e9b1415d2c5d1e2a892fc63ab0e2cd1f1557e8b1335fa8ea61eaf33065b456f"
+    },
+    {
+      "source": "eastmoney",
+      "symbol": "沪金主连",
+      "code": "AU0",
+      "status": "FAILED",
+      "egress": "PC one-off container, no DB",
+      "observed_at": "2026-12-26T14:56:52.048431+00:00",
+      "error_type": "Push2RateLimitError",
+      "error": "push2 rate-limited on PC egress; fail-stop, never retried"
+    }
+  ],
+  "comparisons_sina_vs_shfe_official": [
+    {
+      "product": "AU0",
+      "tick_tolerance": "0.02",
+      "shfe_max_oi_contract_by_date": {
+        "2026-12-24": "AU2702",
+        "2026-12-25": "AU2702"
+      },
+      "result_status": "PENDING_VERIFICATION",
+      "basis_status": "MISMATCH",
+      "blockers": [
+        "BASIS_MISMATCH",
+        "ROLLOVER_EVIDENCE_MISSING",
+        "INDEPENDENCE_UNKNOWN",
+        "VOLUME_UNIT_UNVERIFIED",
+        "AMOUNT_UNIT_UNVERIFIED",
+        "OPEN_INTEREST_UNIT_UNVERIFIED"
+      ],
+      "fields": {
+        "open": {
+          "EXACT": 2,
+          "WITHIN_TOLERANCE": 0,
+          "CONFLICT": 0,
+          "MISSING": 0
+        },
+        "high": {
+          "EXACT": 2,
+          "WITHIN_TOLERANCE": 0,
+          "CONFLICT": 0,
+          "MISSING": 0
+        },
+        "low": {
+          "EXACT": 2,
+          "WITHIN_TOLERANCE": 0,
+          "CONFLICT": 0,
+          "MISSING": 0
+        },
+        "close": {
+          "EXACT": 2,
+          "WITHIN_TOLERANCE": 0,
+          "CONFLICT": 0,
+          "MISSING": 0
+        }
+      },
+      "max_abs_diff": {
+        "open": "0.0",
+        "high": "0.0",
+        "low": "0.00",
+        "close": "0.00"
+      },
+      "volume_amount_open_interest": {
+        "volume": "UNRESOLVED",
+        "amount": "UNRESOLVED",
+        "open_interest": "UNRESOLVED"
+      },
+      "observation_exactness": {
+        "settle": {
+          "exact": 2,
+          "cells": 2,
+          "abs_diffs": [
+            "0.0",
+            "0.00"
+          ]
+        },
+        "open_interest": {
+          "exact": 2,
+          "cells": 2,
+          "abs_diffs": [
+            "0",
+            "0"
+          ]
+        },
+        "volume": {
+          "exact": 1,
+          "cells": 2,
+          "abs_diffs": [
+            "0",
+            "1"
+          ]
+        }
+      },
+      "verified_count": 0,
+      "formal_use_allowed": false
+    },
+    {
+      "product": "RB0",
+      "tick_tolerance": "1",
+      "shfe_max_oi_contract_by_date": {
+        "2026-12-24": "RB2705",
+        "2026-12-25": "RB2705"
+      },
+      "result_status": "PENDING_VERIFICATION",
+      "basis_status": "MISMATCH",
+      "blockers": [
+        "BASIS_MISMATCH",
+        "ROLLOVER_EVIDENCE_MISSING",
+        "INDEPENDENCE_UNKNOWN",
+        "VOLUME_UNIT_UNVERIFIED",
+        "AMOUNT_UNIT_UNVERIFIED",
+        "OPEN_INTEREST_UNIT_UNVERIFIED"
+      ],
+      "fields": {
+        "open": {
+          "EXACT": 2,
+          "WITHIN_TOLERANCE": 0,
+          "CONFLICT": 0,
+          "MISSING": 0
+        },
+        "high": {
+          "EXACT": 2,
+          "WITHIN_TOLERANCE": 0,
+          "CONFLICT": 0,
+          "MISSING": 0
+        },
+        "low": {
+          "EXACT": 2,
+          "WITHIN_TOLERANCE": 0,
+          "CONFLICT": 0,
+          "MISSING": 0
+        },
+        "close": {
+          "EXACT": 2,
+          "WITHIN_TOLERANCE": 0,
+          "CONFLICT": 0,
+          "MISSING": 0
+        }
+      },
+      "max_abs_diff": {
+        "open": "0.0",
+        "high": "0.0",
+        "low": "0.0",
+        "close": "0.0"
+      },
+      "volume_amount_open_interest": {
+        "volume": "UNRESOLVED",
+        "amount": "UNRESOLVED",
+        "open_interest": "UNRESOLVED"
+      },
+      "observation_exactness": {
+        "settle": {
+          "exact": 2,
+          "cells": 2,
+          "abs_diffs": [
+            "0.0",
+            "0.0"
+          ]
+        },
+        "open_interest": {
+          "exact": 2,
+          "cells": 2,
+          "abs_diffs": [
+            "0",
+            "0"
+          ]
+        },
+        "volume": {
+          "exact": 2,
+          "cells": 2,
+          "abs_diffs": [
+            "0",
+            "0"
+          ]
+        }
+      },
+      "verified_count": 0,
+      "formal_use_allowed": false
+    },
+    {
+      "product": "CU0",
+      "tick_tolerance": "10",
+      "shfe_max_oi_contract_by_date": {
+        "2026-12-24": "CU2702",
+        "2026-12-25": "CU2702"
+      },
+      "result_status": "PENDING_VERIFICATION",
+      "basis_status": "MISMATCH",
+      "blockers": [
+        "BASIS_MISMATCH",
+        "ROLLOVER_EVIDENCE_MISSING",
+        "INDEPENDENCE_UNKNOWN",
+        "VOLUME_UNIT_UNVERIFIED",
+        "AMOUNT_UNIT_UNVERIFIED",
+        "OPEN_INTEREST_UNIT_UNVERIFIED"
+      ],
+      "fields": {
+        "open": {
+          "EXACT": 2,
+          "WITHIN_TOLERANCE": 0,
+          "CONFLICT": 0,
+          "MISSING": 0
+        },
+        "high": {
+          "EXACT": 2,
+          "WITHIN_TOLERANCE": 0,
+          "CONFLICT": 0,
+          "MISSING": 0
+        },
+        "low": {
+          "EXACT": 2,
+          "WITHIN_TOLERANCE": 0,
+          "CONFLICT": 0,
+          "MISSING": 0
+        },
+        "close": {
+          "EXACT": 2,
+          "WITHIN_TOLERANCE": 0,
+          "CONFLICT": 0,
+          "MISSING": 0
+        }
+      },
+      "max_abs_diff": {
+        "open": "0.0",
+        "high": "0.0",
+        "low": "0.0",
+        "close": "0.0"
+      },
+      "volume_amount_open_interest": {
+        "volume": "UNRESOLVED",
+        "amount": "UNRESOLVED",
+        "open_interest": "UNRESOLVED"
+      },
+      "observation_exactness": {
+        "settle": {
+          "exact": 2,
+          "cells": 2,
+          "abs_diffs": [
+            "0.0",
+            "0.0"
+          ]
+        },
+        "open_interest": {
+          "exact": 2,
+          "cells": 2,
+          "abs_diffs": [
+            "0",
+            "0"
+          ]
+        },
+        "volume": {
+          "exact": 2,
+          "cells": 2,
+          "abs_diffs": [
+            "0",
+            "0"
+          ]
+        }
+      },
+      "verified_count": 0,
+      "formal_use_allowed": false
+    }
+  ],
+  "eastmoney_pair": "BLOCKED both egress (VM futsse-static proxy disconnect after symbol-format KeyError round; PC push2 rate-limited); no numeric pair claimed",
+  "verified_count": 0,
+  "formal_use_allowed": false,
+  "gates": "CROSS_SOURCE_VERIFIED BLOCKED; commodity MISSING -> sample evidence only, business DB commodity rows 0, lineage seed into business DB not approved this round"
+}

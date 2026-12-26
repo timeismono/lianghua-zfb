@@ -8,7 +8,7 @@ benchmark use; sina is a licensed redistributor of publisher index
 values (SSE vendor list). Authorization therefore stays UNVERIFIED
 and independence UNKNOWN -- the terms check must never upgrade
 either. Seed scope is exactly the 3 INDEX_DAILY records, not the
-18-record catalog (16 at C18). Business DB is never touched here.
+21-record catalog (16 at C18). Business DB is never touched here.
 """
 from datetime import datetime, timedelta, timezone
 
@@ -56,7 +56,7 @@ def test_c18_seed_scope_exactly_three_index_daily(db_session_factory):
     catalog = [r for r in xs.SOURCE_LINEAGE
                if r["data_domain"] == "INDEX_DAILY"]
     assert len(catalog) == 3
-    assert len(xs.SOURCE_LINEAGE) == 18  # 16 + 2 C19 ETF_DAILY
+    assert len(xs.SOURCE_LINEAGE) == 21  # 16+2 C19 ETF+3 C20 commodity
     with db_session_factory() as db:
         outcomes = [xs.register_source_lineage(db, rec, observed_at=T0)
                     for rec in catalog]
@@ -97,6 +97,6 @@ def test_c18_pairs_unknown_after_seed_no_verified(db_session_factory):
             assert a["independent_source_count"] is None
         listed = xs.list_source_lineage(db, cutoff)
         assert {r.provider_id for r in listed["items"]} == set(C18_IDS)
-        # Remaining 15 catalog records are not visible (not seeded;
-        # 13 at C18 + 2 C19 ETF_DAILY).
-        assert len(listed["catalog_not_visible_at_cutoff"]) == 15
+        # Remaining 18 catalog records are not visible (not seeded;
+        # 13 at C18 + 2 C19 ETF_DAILY + 3 C20 COMMODITY).
+        assert len(listed["catalog_not_visible_at_cutoff"]) == 18
