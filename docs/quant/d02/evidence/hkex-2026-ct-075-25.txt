@@ -1,0 +1,33 @@
+# STRUCTURED_TRANSCRIPTION (not an original; PENDING_ADMISSION)
+# market: HKEX  year: 2026
+# source_url: https://www.hkex.com.hk/-/media/HKEX-Market/Services/Circulars-and-Notices/Participant-and-Members-Circulars/SEHK/2025/ce_SEHK_CT_075_2025.pdf
+# announcement_id: CT/075/25 (SEHK circular)
+# claimed_publication_date: 2025-06-02
+# first_observed_at: 2026-12-26 (available_at = first observation, never backfilled)
+# original_retrieval: ACCESS_DENIED on single low-frequency download
+#   attempt 2026-12-26 (Akamai denial page, 571 bytes, NOT the PDF;
+#   denial-response sha256
+#   9ebc0faf7b6f63ab6e75492d09e5779e8c56fe156c36f4b6ceed1195042ecb6b).
+#   No bypass attempted; original PDF bytes NOT archived, so this
+#   transcription carries no original-hash claim and stays
+#   admissible=false / verified=false / formal_use_allowed=false.
+# transcription_note: full-day closures (CLOSED) and half-day
+#   sessions (EARLY_CLOSE) are listed separately and never merged;
+#   a half-day is a trading day with an early close, not a closure.
+2026-01-01 | CLOSED | New Year's Day
+2026-02-17 | CLOSED | Lunar New Year holiday
+2026-02-18 | CLOSED | Lunar New Year holiday
+2026-02-19 | CLOSED | Lunar New Year holiday
+2026-04-03 | CLOSED | Good Friday
+2026-04-06 | CLOSED | Easter Monday
+2026-04-07 | CLOSED | Ching Ming Festival holiday
+2026-05-01 | CLOSED | Labour Day
+2026-05-25 | CLOSED | Buddha's Birthday holiday
+2026-06-19 | CLOSED | Tuen Ng Festival
+2026-07-01 | CLOSED | HKSAR Establishment Day
+2026-10-01 | CLOSED | National Day
+2026-10-19 | CLOSED | Chung Yeung Festival holiday
+2026-12-25 | CLOSED | Christmas Day
+2026-02-16 | EARLY_CLOSE | Half-day: Lunar New Year eve
+2026-12-24 | EARLY_CLOSE | Half-day: Christmas eve
+2026-12-31 | EARLY_CLOSE | Half-day: New Year's eve

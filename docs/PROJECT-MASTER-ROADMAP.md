@@ -1,8 +1,8 @@
 # Quant Lab 2.0 项目总路线图
 
-更新：2026-12-25（C06/C09 实机 PASS + 业务库升级演练 + NYSE 证据取得）
+更新：2026-12-26（C11 BSE 准入 + C12 SZSE 转录/SSE BLOCKED + C13 HKEX 转录/stale 锁回收）
 仓库：timeismono/lianghua-zfb（PUBLIC）
-当前工程分支：`feature/d02-b-c02-authoritative-calendar` @ `ca61b98`（C06 Docker 298、C09 Docker 314 所有者 PC 实机 PASS，2026-12-25；业务库升级演练候选 73c6502 Docker 323 实机 PASS 2026-12-25）
+当前工程分支：`feature/d02-b-c02-authoritative-calendar` @ `7052750` 基线（C12 Docker 340 所有者 PC 实机 PASS，2026-12-26；C13 本提交 Docker 346 待 PC 验收 NOT_RUN）
 main：`a0da1a2`（2026-12-16 后未推进，未经批准不合并）
 
 ## 1. 总目标
@@ -32,10 +32,10 @@ main：`a0da1a2`（2026-12-16 后未推进，未经批准不合并）
 | B05 跨源 | 封存 d02-b05-final | 真实 VERIFIED=0 | B05 FINAL+R1/R2/R3 |
 | B06 质量/覆盖 | 封存 d02-b06-final | 覆盖 PARTIAL，分母多处 UNKNOWN | B06 FINAL |
 | C01 研究门禁 | 封存 d02-b-c01-final | 正式研究服务层硬阻断 | C01 FINAL |
-| C02 权威日历 | R1-P1 工程封存 CLOSED（Docker 166/166） | BSE/NASDAQ 2026 证据已取得未准入；NYSE 2026 完整清单已取得（转录证据待准入，2026-12-25）；日历 UNKNOWN | C02 R1/R1-P1 报告 |
+| C02 权威日历 | R1-P1 工程封存 CLOSED；C10–C13 转录 census+准入衔接 | BSE VERIFIED_INGESTED 365 行 formal false；SZSE/HKEX PENDING；SSE BLOCKED_OFFICIAL_NOT_RETRIEVED；NASDAQ/NYSE BLOCKED_SCHEMA（0033 暂缓）；日历 UNKNOWN | C10/C11/C12/C13 文档、DATA-COVERAGE-MATRIX |
 | B5/B6/B7 业务库审计 | 脚本+SelfTest 实机通过（21/21、静态 33/33） | PARTIAL：净值从未尝试同步、sync_market 两次失败、impacts=0 因 eligible 条件未成立、持仓披露日期全缺、表 42/42 | B7 文档 §6，日志 SHA256 a9e58922…a6 |
 
-收口判定不变：**工程链闭环、数据链未闭环**。门禁：
+收口判定不变：**工程链闭环、数据链未闭环**。覆盖与门禁矩阵见 `docs/DATA-COVERAGE-MATRIX.md`、`docs/RELEASE-GATE-MATRIX.md`（2026-12-26 新建，工程/数据/研究/产品完成度四分）。门禁：
 DATA_EVIDENCE/HISTORICAL_PIT/FUND_POLICY=PARTIAL，
 AUTHORITATIVE_CALENDAR=UNKNOWN，
 CROSS_SOURCE_VERIFIED/FORMAL_RESEARCH/A03_ML/实盘=BLOCKED。
@@ -93,6 +93,18 @@ CROSS_SOURCE_VERIFIED/FORMAL_RESEARCH/A03_ML/实盘=BLOCKED。
   formal 恒 false，NASDAQ/NYSE 仍 BLOCKED_SCHEMA）；见
   docs/quant/d02/D02-B-C11-CALENDAR-ADMISSION-REVIEW.md）。
   日历恒 UNKNOWN。
+  C12（2026-12-26）：SZSE 深证会〔2025〕481号转录登记
+  PENDING（休市 39 日，与 BSE 逐日互证仅佐证）；SSE 官方
+  原文未取得显式 BLOCKED_OFFICIAL_NOT_RETRIEVED，第三方
+  转述不冒充官方；Docker 340 PC PASS。
+  C13（2026-12-26）：HKEX CT/075/25 转录登记 PENDING
+  （全天休市 14+半日市 3 分开标注；官方 PDF 单次下载
+  ACCESS_DENIED 原件未取得、不绕过）；census pending 4→5。
+  stale 运行锁回收：同 job_type running 超 1800s（可配）
+  标记 failed/stale_lock_recovered 后放行，新锁仍拒绝；
+  nav_batch 捕获 SyncLocked 落暂停闩结构化返回，队列/
+  checkpoint/day_count 不回退。Docker 必测集 340→346
+  待 PC 验收。见 D02-B-C12/C13 文档。
 - C03 跨源闭环：可行性完成（2026-12-24，
   `D02-C03-CROSS-SOURCE-FEASIBILITY.md`）：基金域推荐管理人
   官网为第二源、指数域中证/国证、日历域交易所官方、

@@ -1,7 +1,7 @@
 """C10 calendar transcription-evidence intake (pending-admission queue).
 
 Links the archived 2026 exchange-calendar transcriptions
-(BSE / SZSE / NASDAQ / NYSE; SSE official text not retrieved and
+(BSE / SZSE / HKEX / NASDAQ / NYSE; SSE official text not retrieved and
 recorded explicitly as BLOCKED_OFFICIAL_NOT_RETRIEVED -- third-party
 retellings are never transcribed as if official) into one auditable intake census so a future
 admission review has structured, hash-bound input instead of loose
@@ -66,6 +66,22 @@ MANIFEST = (
         "signed_date": "2025-12-18",
     },
     {
+        "market": "HKEX", "year": 2026,
+        "path": "docs/quant/d02/evidence/hkex-2026-ct-075-25.txt",
+        "sha256": "7097a40e402ee8c769bcd29ec59d12cecd741a21fcb46fcbbaf6ba0984215a88",
+        "source_url": "https://www.hkex.com.hk/-/media/HKEX-Market/"
+                      "Services/Circulars-and-Notices/Participant-and-"
+                      "Members-Circulars/SEHK/2025/"
+                      "ce_SEHK_CT_075_2025.pdf",
+        "announcement_id": "CT/075/25",
+        "first_observed_at": "2026-12-26T13:03:00+08:00",
+        "claimed_publication_date": "2025-06-02",
+        # Single low-frequency download 2026-12-26 was ACCESS_DENIED
+        # (Akamai); denial-response hash archived in the evidence
+        # file. Original PDF bytes were NOT obtained, no bypass.
+        "original_retrieval": "ACCESS_DENIED",
+    },
+    {
         "market": "NASDAQ", "year": 2026,
         "path": "docs/quant/d02/evidence/nasdaq-2026-holiday-schedule.txt",
         "sha256": "5606db16b562cd04c790b6f0dbf8a395f85a60fb1a9acd700b66d4d670b0d882",
@@ -123,6 +139,16 @@ def _parse_nyse(text: str) -> list[CalendarEntry]:
     return out
 
 
+def _parse_hkex(text: str) -> list[CalendarEntry]:
+    """HKEX: CLOSED full-day vs EARLY_CLOSE half-day, never merged."""
+    out = []
+    for m in re.finditer(r"^(\d{4}-\d{2}-\d{2}) \| (CLOSED|EARLY_CLOSE) \| (.+)$",
+                         text, re.M):
+        out.append(CalendarEntry("HKEX", date.fromisoformat(m.group(1)),
+                                 m.group(2), m.group(3).strip()))
+    return out
+
+
 _MONTHS = {m: i + 1 for i, m in enumerate(
     ["January", "February", "March", "April", "May", "June", "July",
      "August", "September", "October", "November", "December"])}
@@ -177,7 +203,8 @@ _parse_bse = _parse_cn_exchange  # backwards-compatible alias
 _PARSERS = {"NYSE": lambda t, y: _parse_nyse(t),
             "NASDAQ": lambda t, y: _parse_nasdaq(t),
             "BSE": lambda t, y: _parse_cn_exchange(t, y, "BSE"),
-            "SZSE": lambda t, y: _parse_cn_exchange(t, y, "SZSE")}
+            "SZSE": lambda t, y: _parse_cn_exchange(t, y, "SZSE"),
+            "HKEX": lambda t, y: _parse_hkex(t)}
 
 
 def intake_item(repo_root: Path, spec: dict,
@@ -192,6 +219,7 @@ def intake_item(repo_root: Path, spec: dict,
         "admissible": False, "verified": False,
         "formal_research_eligible": False, "formal_use_allowed": False,
         "signed_date": spec.get("signed_date"),
+        "original_retrieval": spec.get("original_retrieval"),
         "first_observed_at": spec["first_observed_at"],
         # available_at = first observation only; never backfilled
         # to the claimed publication date.

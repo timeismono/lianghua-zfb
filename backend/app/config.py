@@ -28,6 +28,12 @@ class Settings(BaseSettings):
     # rate-limited; never fetch all ~30k funds' history at once).
     quant2_nav_batch_size: int = 20
     quant2_nav_daily_limit: int = 200
+    # Stale running-lock recovery: a same-job_type run still "running"
+    # after this many seconds is presumed dead (crashed/killed worker)
+    # and is marked failed/stale_lock_recovered so the queue can move.
+    # Fresh locks still raise SyncLocked. <=0 disables recovery
+    # (fail-closed: never steal a lock).
+    quant2_sync_stale_lock_seconds: int = 1800
     # S02.3 financial data & news center: independent research layer, all
     # default off. News sentiment never feeds formal scoring/signals.
     news_enabled: bool = False

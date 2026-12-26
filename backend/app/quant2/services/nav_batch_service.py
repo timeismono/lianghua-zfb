@@ -124,7 +124,19 @@ def run_batch(db: Session, provider: DataProvider,
     while state["queue"] and processed < batch_size and state["day_count"] < daily_limit:
         item = state["queue"][0]
         code = item["code"]
-        sub = sync_service.sync_nav(db, provider, [code], incremental=True)
+        try:
+            sub = sync_service.sync_nav(db, provider, [code], incremental=True)
+        except sync_service.SyncLocked as e:
+            # Fresh sync_nav lock held elsewhere: latch paused and
+            # return a structured reason instead of crashing the
+            # batch (and the daily scheduler). Queue head, done
+            # checkpoint and day_count are preserved exactly --
+            # nothing was processed, so nothing is counted.
+            state["paused"] = True
+            run.status = "paused"
+            _save(db, run, state)
+            return {"processed": processed, "reason": "sync_locked",
+                    "detail": str(e), "results": results, **status(db)}
         state["day_count"] += 1; processed += 1
         run.fetched += sub.fetched; run.inserted += sub.inserted
         run.updated += sub.updated; run.skipped += sub.skipped; run.invalid += sub.invalid

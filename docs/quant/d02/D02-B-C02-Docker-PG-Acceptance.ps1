@@ -1,5 +1,5 @@
 # D02-B-C02 Docker PostgreSQL acceptance (owner PC, PS 5.1)
-# Stage: D02-B-C02 + R1 + R1-P1 + R2a + R2a-R1 + R2a-R1-P1 + R2a-R1-P2 + R2a-R1-P2.1 + R2a-R1-P2.2 + W1 PS5.1 quoting fix + R5 fund policy + C05/C07/C08 audit fix + S10 system acceptance + C06 corp-action evidence + C09 coverage-expansion planning + C10 calendar evidence intake + C11 review separation + C12 SZSE intake/SSE blocked (337 prior + 3 C12 SZSE/SSE census = 340 nodes)
+# Stage: D02-B-C02 + R1 + R1-P1 + R2a + R2a-R1 + R2a-R1-P1 + R2a-R1-P2 + R2a-R1-P2.1 + R2a-R1-P2.2 + W1 PS5.1 quoting fix + R5 fund policy + C05/C07/C08 audit fix + S10 system acceptance + C06 corp-action evidence + C09 coverage-expansion planning + C10 calendar evidence intake + C11 review separation + C12 SZSE intake/SSE blocked + C13 HKEX intake/stale-lock recovery (340 prior + 2 C13 HKEX census + 4 stale-lock = 346 nodes)
 # DOCKER_POSTGRESQL_GATE=BLOCKED / NOT_RUN until run on the owner PC
 # and the log is returned. Embedded pgserver does NOT substitute:
 # the test image deliberately does not install pgserver, so an
@@ -785,6 +785,12 @@ $script:RequiredNodes = @(
   "tests/test_quant2_c10_calendar_evidence_intake.py::test_szse_bse_agreement_is_corroboration_only",
   "tests/test_quant2_c10_calendar_evidence_intake.py::test_szse_available_at_never_backfilled",
   "tests/test_quant2_c10_calendar_evidence_intake.py::test_sse_blocked_official_not_retrieved_explicit",
+  "tests/test_quant2_c10_calendar_evidence_intake.py::test_hkex_half_day_separate_from_full_day_closed",
+  "tests/test_quant2_c10_calendar_evidence_intake.py::test_hkex_available_at_never_backfilled_and_not_verified",
+  "tests/test_quant2_stale_lock_recovery.py::test_stale_lock_threshold_default_1800",
+  "tests/test_quant2_stale_lock_recovery.py::test_stale_sync_nav_lock_recovered_queue_continues",
+  "tests/test_quant2_stale_lock_recovery.py::test_fresh_lock_rejected_batch_pauses_without_counting",
+  "tests/test_quant2_stale_lock_recovery.py::test_recovery_only_same_job_type_and_disabled_threshold",
   "tests/test_quant2_c11_review_separation.py::test_c11_self_review_blocked_pending_no_review_row",
   "tests/test_quant2_c11_review_separation.py::test_c11_case_and_whitespace_variants_blocked",
   "tests/test_quant2_c11_review_separation.py::test_c11_missing_or_invalid_submitted_by_blocked",
@@ -833,6 +839,7 @@ function Test-CandidatePath($Rel) {
                       "docs/quant/d02/evidence/nyse-hours-calendars-observed.txt",
                       "docs/quant/d02/evidence/nyse-2026-holiday-schedule-transcription.txt",
     "docs/quant/d02/evidence/szse-2026-notice-2025-481.txt",
+    "docs/quant/d02/evidence/hkex-2026-ct-075-25.txt",
                       "backend/app/quant2/services/calendar_governance_service.py",
                       "docs/quant/d02/D02-B-C02-Docker-PG-Acceptance.ps1",
                  "docs/quant/d02/D02-B-C02-R2A-R1-Business-DB-ReadOnly-Verify.ps1",
@@ -984,6 +991,7 @@ function Build-Manifest {
                       "docs/quant/d02/evidence/nyse-hours-calendars-observed.txt",
                       "docs/quant/d02/evidence/nyse-2026-holiday-schedule-transcription.txt",
     "docs/quant/d02/evidence/szse-2026-notice-2025-481.txt",
+    "docs/quant/d02/evidence/hkex-2026-ct-075-25.txt",
                       "backend/app/quant2/services/calendar_governance_service.py",
                       "docs/quant/d02/D02-B-C02-Docker-PG-Acceptance.ps1",
                  "docs/quant/d02/D02-B-C02-R2A-R1-P1-Business-DB-Verify-SelfTest.ps1")) {
@@ -1182,11 +1190,11 @@ function New-EvidenceContext {
 }
 
 function New-C02EvidenceContext {
-  # R1-P1 P0-01 + R2a-R1-P1 + W1: nine C02 evidence/script files enter a
+  # R1-P1 P0-01 + R2a-R1-P1 + W1: ten C02 evidence/script files enter a
   # controlled, read-only context OUTSIDE the Git work tree,
   # collected ONLY as binary blobs from the locked candidate
   # commit, each verified against the candidate manifest SHA256,
-  # with an exact nine-file set. Mounted read-only into pytest;
+  # with an exact ten-file set. Mounted read-only into pytest;
   # tests locate it via D02BC02_EVIDENCE_DIR and fail closed in
   # Docker mode when env/mount is missing (never host tree).
   $ctx = Join-Path $ControlDir "c02-evidence-ctx"
@@ -1207,6 +1215,7 @@ function New-C02EvidenceContext {
     "docs/quant/d02/evidence/nyse-hours-calendars-observed.txt",
     "docs/quant/d02/evidence/nyse-2026-holiday-schedule-transcription.txt",
     "docs/quant/d02/evidence/szse-2026-notice-2025-481.txt",
+    "docs/quant/d02/evidence/hkex-2026-ct-075-25.txt",
     "docs/quant/d02/D02-B-C02-R2A-R1-Business-DB-ReadOnly-Verify.ps1",
     "docs/quant/d02/D02-B-C02-R2A-R1-P1-Business-DB-Verify-SelfTest.ps1",
     "docs/quant/d02/D02-B-C02-W1-Acceptance-Entry.ps1")
@@ -1228,12 +1237,13 @@ function New-C02EvidenceContext {
     "evidence/nyse-hours-calendars-observed.txt",
     "evidence/nyse-2026-holiday-schedule-transcription.txt",
     "evidence/szse-2026-notice-2025-481.txt",
+    "evidence/hkex-2026-ct-075-25.txt",
     "D02-B-C02-R2A-R1-Business-DB-ReadOnly-Verify.ps1",
     "D02-B-C02-R2A-R1-P1-Business-DB-Verify-SelfTest.ps1",
     "D02-B-C02-W1-Acceptance-Entry.ps1")
   Assert-True ((@($actual | Sort-Object) -join "`n") -eq `
     (@($expectedSet | Sort-Object) -join "`n")) `
-    "c02 evidence context file set exactly equals the nine manifest evidence files"
+    "c02 evidence context file set exactly equals the ten manifest evidence files"
   Log-Line ("c02_evidence_context_files=" + @($actual).Count)
   $script:C02EvidenceMount = $ctx + ":/accept-c02-evidence:ro"
 }
@@ -1330,7 +1340,7 @@ try {
     -SimpleMatch "D02BC01_PG_TEST_URL"
   Assert-True ($null -ne $hitC01) `
     "C01 test file reads D02BC01_PG_TEST_URL"
-  Assert-True (@($script:RequiredNodes).Count -eq 340) "exactly 340 required D02-B-C02 nodes (337 prior + 3 C12 SZSE/SSE census)"
+  Assert-True (@($script:RequiredNodes).Count -eq 346) "exactly 346 required D02-B-C02 nodes (340 prior + 2 C13 HKEX census + 4 stale-lock)"
   $dockerVer = Invoke-Native "docker version" "docker" @(
     "version", "--format", "{{.Server.Version}}")
   $script:DockerOk = $true

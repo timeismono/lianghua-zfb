@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import date, datetime, timezone
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
+from app.config import settings
 from app.models import (Quant2DataQuality, Quant2DataSource, Quant2Etf, Quant2EtfDaily,
                         Quant2Fund, Quant2FundHolding, Quant2FundNav, Quant2Index,
                         Quant2IndexDaily, Quant2SyncRun)
@@ -63,10 +64,38 @@ def _now(): return datetime.now(timezone.utc)
 class SyncLocked(Exception): pass
 
 def _start_run(db: Session, job_type: str, provider: str, params: dict) -> Quant2SyncRun:
-    running = db.scalar(select(Quant2SyncRun).where(
-        Quant2SyncRun.job_type == job_type, Quant2SyncRun.status == "running"))
-    if running is not None:
-        raise SyncLocked(f"{job_type} already running (run {running.id})")
+    """One running job per type. A running row older than
+    settings.quant2_sync_stale_lock_seconds (default 1800) is a stale
+    lock left by a dead worker: mark it failed
+    (error=stale_lock_recovered...) and proceed, so one crash cannot
+    wedge the queue forever. A fresh lock still raises SyncLocked.
+    Only the same job_type is ever recovered; other jobs' rows are
+    untouched. Threshold <=0 disables recovery (fail-closed)."""
+    running = list(db.scalars(select(Quant2SyncRun).where(
+        Quant2SyncRun.job_type == job_type,
+        Quant2SyncRun.status == "running")))
+    if running:
+        threshold = settings.quant2_sync_stale_lock_seconds
+        now = _now()
+        fresh = []
+        for run in running:
+            started = run.started_at
+            if started is not None and started.tzinfo is None:
+                started = started.replace(tzinfo=timezone.utc)
+            age = (now - started).total_seconds() if started else None
+            if threshold > 0 and age is not None and age > threshold:
+                run.status = "failed"
+                run.error = (f"stale_lock_recovered: running for "
+                             f"{int(age)}s > threshold {threshold}s; "
+                             f"presumed dead worker, lock released")
+                run.finished_at = now
+            else:
+                fresh.append(run)
+        if len(fresh) < len(running):
+            db.commit()  # persist recovery even if a fresh lock blocks
+        if fresh:
+            raise SyncLocked(
+                f"{job_type} already running (run {fresh[0].id})")
     run = Quant2SyncRun(job_type=job_type, provider=provider, params=params, status="running")
     db.add(run); db.commit(); db.refresh(run)
     return run

@@ -29,6 +29,7 @@ EVIDENCE_FILES = (
     "docs/quant/d02/evidence/nyse-hours-calendars-observed.txt",
     "docs/quant/d02/evidence/nyse-2026-holiday-schedule-transcription.txt",
     "docs/quant/d02/evidence/szse-2026-notice-2025-481.txt",
+    "docs/quant/d02/evidence/hkex-2026-ct-075-25.txt",
     "docs/quant/d02/D02-B-C02-R2A-R1-Business-DB-ReadOnly-Verify.ps1",
     "docs/quant/d02/D02-B-C02-R2A-R1-P1-Business-DB-Verify-SelfTest.ps1",
     "docs/quant/d02/D02-B-C02-W1-Acceptance-Entry.ps1",
@@ -37,13 +38,13 @@ EVIDENCE_FILES = (
 
 def test_c02r1p1_docker_evidence_context_contract():
     s = _script_text()
-    # All nine files collected (6 evidence + 2 R2a-R1-P1 scripts + W1 entry), manifest-must, hash-verified, mounted.
+    # All ten files collected (7 evidence + 2 R2a-R1-P1 scripts + W1 entry), manifest-must, hash-verified, mounted.
     for rel in EVIDENCE_FILES:
         assert s.count(rel) >= 3, rel  # whitelist + must + context
     assert "New-C02EvidenceContext" in s
     assert "Export-GitBlobBinary $rel $dst" in s
     assert "c02 evidence context hash matches manifest" in s
-    assert "c02 evidence context file set exactly equals the nine" in s
+    assert "c02 evidence context file set exactly equals the ten" in s
     assert "c02-evidence-ctx" in s
     assert ":/accept-c02-evidence:ro" in s
     assert '"D02BC02_EVIDENCE_DIR=/accept-c02-evidence"' in s

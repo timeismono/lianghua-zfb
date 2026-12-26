@@ -33,7 +33,7 @@
 # pass; every other path prints W1_ENTRY_FAIL exactly once and
 # exits nonzero. There is no unconditional PASS.
 # Scope honesty: this entry proves the PS5.1 selftest and the
-# Docker preflight only. It does NOT run the full 340-node
+# Docker preflight only. It does NOT run the full 346-node
 # Docker acceptance and does NOT verify the business database;
 # those remain separate owner steps after review.
 param(

@@ -28,7 +28,7 @@ def test_switch_defaults_off():
 
 def test_real_manifest_all_hash_match_and_pending():
     c = _census()
-    assert [i["market"] for i in c["items"]] == ["BSE", "SZSE", "NASDAQ", "NYSE"]
+    assert [i["market"] for i in c["items"]] == ["BSE", "SZSE", "HKEX", "NASDAQ", "NYSE"]
     for i in c["items"]:
         assert i["integrity"] == "TRANSCRIPTION_HASH_MATCH"
         assert i["evidence_type"] == "STRUCTURED_TRANSCRIPTION"
@@ -36,7 +36,7 @@ def test_real_manifest_all_hash_match_and_pending():
         assert i["admissible"] is False and i["verified"] is False
         assert i["formal_research_eligible"] is False
         assert i["available_at"] == i["first_observed_at"]
-    assert c["pending_admission"] == 4
+    assert c["pending_admission"] == 5
     assert c["admissible_count"] == 0 and c["verified_count"] == 0
     assert c["authoritative_calendar"] == "UNKNOWN"
     assert c["formal_research"] == "BLOCKED"
@@ -54,6 +54,8 @@ def test_parsed_counts_real_files():
     assert {"2026-01-04", "2026-02-14", "2026-02-28", "2026-05-09",
             "2026-09-20", "2026-10-10"} <= szse_days
     assert "2026-01-05" not in szse_days  # reopening day
+    assert (by["HKEX"]["closed_days"],
+            by["HKEX"]["early_close_days"]) == (14, 3)
     assert (by["NASDAQ"]["closed_days"],
             by["NASDAQ"]["early_close_days"]) == (10, 2)
     assert (by["NYSE"]["closed_days"],
@@ -160,3 +162,34 @@ def test_sse_blocked_official_not_retrieved_explicit():
     assert sse["formal_use_allowed"] is False
     # SSE must not appear among transcribed items.
     assert "SSE" not in {i["market"] for i in c["items"]}
+
+
+def test_hkex_half_day_separate_from_full_day_closed():
+    c = _census()
+    hkex = {i["market"]: i for i in c["items"]}["HKEX"]
+    closed = {e["day"] for e in hkex["entries"] if e["status"] == "CLOSED"}
+    half = {e["day"] for e in hkex["entries"]
+            if e["status"] == "EARLY_CLOSE"}
+    assert closed == {"2026-01-01", "2026-02-17", "2026-02-18",
+                      "2026-02-19", "2026-04-03", "2026-04-06",
+                      "2026-04-07", "2026-05-01", "2026-05-25",
+                      "2026-06-19", "2026-07-01", "2026-10-01",
+                      "2026-10-19", "2026-12-25"}
+    # Half-days are trading days, never merged into closures.
+    assert half == {"2026-02-16", "2026-12-24", "2026-12-31"}
+    assert not (closed & half)
+
+
+def test_hkex_available_at_never_backfilled_and_not_verified():
+    c = _census()
+    hkex = {i["market"]: i for i in c["items"]}["HKEX"]
+    assert hkex["announcement_id"] == "CT/075/25"
+    assert hkex["claimed_publication_date"] == "2025-06-02"
+    assert hkex["available_at"].startswith("2026-12-26")
+    assert hkex["available_at"][:10] != hkex["claimed_publication_date"]
+    # Original PDF was ACCESS_DENIED: no original claim, no VERIFIED.
+    assert hkex["original_retrieval"] == "ACCESS_DENIED"
+    assert hkex["evidence_type"] == "STRUCTURED_TRANSCRIPTION"
+    assert hkex["status"] == "PENDING_ADMISSION"
+    assert hkex["admissible"] is False and hkex["verified"] is False
+    assert hkex["formal_use_allowed"] is False
