@@ -1,10 +1,13 @@
 # D02-B-C12 SSE/SZSE 2026 日历转录登记（2026-12-26）
 
-状态：SZSE 转录登记完成（PENDING_ADMISSION）；SSE 官方原文未
-取得，显式登记 BLOCKED_OFFICIAL_NOT_RETRIEVED。门禁不变：
+状态：SZSE 已按 owner 裁决完成准入审核（2026-12-26，
+VERIFIED_INGESTED 转录一致性，365 行 open242/closed123，
+formal_use_allowed=false，见
+`evidence/c12-szse-review/EXECUTION-RECORD.md`）；SSE 官方
+原文未取得，显式登记 BLOCKED_OFFICIAL_NOT_RETRIEVED
+（2026-12-26 低频重试仍未定位到官方页）。门禁不变：
 AUTHORITATIVE_CALENDAR=UNKNOWN、正式研究 BLOCKED、权重 0；
-不自授 VERIFIED、formal_use_allowed=false、main 不动、
-业务库不写、无迁移、开关默认关不变。
+main 不动、无迁移、开关默认关不变。
 
 ## 来源与证据
 
@@ -61,8 +64,9 @@ AUTHORITATIVE_CALENDAR=UNKNOWN、正式研究 BLOCKED、权重 0；
 
 1. SSE 官方原文后续低频重试或所有者提供官方链接/原件后，
    同法转录登记并解除 BLOCKED。
-2. SZSE 与 BSE/NASDAQ/NYSE 一并走 D01 注册来源+公告审核
-   （审核人≠提交人）；未准入前日历恒 UNKNOWN。
+2. ~~SZSE 走 D01 公告审核~~ 已完成（见执行记录）；
+   NASDAQ/NYSE 待 0033 裁决（暂缓）；HKEX PENDING 待
+   owner 批准；SSE 未取得前日历恒 UNKNOWN。
 
 ## PC Docker 验收
 

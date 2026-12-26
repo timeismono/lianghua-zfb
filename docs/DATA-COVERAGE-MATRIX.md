@@ -10,14 +10,15 @@ PENDING_ADMISSION，未经 D01 注册来源+异人审核不准入；
 | 市场 | 状态 | 证据 | 条目 | formal |
 |---|---|---|---|---|
 | BSE | VERIFIED_INGESTED（转录一致性审核，所有者为审核人） | 北证公告〔2025〕58号转录 | trading_calendar 365 行（开 242/闭 123） | false |
-| SZSE | PENDING_ADMISSION | 深证会〔2025〕481号转录（C12） | 休市 39 日 | false |
+| SZSE | VERIFIED_INGESTED（转录一致性审核，所有者为审核人） | 深证会〔2025〕481号转录+官方页核对（C12） | trading_calendar 365 行（开 242/闭 123） | false |
 | HKEX | PENDING_ADMISSION | CT/075/25 转录（C13）；官方 PDF 单次下载 ACCESS_DENIED，原件未取得 | 全天休市 14 + 半日市 3（分开标注） | false |
 | SSE | BLOCKED_OFFICIAL_NOT_RETRIEVED | 官方原文未取得，第三方转述不冒充官方 | 0 | false |
 | NASDAQ | BLOCKED_SCHEMA | 转录已归档（休市 10+提前收市 2）；D01 schema 白名单不含美市，0033 所有者暂缓 | 未入库 | false |
 | NYSE | BLOCKED_SCHEMA | 转录已归档（休市 10+提前收市 2）；同上 | 未入库 | false |
 
-AUTHORITATIVE_CALENDAR=**UNKNOWN**（SSE 缺失+SZSE/HKEX 未
-准入+美市 schema 阻断，任一未解不升级）。
+AUTHORITATIVE_CALENDAR=**UNKNOWN**（SSE 缺失+HKEX 未准入+
+美市 schema 阻断+BSE/SZSE 源未注册 VERIFIED_OFFICIAL，
+任一未解不升级）。
 
 ## 2. 数据资产（业务库实测口径）
 
@@ -38,10 +39,11 @@ AUTHORITATIVE_CALENDAR=**UNKNOWN**（SSE 缺失+SZSE/HKEX 未
 ## 3. 完成度（四分，不合并、不虚报百分比）
 
 - **工程**：D01.2/D02-A/B01–B06/C01 技术封存；C02–C13、
-  S03–S10 工程层实施（开关默认关）；Docker 必测集 346
-  节点（C13 待 PC 验收 NOT_RUN）。工程链基本闭环。
-- **数据**：未闭环。NAV 覆盖 98/30,915 只、日历仅 BSE
-  准入、跨源 VERIFIED=0、多域 0 行/UNKNOWN/MISSING。
+  S03–S10 工程层实施（开关默认关）；Docker 必测集 347
+  节点（PC PASS @971f6a4，含 C13）。工程链基本闭环。
+- **数据**：未闭环。NAV 覆盖 98/30,915 只、日历 BSE+SZSE
+  准入（formal false）、SSE 缺失、跨源 VERIFIED=0、多域
+  0 行/UNKNOWN/MISSING。
 - **研究**：正式研究 BLOCKED；S02.2 否定结论（无因子
   FDR 显著，权重 0）；A03/ML 前置未满足未批准；模型
   有效性未证。
