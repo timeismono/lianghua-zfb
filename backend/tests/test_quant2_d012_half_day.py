@@ -31,7 +31,7 @@ def ingest_hk(db, days, fetched=T0, raw="hk", version="v1"):
     ann = cal.submit_announcement(
         db, market="HKEX", announcement_id=f"HKEX-{version}-{raw}",
         source_url="https://www.hkex.com.hk/notice", document_content=raw,
-        submitted_by="owner", observed_at=fetched)
+        submitted_by="claude-dev-agent", observed_at=fetched)
     cal.review_announcement(db, announcement_pk=ann.id, decision="VERIFIED",
                             reviewer="owner", reviewer_authorized=True,
                             reviewed_at=fetched)

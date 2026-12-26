@@ -88,7 +88,8 @@ def test_r411_legacy_official_verified_bse_row_isolated_not_deleted(
         ann = cal.submit_announcement(
             db, market="BSE", announcement_id="BSE-LEGACY",
             source_url="https://www.bse.cn/notice",
-            document_content="legacy-raw", observed_at=T0)
+            document_content="legacy-raw",
+            submitted_by="claude-dev-agent", observed_at=T0)
         cal.review_announcement(db, announcement_pk=ann.id,
                                 decision="VERIFIED", reviewer="owner",
                                 reviewer_authorized=True, reviewed_at=T0)
@@ -343,7 +344,8 @@ def _verified_ann(factory, raw="race-raw"):
         ann = cal.submit_announcement(
             db, market="SSE", announcement_id="RACE-1",
             source_url="https://www.sse.com.cn/notice",
-            document_content=raw, observed_at=T0)
+            document_content=raw, submitted_by="claude-dev-agent",
+            observed_at=T0)
         cal.review_announcement(db, announcement_pk=ann.id,
                                 decision="VERIFIED", reviewer="owner",
                                 reviewer_authorized=True, reviewed_at=T0)

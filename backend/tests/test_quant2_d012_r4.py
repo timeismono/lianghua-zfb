@@ -221,7 +221,7 @@ def submit(db, **over):
     kw = dict(market="SSE", announcement_id="SSE-2026-001",
               source_url="https://www.sse.com.cn/disclosure/notice",
               document_content="official-document",
-              submitted_by="owner")
+              submitted_by="claude-dev-agent")
     kw.update(over)
     return cal.submit_announcement(db, **kw)
 
@@ -447,7 +447,7 @@ def test_r41_c_same_payload_different_authority_not_reused(
         ann = cal.submit_announcement(
             db, market="SSE", announcement_id="SSE-R41-C",
             source_url="https://www.sse.com.cn/notice",
-            document_content=raw, submitted_by="owner", observed_at=T0)
+            document_content=raw, submitted_by="claude-dev-agent", observed_at=T0)
         cal.review_announcement(db, announcement_pk=ann.id,
                                 decision="VERIFIED", reviewer="owner",
                                 reviewer_authorized=True, reviewed_at=T0)

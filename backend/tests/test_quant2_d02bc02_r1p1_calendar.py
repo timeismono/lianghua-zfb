@@ -135,7 +135,7 @@ def test_c02r1p1_evidence_verdict_requires_registered_binding(
         ann = cal.submit_announcement(
             db, market="SSE", announcement_id="SSE-orig",
             source_url="https://www.sse.com.cn/notice",
-            document_content="orig", submitted_by="owner",
+            document_content="orig", submitted_by="claude-dev-agent",
             observed_at=T0, evidence_type="ORIGINAL_DOCUMENT",
             original_document_bytes=b"orig")
         db.commit()

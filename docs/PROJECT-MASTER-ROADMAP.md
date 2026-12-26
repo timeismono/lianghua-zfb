@@ -84,8 +84,11 @@ CROSS_SOURCE_VERIFIED/FORMAL_RESEARCH/A03_ML/实盘=BLOCKED。
   docs/quant/d02/D02-B-C10-CALENDAR-EVIDENCE-INTAKE.md）。
   C11 准入审核已启动（2026-12-25：BSE 登记业务库 PENDING
   pk 2ab04e17、提交人开发代理、未自审；NASDAQ/NYSE 被 D01
-  schema 阻断 BLOCKED_SCHEMA，待所有者决定 BSE 批准/拒绝与
-  是否批准 0033 证据市场扩展；见
+  schema 阻断 BLOCKED_SCHEMA。所有者裁决只批准 BSE 准入、
+  0033 暂缓；审核分离服务层校验已补（2026-12-26：
+  review_announcement 归一化比对 reviewer≠submitted_by，
+  自审/变体/缺失/非法 fail-closed，Docker 必测集 332→337，
+  PC Docker 验收待跑）；见
   docs/quant/d02/D02-B-C11-CALENDAR-ADMISSION-REVIEW.md）。
   日历恒 UNKNOWN。
 - C03 跨源闭环：可行性完成（2026-12-24，

@@ -44,7 +44,7 @@ def verified_ingest(db, *, market, source, days, fetched, version, raw,
     ann = cal.submit_announcement(
         db, market=market, announcement_id=f"{market}-{version}-{raw}",
         source_url=OFFICIAL_URLS[market], document_content=raw,
-        submitted_by="owner", observed_at=fetched)
+        submitted_by="claude-dev-agent", observed_at=fetched)
     cal.review_announcement(db, announcement_pk=ann.id, decision="VERIFIED",
                             reviewer="owner", reviewer_authorized=True,
                             reviewed_at=fetched)

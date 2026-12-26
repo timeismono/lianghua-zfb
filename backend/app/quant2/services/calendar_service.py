@@ -427,13 +427,33 @@ def review_announcement(
     append-only review table, all in the caller's transaction. Two
     concurrent decisions therefore yield exactly one terminal state;
     the loser fails and leaves no partial review record (on rollback).
-    Terminal states never transition (VERIFIED<->REJECTED forbidden)."""
+    Terminal states never transition (VERIFIED<->REJECTED forbidden).
+
+    C11 reviewer/submitter separation (fail-closed, service layer):
+    the reviewer must differ from ann.submitted_by under
+    calendar_governance_service.normalize_principal_id (strip +
+    casefold, control/format characters rejected), so case or
+    surrounding-whitespace variants cannot self-review. A missing,
+    blank or otherwise invalid submitted_by blocks the review --
+    separation cannot be proven -- as does an invalid reviewer id.
+    Every block raises PermissionError before any state change or
+    review row is written. The governance module imports this module
+    at top level, so normalize_principal_id is imported lazily here
+    to avoid a circular import while reusing the exact same rule."""
     if decision not in ("VERIFIED", "REJECTED"):
         raise ValueError("decision must be VERIFIED or REJECTED")
     if not reviewer_authorized:
         raise PermissionError(
             "BLOCKED: only a designated calendar reviewer may verify "
             "official announcements; ordinary login is not sufficient")
+    from app.quant2.services.calendar_governance_service import (
+        normalize_principal_id)
+    try:
+        reviewer_id = normalize_principal_id(reviewer)
+    except ValueError:
+        raise PermissionError(
+            "BLOCKED: reviewer identity is invalid; reviewer/submitter "
+            "separation cannot be proven") from None
     stmt = select(Quant2CalendarAnnouncement).where(
         Quant2CalendarAnnouncement.id == announcement_pk)
     if db.bind is not None and db.bind.dialect.name == "postgresql":
@@ -441,6 +461,16 @@ def review_announcement(
     ann = db.scalar(stmt)
     if ann is None:
         raise ValueError("announcement not found")
+    try:
+        submitter_id = normalize_principal_id(ann.submitted_by)
+    except ValueError:
+        raise PermissionError(
+            "BLOCKED: announcement submitted_by is missing or invalid; "
+            "reviewer/submitter separation cannot be proven") from None
+    if reviewer_id == submitter_id:
+        raise PermissionError(
+            "BLOCKED: reviewer must differ from submitter; "
+            "self-review of official announcements is forbidden")
     if ann.verification_status != "PENDING":
         raise ValueError("announcement already decided "
                          f"({ann.verification_status}); review history "

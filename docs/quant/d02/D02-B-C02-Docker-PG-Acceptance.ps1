@@ -1,5 +1,5 @@
 # D02-B-C02 Docker PostgreSQL acceptance (owner PC, PS 5.1)
-# Stage: D02-B-C02 + R1 + R1-P1 + R2a + R2a-R1 + R2a-R1-P1 + R2a-R1-P2 + R2a-R1-P2.1 + R2a-R1-P2.2 + W1 PS5.1 quoting fix + R5 fund policy + C05/C07/C08 audit fix + S10 system acceptance + C06 corp-action evidence + C09 coverage-expansion planning (323 prior + 9 C10 calendar evidence intake = 332 nodes)
+# Stage: D02-B-C02 + R1 + R1-P1 + R2a + R2a-R1 + R2a-R1-P1 + R2a-R1-P2 + R2a-R1-P2.1 + R2a-R1-P2.2 + W1 PS5.1 quoting fix + R5 fund policy + C05/C07/C08 audit fix + S10 system acceptance + C06 corp-action evidence + C09 coverage-expansion planning + C10 calendar evidence intake + C11 review separation (332 prior + 5 C11 reviewer/submitter separation = 337 nodes)
 # DOCKER_POSTGRESQL_GATE=BLOCKED / NOT_RUN until run on the owner PC
 # and the log is returned. Embedded pgserver does NOT substitute:
 # the test image deliberately does not install pgserver, so an
@@ -781,7 +781,12 @@ $script:RequiredNodes = @(
   "tests/test_quant2_c10_calendar_evidence_intake.py::test_hash_mismatch_fails_closed",
   "tests/test_quant2_c10_calendar_evidence_intake.py::test_missing_file_fails_closed",
   "tests/test_quant2_c10_calendar_evidence_intake.py::test_conflict_keeps_both_sides",
-  "tests/test_quant2_c10_calendar_evidence_intake.py::test_no_provider_or_db_imports"
+  "tests/test_quant2_c10_calendar_evidence_intake.py::test_no_provider_or_db_imports",
+  "tests/test_quant2_c11_review_separation.py::test_c11_self_review_blocked_pending_no_review_row",
+  "tests/test_quant2_c11_review_separation.py::test_c11_case_and_whitespace_variants_blocked",
+  "tests/test_quant2_c11_review_separation.py::test_c11_missing_or_invalid_submitted_by_blocked",
+  "tests/test_quant2_c11_review_separation.py::test_c11_invalid_reviewer_blocked",
+  "tests/test_quant2_c11_review_separation.py::test_c11_distinct_reviewer_may_decide"
 )
 $script:NodesFile = Join-Path $script:HelperDir "required_nodes.txt"
 Set-Content -Path $script:NodesFile -Encoding ASCII `
@@ -1318,7 +1323,7 @@ try {
     -SimpleMatch "D02BC01_PG_TEST_URL"
   Assert-True ($null -ne $hitC01) `
     "C01 test file reads D02BC01_PG_TEST_URL"
-  Assert-True (@($script:RequiredNodes).Count -eq 332) "exactly 332 required D02-B-C02 nodes (323 prior + 9 C10 calendar evidence intake)"
+  Assert-True (@($script:RequiredNodes).Count -eq 337) "exactly 337 required D02-B-C02 nodes (332 prior + 5 C11 reviewer/submitter separation)"
   $dockerVer = Invoke-Native "docker version" "docker" @(
     "version", "--format", "{{.Server.Version}}")
   $script:DockerOk = $true

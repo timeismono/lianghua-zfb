@@ -121,7 +121,7 @@ def _qualified_sse(db, days, raw="off"):
     ann = cal.submit_announcement(
         db, market="SSE", announcement_id=f"SSE-{raw}",
         source_url="https://www.sse.com.cn/notice", document_content=raw,
-        submitted_by="owner", observed_at=T0)
+        submitted_by="claude-dev-agent", observed_at=T0)
     cal.review_announcement(db, announcement_pk=ann.id,
                             decision="VERIFIED", reviewer="owner",
                             reviewer_authorized=True, reviewed_at=T0)
@@ -148,7 +148,7 @@ def _qualified(db, market, days, raw="off"):
     ann = cal.submit_announcement(
         db, market=market, announcement_id=f"{market}-{raw}",
         source_url=_OFFICIAL_URL[market], document_content=raw,
-        submitted_by="owner", observed_at=T0)
+        submitted_by="claude-dev-agent", observed_at=T0)
     cal.review_announcement(db, announcement_pk=ann.id,
                             decision="VERIFIED", reviewer="owner",
                             reviewer_authorized=True, reviewed_at=T0)

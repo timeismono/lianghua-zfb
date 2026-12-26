@@ -2,8 +2,9 @@
 
 状态：**审核已启动，未自审、未授 VERIFIED/admissible。**
 BSE 一份已登记业务库 PENDING；NASDAQ/NYSE 两份被 D01 schema
-合同阻断（BLOCKED_SCHEMA，未写库、未伪造 market），待所有者
-决定是否批准 0033 证据市场扩展。门禁不变：
+合同阻断（BLOCKED_SCHEMA，未写库、未伪造 market）。所有者
+裁决只批准 BSE 准入、0033 暂缓；审核分离服务层校验已补
+（2026-12-26，Docker 必测 332→337，PC 验收待跑）。门禁不变：
 AUTHORITATIVE_CALENDAR=UNKNOWN、B6/正式研究 BLOCKED、权重 0；
 不合并 main；业务库仍 0032；运行 api 22 开关全 false 未重启。
 
@@ -18,7 +19,7 @@ AUTHORITATIVE_CALENDAR=UNKNOWN、B6/正式研究 BLOCKED、权重 0；
 | 服务端 SHA256 | 结构化 payload 哈希服务端计算（BSE `31dd15ca…d558`）；转录文件哈希（`18b692b0…0e1a` 等）写入 payload provenance 并在登记前按 C10 清单复验；客户端哈希不作证明 |
 | PENDING/VERIFIED/REJECTED | 检查约束 + append-only reviews 唯一终局决定；本轮仅 PENDING，reviews=0 |
 | 审核人白名单默认空 | 运行 api `CALENDAR_REVIEWER_USERNAMES=` 实测空；演练未授权审核被 PermissionError 阻断且仍 PENDING |
-| 提交/审核分离 | 提交人明确记 `claude-dev-agent`（开发代理），审核人须所有者本人 ≠ 提交人。**代码缺口**：`review_announcement` 只验白名单、不比对 `submitted_by`；分离目前靠白名单为空→仅所有者填自己用户名。建议执行审核前先补服务层分离校验+测试（随 0033 一并或单独小修） |
+| 提交/审核分离 | 提交人明确记 `claude-dev-agent`（开发代理），审核人须所有者本人 ≠ 提交人。**代码缺口已补（2026-12-26，所有者裁决只批准 BSE 准入、0033 暂缓）**：`review_announcement` 服务层 fail-closed——reviewer 与 `ann.submitted_by` 经 `calendar_governance_service.normalize_principal_id` 归一化比对（governance 顶层导入 calendar_service，故函数内延迟导入避免循环）；相同（含大小写/首尾空格变体）、`submitted_by` 为 None/空/非法、reviewer 非法均 PermissionError 且不改状态、不写 review 行。回归测试 `backend/tests/test_quant2_c11_review_separation.py` 5 节点，Docker 必测集 332→337（PC Docker 验收待跑，NOT_RUN） |
 | 首观服务端时钟 | BSE `observed_at=2026-12-25T15:36:28Z` 为登记时服务端时钟；声称首观 2026-12-20、声称发布 2025-12-22 仅存 payload/published_at，不倒填 |
 | available=max(首观,审核)，未审核 None | 公告表无 available_at 列，未审核状态报告恒 None；未来审核 ingest 的 observed=max(fetched, verified_at)，不早于审核决定 |
 | 转录永不升级原件 | 三份均 STRUCTURED_TRANSCRIPTION，未供原件字节，`source_document_sha256=NULL`；登记/审核均不改证据类型 |
@@ -113,12 +114,14 @@ AUTHORITATIVE_CALENDAR=UNKNOWN、B6/正式研究 BLOCKED、权重 0；
 ## 待所有者决定
 
 1. BSE：批准 VERIFIED / 拒绝 REJECTED（附备注）。
-2. NASDAQ/NYSE：是否批准 0033 证据市场扩展——迁移放宽
+2. NASDAQ/NYSE：0033 证据市场扩展**已裁决暂缓**（所有者
+   只批准 BSE 准入）；审核分离服务层校验+测试已单独完成
+   （见上表），不依赖 0033。0033 若日后批准：迁移放宽
    公告 market 检查至 NASDAQ/NYSE（仅证据登记，不注册
    VERIFIED_OFFICIAL、不开放 formal）、D01 精确域名补
-   nasdaq.com/nyse.com、审核分离服务层校验+测试、Docker
-   验收、业务库 0032→0033 升级（备份+批准）、重部署开关
-   23 全关。未批准前两份保持 BLOCKED_SCHEMA。
+   nasdaq.com/nyse.com、Docker 验收、业务库 0032→0033
+   升级（备份+批准）、重部署开关全关。未批准前两份保持
+   BLOCKED_SCHEMA。
 3. 审核执行方式：决定后由代理以 reviewer=所有者用户名、
    临时开关明确记录并恢复全关的方式执行，执行后复核计数/
    开关；所有者密码不经聊天传递。
