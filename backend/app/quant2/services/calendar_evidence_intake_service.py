@@ -58,12 +58,28 @@ MANIFEST = (
         "market": "SZSE", "year": 2026,
         "path": "docs/quant/d02/evidence/szse-2026-notice-2025-481.txt",
         "sha256": "df3952d606c07839fe7a54480039630f895b1ef761f12ce9d950aa4f3fd5fabf",
-        "source_url": "http://dataclouds.cninfo.com.cn/sjother2/regulatory/"
-                      "2025/20251222/50b258f0d89b4076b459eb746a7e100d.pdf",
+        # Official SZSE page verified 2026-12-26: closure ranges match
+        # the transcription item-for-item. The transcription itself was
+        # made from the cninfo PDF below (hash-locked, unmodified);
+        # cninfo is corroborating provenance only and is NOT an exact
+        # official domain for D01 admission (validate_official_url).
+        "source_url": "https://www.szse.cn/disclosure/notice/"
+                      "t20251222_618087.html",
+        "corroborating_source_url":
+            "http://dataclouds.cninfo.com.cn/sjother2/regulatory/"
+            "2025/20251222/50b258f0d89b4076b459eb746a7e100d.pdf",
+        "corroborating_source_note":
+            "cninfo (SZSE-controlled disclosure platform) PDF; "
+            "transcription source, corroboration only, never the "
+            "official admission URL",
         "announcement_id": "深证会〔2025〕481号",
         "first_observed_at": "2026-12-26T12:45:00+08:00",
         "claimed_publication_date": "2025-12-22",
+        # Signed-date discrepancy recorded as-is: cninfo PDF is signed
+        # 2025-12-18, the official szse.cn page is signed 2025-12-22.
+        # Neither date backfills available_at.
         "signed_date": "2025-12-18",
+        "official_page_signed_date": "2025-12-22",
     },
     {
         "market": "HKEX", "year": 2026,
@@ -219,6 +235,9 @@ def intake_item(repo_root: Path, spec: dict,
         "admissible": False, "verified": False,
         "formal_research_eligible": False, "formal_use_allowed": False,
         "signed_date": spec.get("signed_date"),
+        "official_page_signed_date": spec.get("official_page_signed_date"),
+        "corroborating_source_url": spec.get("corroborating_source_url"),
+        "corroborating_source_note": spec.get("corroborating_source_note"),
         "original_retrieval": spec.get("original_retrieval"),
         "first_observed_at": spec["first_observed_at"],
         # available_at = first observation only; never backfilled

@@ -193,3 +193,32 @@ def test_hkex_available_at_never_backfilled_and_not_verified():
     assert hkex["status"] == "PENDING_ADMISSION"
     assert hkex["admissible"] is False and hkex["verified"] is False
     assert hkex["formal_use_allowed"] is False
+
+
+def test_szse_official_url_passes_domain_gate_cninfo_corroborating_only():
+    """C12 admission prep: manifest source_url is the exact official
+    szse.cn page (HTTPS) so D01 submit_announcement accepts it; the
+    cninfo PDF the transcription was made from stays corroborating
+    provenance and must NOT pass the official-domain gate."""
+    from app.quant2.services import calendar_service as cal
+    szse = {i["market"]: i for i in _census()["items"]}["SZSE"]
+    assert szse["source_url"] == (
+        "https://www.szse.cn/disclosure/notice/t20251222_618087.html")
+    assert cal.validate_official_url("SZSE", szse["source_url"]) == \
+        szse["source_url"]
+    assert "dataclouds.cninfo.com.cn" in szse["corroborating_source_url"]
+    assert "corroboration only" in szse["corroborating_source_note"]
+    try:
+        cal.validate_official_url("SZSE", szse["corroborating_source_url"])
+    except ValueError:
+        pass
+    else:  # pragma: no cover
+        raise AssertionError("cninfo URL must not pass official gate")
+    # Signed-date discrepancy kept as-is; claimed publication is the
+    # official page date; available_at still first observation only.
+    assert szse["signed_date"] == "2025-12-18"
+    assert szse["official_page_signed_date"] == "2025-12-22"
+    assert szse["claimed_publication_date"] == "2025-12-22"
+    assert szse["available_at"].startswith("2026-12-26")
+    assert szse["formal_use_allowed"] is False
+    assert szse["verified"] is False and szse["admissible"] is False
