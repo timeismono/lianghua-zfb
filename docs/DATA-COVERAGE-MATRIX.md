@@ -42,7 +42,7 @@ snapshot 均 UNKNOWN/PENDING/WARNING、formal 全 false，
 
 - **工程**：D01.2/D02-A/B01–B06/C01 技术封存；C02–C13、
   S03–S10 工程层实施（开关默认关）；Docker 必测集 378
-  节点（含 C21 四所官方 6 节点，PC 验收见 C21 执行记录）。
+  节点（PC PASS @49aef51，含 C21 四所官方 6 节点）。
   工程链基本闭环。
 - **数据**：未闭环。NAV 覆盖 262/30,915 只、日历 SSE+SZSE+BSE+HKEX
   准入齐（formal false）、跨源 VERIFIED=0、多域

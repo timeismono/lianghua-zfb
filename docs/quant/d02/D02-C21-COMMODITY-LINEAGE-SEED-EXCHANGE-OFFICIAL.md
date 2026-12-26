@@ -25,11 +25,18 @@ user=pfm alembic=0032_quant2_c09_cov，sync_running=0
 UNVERIFIED、独立性 UNKNOWN、价/量/额/持仓单位 UNKNOWN
 不变；seed 后三对独立性复核 UNKNOWN、独立源数 NULL。
 
-执行结果：见
-`evidence/c21-commodity-lineage-seed/EXECUTION-RECORD.md`
-（归档提交补齐：dry-run 零写入→SEEDED→幂等复跑→status，
-每步 23 开关全 false/health/quant2 404，lineage 预期
-5→8）。
+执行结果（2026-12-27 00:09 Asia/Shanghai，批次结束后）：
+dry-run `DRY_RUN_WOULD_SEED`（5→5）→ seed **`SEEDED`**
+（三条 INSERTED v1，lineage 5→8，available_at=
+2026-12-26T16:09:19.454235+00:00 FIRST_OBSERVED/B）→
+seed 再跑 `ALREADY_SEEDED_IDEMPOTENT`（三条 DUPLICATE）
+→ status 复核三对 UNKNOWN/独立源数 NULL。四步 exit 0，
+运行 api 未重启、23 开关全 false、health ok、quant2
+404；funds 30915/nav 773175（262 只）/holdings 268/
+news 40/links 97/impacts 0/calendar 1460/index_daily 0/
+etf_daily 0 不变。首跑 dry-run 预检 version 类型 FAILED
+（零写入）保留，修复后新候选全量复跑。详见
+`evidence/c21-commodity-lineage-seed/EXECUTION-RECORD.md`。
 
 ## 2. 下一域：DCE/CZCE/INE/GFEX 官方日数据
 
@@ -129,6 +136,17 @@ BLOCKED 不变，formal 恒 false、权重 0。探针数据未
 
 ## 6. PC Docker 验收
 
-见 `evidence/c21-commodity-lineage-seed/EXECUTION-RECORD.md`
-（归档提交补齐候选 SHA、W1、Docker 378 节点、JUnit
-哈希、seed 四步计数）。
+候选 49aef51708cdde624aaf13394590b47bbd059778（首候选
+f0d991a Docker 378 PASS 后 seed 预检 FAILED 零写入，
+修复 version `v1` 后新候选复跑），PC 独立 clone
+C:\Users\Public\lianghua-c21-20261226（业务 Compose
+目录未 checkout、运行 api 未重启）：W1 entry PASS，
+Docker 全量 **378 passed**（JUnit tests=378 failures=0
+errors=0 skipped=0），
+D02BC02_DOCKER_POSTGRESQL_ACCEPTANCE_PASS，exit 0。
+manifest_sha256=
+7e8e8ecaf2fc5b2f1ff91522af35180e556a4abbacbf6ba5c7afc37d9d40b501，
+junit_sha256=
+a82ecff3bae38806a34278dd6f95c18b09f85654eed6c2b909dfa3e4a0d01dd6，
+验收日志在 PC AppData\Local\lianghua-d02bc02\
+20261226235918-182865\acceptance.log。

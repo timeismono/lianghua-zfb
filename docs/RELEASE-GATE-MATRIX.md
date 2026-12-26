@@ -20,8 +20,8 @@
 
 ## 验收证据口径
 
-- Docker 必测集 378 节点（C21 候选 PC 验收见 C21
-  执行记录；此前 372 节点 PC PASS @52cb597）。
+- Docker 必测集 378 节点（PC PASS @49aef51，W1 entry
+  PASS，JUnit 378/0/0/0）。
 - 业务库已升级 0011→0032（备份+隔离恢复验证，开关全关
   部署；重启须三文件 compose）。
 - 失败证据保留（B05 300750、HKEX ACCESS_DENIED），
