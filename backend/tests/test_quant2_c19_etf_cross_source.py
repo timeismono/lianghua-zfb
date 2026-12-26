@@ -36,7 +36,7 @@ def _rows(*specs):
 
 
 def test_c19_lineage_catalog_etf_daily_unknowns():
-    assert len(xs.SOURCE_LINEAGE) == 25  # 16+2 C19 ETF+3 C20 commodity +4 C21
+    assert len(xs.SOURCE_LINEAGE) == 26  # 16+2 C19 ETF+3 C20 commodity +4 C21 +1 C22 sw
     recs = _c19()
     assert set(recs) == set(C19_IDS)
     upstreams = {"akshare_em_etf": "eastmoney",
@@ -74,11 +74,11 @@ def test_c19_lineage_catalog_etf_daily_unknowns():
 def test_c19_seed_idempotent_and_pair_unknown(db_session_factory):
     with db_session_factory() as db:
         first = xs.seed_source_lineage(db, observed_at=T0)
-        assert first["seeded"] == 25 and first["inserted"] == 25
+        assert first["seeded"] == 26 and first["inserted"] == 26
         second = xs.seed_source_lineage(
             db, observed_at=T0 + timedelta(hours=1))
         assert second["inserted"] == 0
-        assert second["duplicates"] == 25
+        assert second["duplicates"] == 26
         cutoff = T0 + timedelta(hours=2)
         pair = xs.independence_assessment(
             db, "akshare_em_etf", "akshare_sina_etf",

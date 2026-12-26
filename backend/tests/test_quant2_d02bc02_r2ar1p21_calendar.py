@@ -139,7 +139,7 @@ def test_c02r2ar1p21_script_nodes_contract():
     from tests.test_quant2_d02bc02_r1_calendar import _script_text
     s = _script_text()
     assert "test_quant2_d02bc02_r2ar1p21_calendar.py" in s
-    assert "exactly 378 required" in s
+    assert "exactly 384 required" in s
     for name in (
             "test_c02r2ar1p21_review_auth_method_strict_replay",
             "test_c02r2ar1p21_legacy_review_without_auth_"

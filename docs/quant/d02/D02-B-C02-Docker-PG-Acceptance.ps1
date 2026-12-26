@@ -1,5 +1,5 @@
 # D02-B-C02 Docker PostgreSQL acceptance (owner PC, PS 5.1)
-# Stage: D02-B-C02 + R1 + R1-P1 + R2a + R2a-R1 + R2a-R1-P1 + R2a-R1-P2 + R2a-R1-P2.1 + R2a-R1-P2.2 + W1 PS5.1 quoting fix + R5 fund policy + C05/C07/C08 audit fix + S10 system acceptance + C06 corp-action evidence + C09 coverage-expansion planning + C10 calendar evidence intake + C11 review separation + C12 SZSE intake/SSE blocked + C13 HKEX intake/stale-lock recovery + C12 SZSE official-URL admission prep + C14 announcement_audit formal-from-snapshot fix + C17 index cross-source lineage/compare + C18 terms check/lineage seed scope + C19 ETF cross-source lineage/compare + C20 commodity cross-source lineage/compare + C21 exchange-official commodity lineage/compare (372 prior + 6 C21 nodes = 378 nodes)
+# Stage: D02-B-C02 + R1 + R1-P1 + R2a + R2a-R1 + R2a-R1-P1 + R2a-R1-P2 + R2a-R1-P2.1 + R2a-R1-P2.2 + W1 PS5.1 quoting fix + R5 fund policy + C05/C07/C08 audit fix + S10 system acceptance + C06 corp-action evidence + C09 coverage-expansion planning + C10 calendar evidence intake + C11 review separation + C12 SZSE intake/SSE blocked + C13 HKEX intake/stale-lock recovery + C12 SZSE official-URL admission prep + C14 announcement_audit formal-from-snapshot fix + C17 index cross-source lineage/compare + C18 terms check/lineage seed scope + C19 ETF cross-source lineage/compare + C20 commodity cross-source lineage/compare + C21 exchange-official commodity lineage/compare + C22 exchange seed scope/industry-stock probe (378 prior + 6 C22 nodes = 384 nodes)
 # DOCKER_POSTGRESQL_GATE=BLOCKED / NOT_RUN until run on the owner PC
 # and the log is returned. Embedded pgserver does NOT substitute:
 # the test image deliberately does not install pgserver, so an
@@ -382,7 +382,7 @@ sys.exit(1 if problems else 0)
 Set-Content -Path (Join-Path $script:HelperDir "check_junit.py") `
   -Encoding ASCII -Value $checkJunitPy
 
-# Required nodes travel by FILE, never by host argv: at 378 nodes
+# Required nodes travel by FILE, never by host argv: at 384 nodes
 # the docker-run command line exceeded the Windows CreateProcess
 # limit ("filename or extension is too long", 2026-12-26 run
 # 20261226140119-949658, failure retained). The helper reads the
@@ -853,7 +853,13 @@ $script:RequiredNodes = @(
   "tests/test_quant2_c21_exchange_official.py::test_c21_seed_idempotent_pairs_unknown",
   "tests/test_quant2_c21_exchange_official.py::test_c21_compare_sr_si_exact_sample_pending",
   "tests/test_quant2_c21_exchange_official.py::test_c21_compare_sc_volume_diff_retained_unresolved",
-  "tests/test_quant2_c21_exchange_official.py::test_c21_business_seed_scope_is_c20_three_only"
+  "tests/test_quant2_c21_exchange_official.py::test_c21_business_seed_scope_is_c20_three_only",
+  "tests/test_quant2_c22_exchange_seed_industry_stock.py::test_c22_catalog_sw_industry_unknowns",
+  "tests/test_quant2_c22_exchange_seed_industry_stock.py::test_c22_stock_probe_records_honest",
+  "tests/test_quant2_c22_exchange_seed_industry_stock.py::test_c22_seed_idempotent_pairs_unknown",
+  "tests/test_quant2_c22_exchange_seed_industry_stock.py::test_c22_compare_stock_sina_tx_exact_pending",
+  "tests/test_quant2_c22_exchange_seed_industry_stock.py::test_c22_compare_stock_sina_baostock_exact_pending",
+  "tests/test_quant2_c22_exchange_seed_industry_stock.py::test_c22_business_seed_scope_is_four_official_only"
 )
 $script:NodesFile = Join-Path $script:HelperDir "required_nodes.txt"
 Set-Content -Path $script:NodesFile -Encoding ASCII `
@@ -1399,7 +1405,7 @@ try {
     -SimpleMatch "D02BC01_PG_TEST_URL"
   Assert-True ($null -ne $hitC01) `
     "C01 test file reads D02BC01_PG_TEST_URL"
-  Assert-True (@($script:RequiredNodes).Count -eq 378) "exactly 378 required D02-B-C02 nodes (372 prior + 6 C21 exchange-official commodity)"
+  Assert-True (@($script:RequiredNodes).Count -eq 384) "exactly 384 required D02-B-C02 nodes (378 prior + 6 C22 exchange seed/industry-stock)"
   $dockerVer = Invoke-Native "docker version" "docker" @(
     "version", "--format", "{{.Server.Version}}")
   $script:DockerOk = $true

@@ -32,7 +32,7 @@ def _rows(*specs):
 
 
 def test_c17_lineage_catalog_index_daily_unknowns():
-    assert len(xs.SOURCE_LINEAGE) == 25  # 13+3 C17+2 C19+3 C20 +4 C21
+    assert len(xs.SOURCE_LINEAGE) == 26  # 13+3 C17+2 C19+3 C20 +4 C21 +1 C22 sw
     recs = _c17()
     assert set(recs) == set(C17_IDS)
     upstreams = {"akshare_sina_index": "sina",
@@ -64,11 +64,11 @@ def test_c17_lineage_catalog_index_daily_unknowns():
 def test_c17_seed_idempotent_and_pairs_unknown(db_session_factory):
     with db_session_factory() as db:
         first = xs.seed_source_lineage(db, observed_at=T0)
-        assert first["seeded"] == 25 and first["inserted"] == 25
+        assert first["seeded"] == 26 and first["inserted"] == 26
         second = xs.seed_source_lineage(
             db, observed_at=T0 + timedelta(hours=1))
         assert second["inserted"] == 0
-        assert second["duplicates"] == 25
+        assert second["duplicates"] == 26
         cutoff = T0 + timedelta(hours=2)
         for left, right in (("akshare_sina_index",
                              "akshare_csindex"),

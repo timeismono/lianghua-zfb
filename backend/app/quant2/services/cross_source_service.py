@@ -141,7 +141,10 @@ SOURCE_LINEAGE = [
     dict(provider_id="akshare_tx", upstream_source_id="tencent",
          source_family="tencent", data_domain="STOCK_DAILY",
          interface="stock_zh_a_hist_tx", source_role="AGGREGATOR",
-         source_ref="akshare 1.20.81 -> proxy.finance.qq.com",
+         source_ref="akshare 1.20.81 -> proxy.finance.qq.com; "
+                    "C22 probe 2026-12-26 PC egress sh600519 "
+                    "2026-12-14..25 OK 10 rows, OHLC exact vs "
+                    "sina 40/40, evidence/c22",
          authorization_status="UNVERIFIED",
          supported_markets=["CN_SH", "CN_SZ"],
          supported_security_types=["STOCK"],
@@ -152,8 +155,14 @@ SOURCE_LINEAGE = [
          units={"price": "CNY", "volume": "UNKNOWN",
                 "amount": "UNKNOWN"},
          independence_status="UNKNOWN",
-         detail={"probe": "2026-12-18 read timeout x3; units "
-                          "unverified, availability BLOCKED"}),
+         detail={"probe": "2026-12-18 read timeout x3 BLOCKED; "
+                          "C22 2026-12-26 PC egress OK 10 rows "
+                          "sh600519, OHLC exact vs sina 40/40, "
+                          "volume rounded to nearest 100 and "
+                          "amount to nearest 100 (diff vs sina "
+                          "<=45/<=46, observation only, units "
+                          "still UNKNOWN); catalog only, not "
+                          "seeded into business DB (C22)"}),
     dict(provider_id="akshare_em", upstream_source_id="eastmoney",
          source_family="eastmoney", data_domain="STOCK_DAILY",
          interface="stock_zh_a_hist_em", source_role="AGGREGATOR",
@@ -174,7 +183,11 @@ SOURCE_LINEAGE = [
          source_family="baostock", data_domain="STOCK_DAILY",
          interface="query_history_k_data_plus",
          source_role="AGGREGATOR",
-         source_ref="baostock 0.9.4 anonymous login protocol",
+         source_ref="baostock 0.9.40 anonymous login protocol; "
+                    "C22 probe 2026-12-26 PC egress sh.600519 "
+                    "2026-12-14..25 OK 10 rows adjustflag=3 "
+                    "(unadjusted), OHLC exact vs sina 40/40, "
+                    "evidence/c22",
          authorization_status="UNVERIFIED",
          supported_markets=["CN_SH", "CN_SZ"],
          supported_security_types=["STOCK", "INDEX"],
@@ -186,8 +199,14 @@ SOURCE_LINEAGE = [
                 "amount": "UNKNOWN"},
          independence_status="UNKNOWN",
          detail={"probe": "2026-12-18 login error 10002007 "
-                          "connection reset; BLOCKED, low-frequency "
-                          "probe only"}),
+                          "connection reset BLOCKED; C22 "
+                          "2026-12-26 PC egress login/query OK "
+                          "10 rows sh.600519, OHLC exact vs sina "
+                          "40/40, volume exact 10/10, amount "
+                          "sub-CNY diff vs sina integer amount "
+                          "(max 0.50, observation only, units "
+                          "still UNKNOWN); catalog only, not "
+                          "seeded into business DB (C22)"}),
     dict(provider_id="akshare_sina_factor", upstream_source_id="sina",
          source_family="sina", data_domain="ADJUST_FACTOR",
          interface="stock_zh_a_hist_sina:adjust=hfq-factor",
@@ -866,6 +885,63 @@ SOURCE_LINEAGE = [
                          "pairwise independence vs aggregator "
                          "republication not evidenced as "
                          "independent production"}),
+    # C22 Shenwan industry-index lineage (2026-12-26). Industry
+    # classification/constituents have no lineage data_domain
+    # enum yet (INDUSTRY domain would need a migration; 0033 is
+    # owner-deferred and untouched), so only the industry INDEX
+    # daily series is registered, under INDEX_DAILY. Catalog
+    # only: NOT seeded into the business DB and NOT formal
+    # admission (owner decision pending). Eastmoney industry
+    # board probe was push2 rate-limited BLOCKED (never
+    # retried), so no second-source industry sample exists;
+    # classification basis (SW 2021 revision etc.) and
+    # constituent PIT history are UNKNOWN, never backfilled.
+    dict(provider_id="akshare_sw_industry_index",
+         upstream_source_id="shenwan", source_family="shenwan",
+         data_domain="INDEX_DAILY",
+         interface="index_hist_sw",
+         source_role="ORIGINAL_SUPPLIER",
+         source_ref="akshare 1.20.81 -> www.swsresearch.com "
+                    "Shenwan industry index history "
+                    "(index_first_info_sw / index_hist_sw / "
+                    "index_component_sw); C22 probe 2026-12-26 "
+                    "PC egress first-level 31 industries, "
+                    "801030 hist OK 6515 rows, component OK "
+                    "413 rows = first-info constituent count "
+                    "413, evidence/c22",
+         authorization_status="UNVERIFIED",
+         supported_markets=["CN"],
+         supported_security_types=["INDUSTRY_INDEX"],
+         supported_fields=["open", "high", "low", "close",
+                           "volume", "amount"],
+         time_precision="DATE", update_frequency="UNKNOWN",
+         revision_policy="UNKNOWN",
+         semantic_basis="PRICE_INDEX_PUBLISHER",
+         units={"price": "INDEX_POINTS", "volume": "UNKNOWN",
+                "amount": "UNKNOWN"},
+         independence_status="UNKNOWN",
+         detail={"gaps": "authorization UNVERIFIED (no site "
+                         "terms granting systematic collection "
+                         "evidenced; formal admission needs "
+                         "owner approval); revision policy "
+                         "UNKNOWN; classification version and "
+                         "constituent PIT history UNKNOWN "
+                         "(current component list only, never "
+                         "backfilled as historical membership; "
+                         "INDUSTRY lineage domain needs "
+                         "migration, 0033 deferred); volume/"
+                         "amount units undeclared (801030 "
+                         "2026-12-25 volume 41.21646403 / "
+                         "amount 484.08904527 magnitude "
+                         "consistent with 100M scale, "
+                         "observation only); akshare fetch "
+                         "emitted unverified-HTTPS warning for "
+                         "www.swsresearch.com (transport "
+                         "verification gap upstream); no "
+                         "second-source industry sample "
+                         "(eastmoney board push2 rate-limited "
+                         "BLOCKED C22, never retried); "
+                         "pairwise independence not evidenced"}),
 ]
 
 
@@ -1610,6 +1686,79 @@ def compare_commodity_daily_sample(left_rows, right_rows, *,
                 "left_basis": left_basis,
                 "right_basis": right_basis,
                 "basis_status": basis_status,
+                "blockers": blockers})
+    assert out["verified_count"] == 0
+    assert out["formal_use_allowed"] is False
+    return out
+
+
+# --- C22 stock-daily small-sample comparison (pure, no DB) ------------------
+STOCK_OHLC_FIELDS = INDEX_OHLC_FIELDS
+STOCK_PRICE_TOLERANCE = Decimal("0.01")
+STOCK_ADJUSTMENT_BASES = ETF_ADJUSTMENT_BASES
+
+
+def compare_stock_daily_sample(left_rows, right_rows, *,
+                               left_source, right_source,
+                               left_adjustment="UNKNOWN",
+                               right_adjustment="UNKNOWN",
+                               independence_status="UNKNOWN",
+                               price_tolerance=STOCK_PRICE_TOLERANCE,
+                               volume_units_verified=False,
+                               amount_units_verified=False,
+                               volume_amount_rel_tolerance=
+                               Decimal("0.001")) -> dict:
+    """Pure OHLC comparison of two stock-daily samples (C22).
+
+    Same classification contract as compare_index_daily_sample
+    (EXACT only on zero diff; a non-zero difference is never
+    EXACT; volume/amount UNRESOLVED until BOTH sides' units are
+    verified from upstream declarations -- a shares-like
+    magnitude or a rounded-to-100 volume is not a declaration),
+    plus the adjustment-basis gate shared with ETF: unless both
+    sides carry the same known basis, ADJUSTMENT_BASIS_UNVERIFIED
+    (or _MISMATCH for two known unlike bases) blocks any upgrade.
+    Callers state the basis they actually requested (e.g.
+    adjust="" / adjustflag=3 is NONE); an unstated basis stays
+    UNKNOWN and is never labelled NONE. This function never
+    grants VERIFIED and formal_use_allowed is always False:
+    aggregator agreement evidences republication fidelity, not
+    independent production.
+    """
+    for side, basis in (("left", left_adjustment),
+                        ("right", right_adjustment)):
+        if basis not in STOCK_ADJUSTMENT_BASES:
+            raise ValueError(
+                f"{side}_adjustment must be one of "
+                f"{STOCK_ADJUSTMENT_BASES}: {basis!r}")
+    out = compare_index_daily_sample(
+        left_rows, right_rows, left_source=left_source,
+        right_source=right_source,
+        independence_status=independence_status,
+        price_tolerance=price_tolerance,
+        volume_units_verified=volume_units_verified,
+        amount_units_verified=amount_units_verified,
+        volume_amount_rel_tolerance=volume_amount_rel_tolerance)
+    blockers = []
+    if left_adjustment == "UNKNOWN" or \
+            right_adjustment == "UNKNOWN":
+        basis_status = "UNKNOWN"
+        blockers.append("ADJUSTMENT_BASIS_UNVERIFIED")
+    elif left_adjustment != right_adjustment:
+        basis_status = "MISMATCH"
+        blockers.append("ADJUSTMENT_BASIS_MISMATCH")
+    else:
+        basis_status = "COMPARABLE"
+    if independence_status != "INDEPENDENT_EVIDENCED":
+        blockers.append("INDEPENDENCE_UNKNOWN")
+    if not volume_units_verified:
+        blockers.append("VOLUME_UNIT_UNVERIFIED")
+    if not amount_units_verified:
+        blockers.append("AMOUNT_UNIT_UNVERIFIED")
+    out.update({"data_domain": "STOCK_DAILY",
+                "left_adjustment": left_adjustment,
+                "right_adjustment": right_adjustment,
+                "adjustment_basis_status": basis_status,
                 "blockers": blockers})
     assert out["verified_count"] == 0
     assert out["formal_use_allowed"] is False

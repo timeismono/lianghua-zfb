@@ -37,7 +37,7 @@ def _rows(*specs):
 
 
 def test_c20_lineage_catalog_commodity_unknowns():
-    assert len(xs.SOURCE_LINEAGE) == 25  # 18 prior + 3 C20 +4 C21
+    assert len(xs.SOURCE_LINEAGE) == 26  # 18 prior + 3 C20 +4 C21 +1 C22 sw
     recs = _c20()
     assert set(recs) == set(C20_IDS)
     # C20 3 + C21 4 exchange-official records carry COMMODITY.
@@ -85,11 +85,11 @@ def test_c20_lineage_catalog_commodity_unknowns():
 def test_c20_seed_idempotent_and_pair_unknown(db_session_factory):
     with db_session_factory() as db:
         first = xs.seed_source_lineage(db, observed_at=T0)
-        assert first["seeded"] == 25 and first["inserted"] == 25
+        assert first["seeded"] == 26 and first["inserted"] == 26
         second = xs.seed_source_lineage(
             db, observed_at=T0 + timedelta(hours=1))
         assert second["inserted"] == 0
-        assert second["duplicates"] == 25
+        assert second["duplicates"] == 26
         cutoff = T0 + timedelta(hours=2)
         for left, right in (
                 ("akshare_sina_futures_main", "akshare_em_futures"),

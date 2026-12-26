@@ -56,7 +56,7 @@ def test_c18_seed_scope_exactly_three_index_daily(db_session_factory):
     catalog = [r for r in xs.SOURCE_LINEAGE
                if r["data_domain"] == "INDEX_DAILY"]
     assert len(catalog) == 3
-    assert len(xs.SOURCE_LINEAGE) == 25  # 16+2 C19 ETF+3 C20 commodity +4 C21
+    assert len(xs.SOURCE_LINEAGE) == 26  # 16+2 C19 ETF+3 C20 commodity +4 C21 +1 C22 sw
     with db_session_factory() as db:
         outcomes = [xs.register_source_lineage(db, rec, observed_at=T0)
                     for rec in catalog]
