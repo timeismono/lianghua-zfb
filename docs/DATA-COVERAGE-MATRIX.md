@@ -12,13 +12,15 @@ PENDING_ADMISSION，未经 D01 注册来源+异人审核不准入；
 | BSE | VERIFIED_INGESTED（转录一致性审核，所有者为审核人） | 北证公告〔2025〕58号转录 | trading_calendar 365 行（开 242/闭 123） | false |
 | SZSE | VERIFIED_INGESTED（转录一致性审核，所有者为审核人） | 深证会〔2025〕481号转录+官方页核对（C12） | trading_calendar 365 行（开 242/闭 123） | false |
 | HKEX | VERIFIED_INGESTED（转录一致性审核，所有者为审核人，C14） | CT/075/25 转录；官方 PDF ACCESS_DENIED，原件未取得 | trading_calendar 365 行（开 247 含半日市 3/闭 118） | false |
-| SSE | REGISTERED_PENDING（C15，待所有者审核，未自审） | 上证公告〔2025〕45号原件 HTML（sha256 8adf4e5e…3959d，www.sse.com.cn） | 0（未 ingest） | false |
+| SSE | VERIFIED_INGESTED（原件审核，所有者为审核人，C16；method MANUAL_ORIGINAL_DOCUMENT_REVIEW） | 上证公告〔2025〕45号原件 HTML（sha256 8adf4e5e…3959d，www.sse.com.cn） | trading_calendar 365 行（开 242/闭 123） | false |
 | NASDAQ | BLOCKED_SCHEMA | 转录已归档（休市 10+提前收市 2）；D01 schema 白名单不含美市，0033 所有者暂缓 | 未入库 | false |
 | NYSE | BLOCKED_SCHEMA | 转录已归档（休市 10+提前收市 2）；同上 | 未入库 | false |
 
-AUTHORITATIVE_CALENDAR=**UNKNOWN**（SSE 待审+
-美市 schema 阻断+BSE/SZSE/HKEX 源未注册 formal 化，
-任一未解不升级）。
+AUTHORITATIVE_CALENDAR=**UNKNOWN**（SSE/SZSE/BSE/HKEX
+2026 已齐、各 365 行 VERIFIED_INGESTED，但四市场
+snapshot 均 UNKNOWN/PENDING/WARNING、formal 全 false，
+源未注册 formal 化；美市 BLOCKED_SCHEMA、0033 暂缓。
+四市场齐 ≠ 权威 formal，任一未解不升级）。
 
 ## 2. 数据资产（业务库实测口径）
 
@@ -26,7 +28,7 @@ AUTHORITATIVE_CALENDAR=**UNKNOWN**（SSE 待审+
 |---|---|---|
 | 基金档案 | 30,915 只 | 已入库；幸存者偏差未解 |
 | 基金净值 NAV | **308,260 行 / 98 只**（首批，约全市场 0.32%） | available_at NULL/unknown 永不倒填，非 PIT 合格；稳态 200 只/日批次推进中；货币基金/后端收费份额无净值页路径未决 |
-| 历史净值（旧） | **387,768 行 NOT_ACCESSIBLE** | 既不宣称丢失也不宣称可恢复 |
+| 历史净值（旧） | **387,768 行 NOT_ACCESSIBLE** | 既不宣称丢失也不宣称可恢复；2026-12-26 PC Public 只读盘点无候选（C16 §4，未扫全盘） |
 | 持仓 | 268 行（单基金） | 披露日期缺失恒 WARNING |
 | 新闻 | 40 条 / 链接 97 / impacts 0 | 人工标签 0/260，情绪隔离 |
 | 指数/ETF/股票日线 | 0（ETF 占位档案 1） | 工程封存、真实数据未采集 |
@@ -41,8 +43,8 @@ AUTHORITATIVE_CALENDAR=**UNKNOWN**（SSE 待审+
 - **工程**：D01.2/D02-A/B01–B06/C01 技术封存；C02–C13、
   S03–S10 工程层实施（开关默认关）；Docker 必测集 348
   节点（PC PASS @7235fb0，含 C14 HKEX 准入+audit formal 修复）。工程链基本闭环。
-- **数据**：未闭环。NAV 覆盖 98/30,915 只、日历 BSE+SZSE+HKEX
-  准入（formal false）、SSE 缺失、跨源 VERIFIED=0、多域
+- **数据**：未闭环。NAV 覆盖 98/30,915 只、日历 SSE+SZSE+BSE+HKEX
+  准入齐（formal false）、跨源 VERIFIED=0、多域
   0 行/UNKNOWN/MISSING。
 - **研究**：正式研究 BLOCKED；S02.2 否定结论（无因子
   FDR 显著，权重 0）；A03/ML 前置未满足未批准；模型

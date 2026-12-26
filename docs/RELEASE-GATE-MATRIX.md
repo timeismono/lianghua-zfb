@@ -9,7 +9,7 @@
 | DATA_EVIDENCE | PARTIAL | 各域原件/注册来源准入（异人审核）齐备 |
 | HISTORICAL_PIT | PARTIAL | available_at 证据积累；历史永不倒填 |
 | FUND_POLICY | PARTIAL | 逐基金 policy 覆盖扩样（预算批准） |
-| AUTHORITATIVE_CALENDAR | UNKNOWN | SSE 官方原文取得+美市 0033 裁决（暂缓中）；现 BSE/SZSE/HKEX 仅转录一致性 VERIFIED_INGESTED，formal false |
+| AUTHORITATIVE_CALENDAR | UNKNOWN | 四市场源 formal 化单独裁决+美市 0033 裁决（暂缓中）；现 SSE（原件审核）/SZSE/BSE/HKEX 均 VERIFIED_INGESTED 365 行，snapshot UNKNOWN/PENDING、formal false，四市场齐不自动升级 |
 | CROSS_SOURCE_VERIFIED | BLOCKED | 独立第二源谱系证明（现 VERIFIED=0） |
 | FORMAL_RESEARCH | BLOCKED | 上述门禁全解+服务层门禁放行（C01 硬阻断无绕过） |
 | A03_ML | BLOCKED | A02 五项前置逐项验收+所有者批准 |
@@ -24,5 +24,6 @@
   PASS，JUnit 347/0/0/0）。
 - 业务库已升级 0011→0032（备份+隔离恢复验证，开关全关
   部署；重启须三文件 compose）。
-- 失败证据保留（B05 300750、HKEX ACCESS_DENIED、SSE
-  未取得），不删除/放宽/改容差制造通过。
+- 失败证据保留（B05 300750、HKEX ACCESS_DENIED），
+  不删除/放宽/改容差制造通过。SSE 原件已取得并经
+  owner 审核 VERIFIED_INGESTED（C16，formal false）。
