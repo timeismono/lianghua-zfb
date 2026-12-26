@@ -101,3 +101,40 @@ BLOCKED_SCHEMA，0033 暂缓；BSE/SZSE/HKEX 均为转录
 `run-review.ps1` 与五份 JSON 结果（dry-run/register/
 review/rerun/status），哈希见 `SHA256SUMS`。PC 执行目录
 `C:\Users\Public\pfm-hkex-20261226` 原件留存。
+
+## 6. 后续不受阻塞任务：announcement_audit formal 口径修复
+
+- 问题：`announcement_audit()` 以已注册源 id +
+  OFFICIAL_VERIFIED 假设计算 formal，SZSE/HKEX VERIFIED
+  转录（实际 snapshot UNKNOWN/PENDING/formal false）会报
+  true，与 snapshot/PIT 行不一致。
+- 修复（`28c105774f7c88ff2503e1e5bb2b7fc2ba254a18`）：
+  formal 由实际 linked snapshot 逐个经
+  `authority_admission` 判定（源/authority/verification/
+  quality/证据哈希/available_at 全核）；无 snapshot 或
+  转录源 snapshot 恒 false 并给出
+  `formal_admission_reasons` + `ingested_snapshots` 明细；
+  空 raw_payload 的 legacy 行不得凭源名 formal。
+  回归节点
+  `test_announcement_audit_formal_derived_from_actual_snapshot`
+  （HKEX/SZSE 转录 false、无 snapshot false、注册源
+  OFFICIAL_VERIFIED true 正对照、空 payload false；
+  旧代码下该节点实测 FAIL）。Docker 节点 347→348 全同步。
+- 失败史保留：首跑 Docker 348（run
+  20261226140119-949658）因 348 节点拼 host argv 超
+  Windows 命令行上限，`STEP FAILED TO START: required
+  D02-B-C01 tests ... filename or extension is too long`，
+  DOCKER_EXIT=1（业务库未触碰、清理完成）。根因修复
+  （`7235fb09bfbaecf67bb34eade67c2ae0df819d9d`）：节点改经
+  `required_nodes.txt` 文件传入容器 helper
+  `run_required_pytest.py` 读取（与 check_junit 同一文件，
+  空/重复 fail-closed），host argv 不再随节点数增长。
+- 重跑 PC 实机：W1 entry PASS，Docker PG **348 passed**
+  （`required_nodes_from_file=348`，JUnit tests=348
+  failures=0 errors=0 skipped=0，DOCKER_EXIT=0）；
+  manifest SHA256
+  `122fba61e125bc805db60287b3b8802b9f69f47bb1ded29299d56a856fb4e536`，
+  JUnit SHA256
+  `d21fe9dffaef0a0aa6ffde7d4d17ae7d4b0c0aa99bde9d31e5e150c78ae88279`。
+  本修复未部署到运行 api（开关全关、代码未上线），
+  门禁不变。

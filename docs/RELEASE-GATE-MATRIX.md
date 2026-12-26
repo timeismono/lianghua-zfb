@@ -20,7 +20,7 @@
 
 ## 验收证据口径
 
-- Docker 必测集 347 节点（PC PASS @9a141a3，W1 entry
+- Docker 必测集 348 节点（PC PASS @7235fb0，W1 entry
   PASS，JUnit 347/0/0/0）。
 - 业务库已升级 0011→0032（备份+隔离恢复验证，开关全关
   部署；重启须三文件 compose）。

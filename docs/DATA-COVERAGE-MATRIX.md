@@ -39,8 +39,8 @@ AUTHORITATIVE_CALENDAR=**UNKNOWN**（SSE 缺失+
 ## 3. 完成度（四分，不合并、不虚报百分比）
 
 - **工程**：D01.2/D02-A/B01–B06/C01 技术封存；C02–C13、
-  S03–S10 工程层实施（开关默认关）；Docker 必测集 347
-  节点（PC PASS @9a141a3，含 C13/C14 准入执行）。工程链基本闭环。
+  S03–S10 工程层实施（开关默认关）；Docker 必测集 348
+  节点（PC PASS @7235fb0，含 C14 HKEX 准入+audit formal 修复）。工程链基本闭环。
 - **数据**：未闭环。NAV 覆盖 98/30,915 只、日历 BSE+SZSE+HKEX
   准入（formal false）、SSE 缺失、跨源 VERIFIED=0、多域
   0 行/UNKNOWN/MISSING。
