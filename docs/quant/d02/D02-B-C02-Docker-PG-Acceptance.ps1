@@ -1,5 +1,5 @@
 # D02-B-C02 Docker PostgreSQL acceptance (owner PC, PS 5.1)
-# Stage: D02-B-C02 + R1 + R1-P1 + R2a + R2a-R1 + R2a-R1-P1 + R2a-R1-P2 + R2a-R1-P2.1 + R2a-R1-P2.2 + W1 PS5.1 quoting fix + R5 fund policy + C05/C07/C08 audit fix + S10 system acceptance + C06 corp-action evidence + C09 coverage-expansion planning + C10 calendar evidence intake + C11 review separation + C12 SZSE intake/SSE blocked + C13 HKEX intake/stale-lock recovery + C12 SZSE official-URL admission prep + C14 announcement_audit formal-from-snapshot fix (347 prior + 1 audit-formal node = 348 nodes)
+# Stage: D02-B-C02 + R1 + R1-P1 + R2a + R2a-R1 + R2a-R1-P1 + R2a-R1-P2 + R2a-R1-P2.1 + R2a-R1-P2.2 + W1 PS5.1 quoting fix + R5 fund policy + C05/C07/C08 audit fix + S10 system acceptance + C06 corp-action evidence + C09 coverage-expansion planning + C10 calendar evidence intake + C11 review separation + C12 SZSE intake/SSE blocked + C13 HKEX intake/stale-lock recovery + C12 SZSE official-URL admission prep + C14 announcement_audit formal-from-snapshot fix + C17 index cross-source lineage/compare (348 prior + 7 C17 nodes = 355 nodes)
 # DOCKER_POSTGRESQL_GATE=BLOCKED / NOT_RUN until run on the owner PC
 # and the log is returned. Embedded pgserver does NOT substitute:
 # the test image deliberately does not install pgserver, so an
@@ -382,7 +382,7 @@ sys.exit(1 if problems else 0)
 Set-Content -Path (Join-Path $script:HelperDir "check_junit.py") `
   -Encoding ASCII -Value $checkJunitPy
 
-# Required nodes travel by FILE, never by host argv: at 348 nodes
+# Required nodes travel by FILE, never by host argv: at 355 nodes
 # the docker-run command line exceeded the Windows CreateProcess
 # limit ("filename or extension is too long", 2026-12-26 run
 # 20261226140119-949658, failure retained). The helper reads the
@@ -823,7 +823,14 @@ $script:RequiredNodes = @(
   "tests/test_quant2_c11_review_separation.py::test_c11_case_and_whitespace_variants_blocked",
   "tests/test_quant2_c11_review_separation.py::test_c11_missing_or_invalid_submitted_by_blocked",
   "tests/test_quant2_c11_review_separation.py::test_c11_invalid_reviewer_blocked",
-  "tests/test_quant2_c11_review_separation.py::test_c11_distinct_reviewer_may_decide"
+  "tests/test_quant2_c11_review_separation.py::test_c11_distinct_reviewer_may_decide",
+  "tests/test_quant2_c17_index_cross_source.py::test_c17_lineage_catalog_index_daily_unknowns",
+  "tests/test_quant2_c17_index_cross_source.py::test_c17_seed_idempotent_and_pairs_unknown",
+  "tests/test_quant2_c17_index_cross_source.py::test_c17_compare_exact_within_conflict_missing",
+  "tests/test_quant2_c17_index_cross_source.py::test_c17_compare_missing_only_unresolved",
+  "tests/test_quant2_c17_index_cross_source.py::test_c17_volume_amount_unresolved_until_units_verified",
+  "tests/test_quant2_c17_index_cross_source.py::test_c17_agreement_never_verified_even_if_claimed_evidenced",
+  "tests/test_quant2_c17_index_cross_source.py::test_c17_compare_input_contracts_fail_closed"
 )
 $script:NodesFile = Join-Path $script:HelperDir "required_nodes.txt"
 Set-Content -Path $script:NodesFile -Encoding ASCII `
@@ -1369,7 +1376,7 @@ try {
     -SimpleMatch "D02BC01_PG_TEST_URL"
   Assert-True ($null -ne $hitC01) `
     "C01 test file reads D02BC01_PG_TEST_URL"
-  Assert-True (@($script:RequiredNodes).Count -eq 348) "exactly 348 required D02-B-C02 nodes (347 prior + 1 C14 announcement_audit formal-from-snapshot)"
+  Assert-True (@($script:RequiredNodes).Count -eq 355) "exactly 355 required D02-B-C02 nodes (348 prior + 7 C17 index cross-source)"
   $dockerVer = Invoke-Native "docker version" "docker" @(
     "version", "--format", "{{.Server.Version}}")
   $script:DockerOk = $true

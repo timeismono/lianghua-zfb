@@ -109,10 +109,34 @@ SOURCE_INTERFACES = {
                      "fields": "date/open/high/low/close/volume",
                      "volume_unit": "UNKNOWN", "amount_unit": "UNKNOWN",
                      "upstream_authorisation": "UNVERIFIED"},
+    # C17: lineage provider_id for the same sina interface in the
+    # INDEX_DAILY domain (cross_source_service.SOURCE_LINEAGE).
+    "akshare_sina_index": {"interface": "index_zh_daily_sina",
+                           "provider": "sina",
+                           "fields": "date/open/high/low/close/volume",
+                           "volume_unit": "UNKNOWN",
+                           "amount_unit": "UNKNOWN",
+                           "upstream_authorisation": "UNVERIFIED"},
     "akshare_em": {"interface": "index_zh_hist_em", "provider": "em",
                    "fields": "日期/开盘/收盘/最高/最低/成交量/成交额/涨跌幅",
                    "volume_unit": "UNKNOWN", "amount_unit": "UNKNOWN",
                    "upstream_authorisation": "UNVERIFIED"},
+    # C17 publisher-site candidates: registered for lineage /
+    # small-sample comparison only. No collection wiring, no
+    # priority row, formal admission needs owner approval; units
+    # undeclared upstream stay UNKNOWN (magnitude != declaration).
+    "akshare_csindex": {"interface": "index_hist_csindex",
+                        "provider": "csindex",
+                        "fields": "日期/开盘/最高/最低/收盘/涨跌/涨跌幅/"
+                                  "成交量/成交金额",
+                        "volume_unit": "UNKNOWN",
+                        "amount_unit": "UNKNOWN",
+                        "upstream_authorisation": "UNVERIFIED"},
+    "akshare_cni": {"interface": "index_hist_cni", "provider": "cni",
+                    "fields": "日期/开盘价/最高价/最低价/收盘价/涨跌幅/"
+                              "成交量/成交额",
+                    "volume_unit": "UNKNOWN", "amount_unit": "UNKNOWN",
+                    "upstream_authorisation": "UNVERIFIED"},
 }
 
 # Provider label != independent upstream. Two labels fed by the same
@@ -121,6 +145,7 @@ SOURCE_INTERFACES = {
 # never count as dual-source agreement (R1.1 P1-01).
 SOURCE_UPSTREAMS = {
     "akshare_sina": "sina", "sina": "sina",
+    "akshare_sina_index": "sina",
     "akshare_em": "eastmoney", "em": "eastmoney",
     "eastmoney": "eastmoney",
     "akshare_csindex": "csindex", "csindex": "csindex",

@@ -1,0 +1,404 @@
+{
+ "stage": "C17 index-daily cross-source small sample",
+ "observed_window_utc": [
+  "2026-12-26T07:10:09.853411+00:00",
+  "2026-12-26T07:10:38.108589+00:00"
+ ],
+ "akshare_version": "1.20.81",
+ "probe_protocol": "VM egress; 6 calls total (sina x3, csindex x2, cni x1), >=3.5s apart, fail-stop, no retry; all OK, no rate-limit signal",
+ "calls": [
+  {
+   "source": "akshare_sina_index",
+   "code": "000300",
+   "observed_at": "2026-12-26T07:10:09.853438+00:00",
+   "status": "OK",
+   "row_count": 6060,
+   "columns": [
+    "date",
+    "open",
+    "high",
+    "low",
+    "close",
+    "volume"
+   ],
+   "csv_sha256": "c4c5416f13003bbb8ea450134ceae2b21723002a131fcc82e228630797330e3c"
+  },
+  {
+   "source": "akshare_csindex",
+   "code": "000300",
+   "observed_at": "2026-12-26T07:10:16.707138+00:00",
+   "status": "OK",
+   "row_count": 78,
+   "columns": [
+    "日期",
+    "指数代码",
+    "指数中文全称",
+    "指数中文简称",
+    "指数英文全称",
+    "指数英文简称",
+    "开盘",
+    "最高",
+    "最低",
+    "收盘",
+    "涨跌",
+    "涨跌幅",
+    "成交量",
+    "成交金额",
+    "样本数量",
+    "滚动市盈率"
+   ],
+   "csv_sha256": "1a514f0ec803367020d6e8341670a4422cb254a699c2c18ab57bc270f4fffecf"
+  },
+  {
+   "source": "akshare_sina_index",
+   "code": "399001",
+   "observed_at": "2026-12-26T07:10:22.234366+00:00",
+   "status": "OK",
+   "row_count": 8701,
+   "columns": [
+    "date",
+    "open",
+    "high",
+    "low",
+    "close",
+    "volume"
+   ],
+   "csv_sha256": "c7ba1de83621da39a701e510cff70e8b02e7c29f255ff00a9589f2ec4f2843d7"
+  },
+  {
+   "source": "akshare_cni",
+   "code": "399001",
+   "observed_at": "2026-12-26T07:10:27.512718+00:00",
+   "status": "OK",
+   "row_count": 78,
+   "columns": [
+    "日期",
+    "开盘价",
+    "最高价",
+    "最低价",
+    "收盘价",
+    "涨跌幅",
+    "成交量",
+    "成交额"
+   ],
+   "csv_sha256": "68cfed16aedf991c81453a83e486afed98a5cf809c5232f5421413b77dd94148"
+  },
+  {
+   "source": "akshare_sina_index",
+   "code": "000905",
+   "observed_at": "2026-12-26T07:10:32.019278+00:00",
+   "status": "OK",
+   "row_count": 5339,
+   "columns": [
+    "date",
+    "open",
+    "high",
+    "low",
+    "close",
+    "volume"
+   ],
+   "csv_sha256": "fd4c3ce71786a023a547a116ca16305abc1b2e2199eebbc1266e218095f73b84"
+  },
+  {
+   "source": "akshare_csindex",
+   "code": "000905",
+   "observed_at": "2026-12-26T07:10:36.843911+00:00",
+   "status": "OK",
+   "row_count": 78,
+   "columns": [
+    "日期",
+    "指数代码",
+    "指数中文全称",
+    "指数中文简称",
+    "指数英文全称",
+    "指数英文简称",
+    "开盘",
+    "最高",
+    "最低",
+    "收盘",
+    "涨跌",
+    "涨跌幅",
+    "成交量",
+    "成交金额",
+    "样本数量",
+    "滚动市盈率"
+   ],
+   "csv_sha256": "e8d9d4740737d4f65be243a179280f6cf262a0c83c808574b15473470d3f1b48"
+  }
+ ],
+ "pairs": [
+  {
+   "index_id": "CSI:000300",
+   "left_source": "akshare_sina_index",
+   "right_source": "akshare_csindex",
+   "window_common_dates": [
+    "2026-09-28",
+    "2026-12-25"
+   ],
+   "common_days": 60,
+   "left_observed_at": "2026-12-26T07:10:09.853438+00:00",
+   "right_observed_at": "2026-12-26T07:10:16.707138+00:00",
+   "available_at_basis": "FIRST_OBSERVED (observation time; never backfilled)",
+   "comparison": {
+    "scope": "OHLC_ONLY",
+    "price_tolerance": "0.01",
+    "independence_status": "UNKNOWN",
+    "fields": {
+     "open": {
+      "counts": {
+       "EXACT": 8,
+       "WITHIN_TOLERANCE": 52,
+       "CONFLICT": 0,
+       "MISSING": 0
+      },
+      "max_abs_diff": "0.005",
+      "conflict_dates": [],
+      "missing_dates": []
+     },
+     "high": {
+      "counts": {
+       "EXACT": 7,
+       "WITHIN_TOLERANCE": 53,
+       "CONFLICT": 0,
+       "MISSING": 0
+      },
+      "max_abs_diff": "0.005",
+      "conflict_dates": [],
+      "missing_dates": []
+     },
+     "low": {
+      "counts": {
+       "EXACT": 8,
+       "WITHIN_TOLERANCE": 52,
+       "CONFLICT": 0,
+       "MISSING": 0
+      },
+      "max_abs_diff": "0.005",
+      "conflict_dates": [],
+      "missing_dates": []
+     },
+     "close": {
+      "counts": {
+       "EXACT": 7,
+       "WITHIN_TOLERANCE": 53,
+       "CONFLICT": 0,
+       "MISSING": 0
+      },
+      "max_abs_diff": "0.005",
+      "conflict_dates": [],
+      "missing_dates": []
+     }
+    },
+    "volume_amount": {
+     "volume": {
+      "status": "UNRESOLVED",
+      "reason": "units not verified from upstream declarations; not compared",
+      "compared": 0
+     },
+     "amount": {
+      "status": "UNRESOLVED",
+      "reason": "units not verified from upstream declarations; not compared",
+      "compared": 0
+     }
+    },
+    "result_status": "PENDING_VERIFICATION",
+    "verified_count": 0,
+    "formal_use_allowed": false,
+    "missing_left_dates": [],
+    "missing_right_dates": []
+   },
+   "unit_magnitude_observations": {
+    "volume_exact_equal_days": 60,
+    "sina_volume_over_other_volume_min": "1",
+    "sina_volume_over_other_volume_max": "1",
+    "other_amount_times_1e8_over_sina_volume_min": "20.62849308807947141097541523",
+    "other_amount_times_1e8_over_sina_volume_max": "29.29957493578606375264000892",
+    "note": "magnitude consistency only; upstream declares no unit, so volume/amount stay UNKNOWN and UNRESOLVED (not compared)"
+   }
+  },
+  {
+   "index_id": "SZSE:399001",
+   "left_source": "akshare_sina_index",
+   "right_source": "akshare_cni",
+   "window_common_dates": [
+    "2026-09-28",
+    "2026-12-25"
+   ],
+   "common_days": 60,
+   "left_observed_at": "2026-12-26T07:10:22.234366+00:00",
+   "right_observed_at": "2026-12-26T07:10:27.512718+00:00",
+   "available_at_basis": "FIRST_OBSERVED (observation time; never backfilled)",
+   "comparison": {
+    "scope": "OHLC_ONLY",
+    "price_tolerance": "0.01",
+    "independence_status": "UNKNOWN",
+    "fields": {
+     "open": {
+      "counts": {
+       "EXACT": 8,
+       "WITHIN_TOLERANCE": 52,
+       "CONFLICT": 0,
+       "MISSING": 0
+      },
+      "max_abs_diff": "0.0008",
+      "conflict_dates": [],
+      "missing_dates": []
+     },
+     "high": {
+      "counts": {
+       "EXACT": 4,
+       "WITHIN_TOLERANCE": 56,
+       "CONFLICT": 0,
+       "MISSING": 0
+      },
+      "max_abs_diff": "0.0009",
+      "conflict_dates": [],
+      "missing_dates": []
+     },
+     "low": {
+      "counts": {
+       "EXACT": 4,
+       "WITHIN_TOLERANCE": 56,
+       "CONFLICT": 0,
+       "MISSING": 0
+      },
+      "max_abs_diff": "0.0009",
+      "conflict_dates": [],
+      "missing_dates": []
+     },
+     "close": {
+      "counts": {
+       "EXACT": 4,
+       "WITHIN_TOLERANCE": 56,
+       "CONFLICT": 0,
+       "MISSING": 0
+      },
+      "max_abs_diff": "0.0009",
+      "conflict_dates": [],
+      "missing_dates": []
+     }
+    },
+    "volume_amount": {
+     "volume": {
+      "status": "UNRESOLVED",
+      "reason": "units not verified from upstream declarations; not compared",
+      "compared": 0
+     },
+     "amount": {
+      "status": "UNRESOLVED",
+      "reason": "units not verified from upstream declarations; not compared",
+      "compared": 0
+     }
+    },
+    "result_status": "PENDING_VERIFICATION",
+    "verified_count": 0,
+    "formal_use_allowed": false,
+    "missing_left_dates": [],
+    "missing_right_dates": []
+   },
+   "unit_magnitude_observations": {
+    "volume_exact_equal_days": 0,
+    "sina_volume_over_other_volume_min": "2870071.411632329606644860638",
+    "sina_volume_over_other_volume_max": "3622643.785525084608473416413",
+    "other_amount_times_1e8_over_sina_volume_min": "5.948370193259601641693813249",
+    "other_amount_times_1e8_over_sina_volume_max": "9.279798710940170256715110275",
+    "note": "magnitude consistency only; upstream declares no unit, so volume/amount stay UNKNOWN and UNRESOLVED (not compared)"
+   }
+  },
+  {
+   "index_id": "CSI:000905",
+   "left_source": "akshare_sina_index",
+   "right_source": "akshare_csindex",
+   "window_common_dates": [
+    "2026-09-28",
+    "2026-12-25"
+   ],
+   "common_days": 60,
+   "left_observed_at": "2026-12-26T07:10:32.019278+00:00",
+   "right_observed_at": "2026-12-26T07:10:36.843911+00:00",
+   "available_at_basis": "FIRST_OBSERVED (observation time; never backfilled)",
+   "comparison": {
+    "scope": "OHLC_ONLY",
+    "price_tolerance": "0.01",
+    "independence_status": "UNKNOWN",
+    "fields": {
+     "open": {
+      "counts": {
+       "EXACT": 4,
+       "WITHIN_TOLERANCE": 56,
+       "CONFLICT": 0,
+       "MISSING": 0
+      },
+      "max_abs_diff": "0.005",
+      "conflict_dates": [],
+      "missing_dates": []
+     },
+     "high": {
+      "counts": {
+       "EXACT": 4,
+       "WITHIN_TOLERANCE": 56,
+       "CONFLICT": 0,
+       "MISSING": 0
+      },
+      "max_abs_diff": "0.005",
+      "conflict_dates": [],
+      "missing_dates": []
+     },
+     "low": {
+      "counts": {
+       "EXACT": 6,
+       "WITHIN_TOLERANCE": 54,
+       "CONFLICT": 0,
+       "MISSING": 0
+      },
+      "max_abs_diff": "0.005",
+      "conflict_dates": [],
+      "missing_dates": []
+     },
+     "close": {
+      "counts": {
+       "EXACT": 7,
+       "WITHIN_TOLERANCE": 53,
+       "CONFLICT": 0,
+       "MISSING": 0
+      },
+      "max_abs_diff": "0.005",
+      "conflict_dates": [],
+      "missing_dates": []
+     }
+    },
+    "volume_amount": {
+     "volume": {
+      "status": "UNRESOLVED",
+      "reason": "units not verified from upstream declarations; not compared",
+      "compared": 0
+     },
+     "amount": {
+      "status": "UNRESOLVED",
+      "reason": "units not verified from upstream declarations; not compared",
+      "compared": 0
+     }
+    },
+    "result_status": "PENDING_VERIFICATION",
+    "verified_count": 0,
+    "formal_use_allowed": false,
+    "missing_left_dates": [],
+    "missing_right_dates": []
+   },
+   "unit_magnitude_observations": {
+    "volume_exact_equal_days": 60,
+    "sina_volume_over_other_volume_min": "1",
+    "sina_volume_over_other_volume_max": "1",
+    "other_amount_times_1e8_over_sina_volume_min": "15.99615136871023999500895325",
+    "other_amount_times_1e8_over_sina_volume_max": "22.89404999874832688588522850",
+    "note": "magnitude consistency only; upstream declares no unit, so volume/amount stay UNKNOWN and UNRESOLVED (not compared)"
+   }
+  }
+ ],
+ "verdict": {
+  "verified_count": 0,
+  "result_status": "PENDING_VERIFICATION",
+  "formal_use_allowed": false,
+  "reason": "independence UNKNOWN (sina production chain not evidenced), authorization UNVERIFIED all sides, revision policy UNKNOWN, volume/amount units undeclared; numeric agreement alone never grants VERIFIED"
+ }
+}

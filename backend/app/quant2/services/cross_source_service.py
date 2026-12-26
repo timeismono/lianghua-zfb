@@ -380,6 +380,99 @@ SOURCE_LINEAGE = [
                                  "low-frequency retries failed",
                  "gaps": "no successful observation; terms and "
                          "revision policy UNKNOWN"}),
+    # C17 index-daily lineage (2026-12-26 small sample). csindex/cni
+    # are the index publishers' own sites reached via AKShare, sina
+    # republishes; distinct upstreams are NOT evidenced independence:
+    # sina's production chain (whether it republishes publisher or
+    # exchange feeds) is not evidenced, every authorization is
+    # UNVERIFIED, revision policies are UNKNOWN, and volume/amount
+    # units are undeclared upstream (magnitude observations in
+    # evidence/c17 are not unit declarations). Numeric agreement
+    # therefore stays PENDING_VERIFICATION, VERIFIED stays 0.
+    dict(provider_id="akshare_sina_index",
+         upstream_source_id="sina", source_family="sina",
+         data_domain="INDEX_DAILY",
+         interface="index_zh_daily_sina", source_role="AGGREGATOR",
+         source_ref="akshare 1.20.81 -> sina finance index history; "
+                    "C17 probe 2026-12-26 sh000300/sz399001/"
+                    "sh000905 OK, evidence/c17",
+         authorization_status="UNVERIFIED",
+         supported_markets=["CN_SH", "CN_SZ", "CN"],
+         supported_security_types=["INDEX"],
+         supported_fields=["open", "high", "low", "close",
+                           "volume"],
+         time_precision="DATE", update_frequency="UNKNOWN",
+         revision_policy="UNKNOWN",
+         semantic_basis="PRICE_INDEX_REPUBLISHED",
+         units={"price": "INDEX_POINTS", "volume": "UNKNOWN",
+                "amount": "UNKNOWN"},
+         independence_status="UNKNOWN",
+         detail={"gaps": "production chain vs publisher/exchange "
+                         "feed not evidenced; authorization "
+                         "UNVERIFIED; revision policy UNKNOWN; "
+                         "volume unit undeclared (numeric scale "
+                         "equals csindex volume 60/60d x2 in C17, "
+                         "magnitude only, not a unit declaration); "
+                         "no amount field"}),
+    dict(provider_id="akshare_csindex",
+         upstream_source_id="csindex", source_family="csindex",
+         data_domain="INDEX_DAILY",
+         interface="index_hist_csindex", source_role="OFFICIAL",
+         source_ref="akshare 1.20.81 -> csindex.com.cn "
+                    "index-perf (CSI publisher site); C17 probe "
+                    "2026-12-26 000300/000905 OK, evidence/c17",
+         authorization_status="UNVERIFIED",
+         supported_markets=["CN"],
+         supported_security_types=["INDEX"],
+         supported_fields=["open", "high", "low", "close",
+                           "change", "change_pct", "volume",
+                           "amount"],
+         time_precision="DATE", update_frequency="UNKNOWN",
+         revision_policy="UNKNOWN",
+         semantic_basis="PRICE_INDEX_PUBLISHER",
+         units={"price": "INDEX_POINTS", "volume": "UNKNOWN",
+                "amount": "UNKNOWN", "change_pct": "UNKNOWN"},
+         independence_status="UNKNOWN",
+         detail={"gaps": "site terms / index licence for "
+                         "systematic collection not evidenced "
+                         "(formal admission needs owner approval); "
+                         "revision policy UNKNOWN; volume/amount/"
+                         "change_pct units undeclared upstream "
+                         "(C17 magnitude: amount consistent with "
+                         "CNY 100M scale, change_pct consistent "
+                         "with percent; observations, not "
+                         "declarations); pairwise independence vs "
+                         "sina republication chain not evidenced"}),
+    dict(provider_id="akshare_cni",
+         upstream_source_id="cni", source_family="cni",
+         data_domain="INDEX_DAILY",
+         interface="index_hist_cni", source_role="OFFICIAL",
+         source_ref="akshare 1.20.81 -> cnindex.com.cn "
+                    "getIndexDailyDataWithDataFormat (CNI "
+                    "publisher site); C17 probe 2026-12-26 "
+                    "399001 OK, evidence/c17",
+         authorization_status="UNVERIFIED",
+         supported_markets=["CN_SZ", "CN"],
+         supported_security_types=["INDEX"],
+         supported_fields=["open", "high", "low", "close",
+                           "change_pct", "volume", "amount"],
+         time_precision="DATE", update_frequency="UNKNOWN",
+         revision_policy="UNKNOWN",
+         semantic_basis="PRICE_INDEX_PUBLISHER",
+         units={"price": "INDEX_POINTS", "volume": "UNKNOWN",
+                "amount": "UNKNOWN", "change_pct": "UNKNOWN"},
+         independence_status="UNKNOWN",
+         detail={"gaps": "site terms / index licence not "
+                         "evidenced (formal admission needs owner "
+                         "approval); revision policy UNKNOWN; "
+                         "volume/amount units undeclared and C17 "
+                         "volume scale is not a constant multiple "
+                         "of sina volume (ratio 3.4-3.6M varying), "
+                         "so the quantity itself is UNRESOLVED; "
+                         "akshare source divides change_pct by "
+                         "100 (fraction form, library transform, "
+                         "not upstream declaration); pairwise "
+                         "independence vs sina not evidenced"}),
 ]
 
 
@@ -804,6 +897,138 @@ def _class_for_verdict(verdict):
             "WITHIN_TOLERANCE": "WITHIN_TOLERANCE_DIFFERENCE",
             "CONFLICT": "NUMERIC_CONFLICT",
             "MISSING": "MISSING_DATA"}.get(verdict)
+
+
+# --- C17 index-daily small-sample comparison (pure, no DB) -------------------
+INDEX_OHLC_FIELDS = ("open", "high", "low", "close")
+INDEX_PRICE_TOLERANCE = Decimal("0.01")
+
+
+def _index_rows_by_date(rows, side):
+    out = {}
+    for r in rows:
+        raw = r.get("trade_date") if isinstance(r, dict) else None
+        if raw is None:
+            raise ValueError(f"{side} row missing trade_date")
+        d = raw if isinstance(raw, date) else date.fromisoformat(
+            str(raw)[:10])
+        if d in out:
+            raise ValueError(f"{side} duplicate trade_date {d}")
+        out[d] = r
+    return out
+
+
+def compare_index_daily_sample(left_rows, right_rows, *,
+                               left_source, right_source,
+                               independence_status="UNKNOWN",
+                               price_tolerance=INDEX_PRICE_TOLERANCE,
+                               volume_units_verified=False,
+                               amount_units_verified=False,
+                               volume_amount_rel_tolerance=
+                               Decimal("0.001")) -> dict:
+    """Pure OHLC comparison of two index-daily samples (C17).
+
+    Rows are dicts with trade_date + open/high/low/close (volume /
+    amount optional). Classification per field per union date:
+    EXACT (diff == 0 only; a non-zero difference is never EXACT),
+    WITHIN_TOLERANCE (0 < diff <= price_tolerance), CONFLICT,
+    MISSING (date or value absent on one side). Volume/amount are
+    UNRESOLVED unless BOTH sides' units are verified by the caller
+    from upstream declarations -- magnitude similarity is not a
+    unit declaration, so unverified units never compare, however
+    equal the numbers look.
+
+    This function never grants VERIFIED: it binds no lineage
+    versions and checks no authorization, so even an
+    INDEPENDENT_EVIDENCED claim passed in caps at
+    PENDING_VERIFICATION (the DB-bound B05 path is the only route
+    to VERIFIED_*). formal_use_allowed is always False.
+    """
+    tol = _finite(price_tolerance)
+    if tol is None or tol <= 0:
+        raise ValueError("price_tolerance must be a positive number")
+    rel = _finite(volume_amount_rel_tolerance)
+    if rel is None or rel < 0:
+        raise ValueError("volume_amount_rel_tolerance must be >= 0")
+    left = _index_rows_by_date(left_rows, "left")
+    right = _index_rows_by_date(right_rows, "right")
+    dates = sorted(set(left) | set(right))
+    fields = {}
+    for f in INDEX_OHLC_FIELDS:
+        counts = {"EXACT": 0, "WITHIN_TOLERANCE": 0, "CONFLICT": 0,
+                  "MISSING": 0}
+        max_diff = None
+        conflict_dates, missing_dates = [], []
+        for d in dates:
+            lv = _finite(left[d].get(f)) if d in left else None
+            rv = _finite(right[d].get(f)) if d in right else None
+            verdict, diff = _field_verdict(lv, rv, tolerance_abs=tol)
+            key = {"WITHIN_TOLERANCE": "WITHIN_TOLERANCE"}.get(
+                verdict, verdict)
+            counts[key] += 1
+            if diff is not None and (max_diff is None
+                                     or diff > max_diff):
+                max_diff = diff
+            if verdict == "CONFLICT":
+                conflict_dates.append(d.isoformat())
+            if verdict == "MISSING":
+                missing_dates.append(d.isoformat())
+        fields[f] = {"counts": counts,
+                     "max_abs_diff": _s(max_diff),
+                     "conflict_dates": conflict_dates,
+                     "missing_dates": missing_dates}
+    unresolved = {}
+    for f, verified in (("volume", volume_units_verified),
+                        ("amount", amount_units_verified)):
+        if not verified:
+            unresolved[f] = {"status": "UNRESOLVED",
+                             "reason": "units not verified from "
+                                       "upstream declarations; "
+                                       "not compared",
+                             "compared": 0}
+            continue
+        counts = {"EXACT": 0, "WITHIN_TOLERANCE": 0, "CONFLICT": 0,
+                  "MISSING": 0}
+        for d in dates:
+            lv = _finite(left[d].get(f)) if d in left else None
+            rv = _finite(right[d].get(f)) if d in right else None
+            if lv is None or rv is None:
+                counts["MISSING"] += 1
+            elif lv == rv:
+                counts["EXACT"] += 1
+            elif max(abs(lv), abs(rv)) > 0 and \
+                    abs(lv - rv) / max(abs(lv), abs(rv)) <= rel:
+                counts["WITHIN_TOLERANCE"] += 1
+            else:
+                counts["CONFLICT"] += 1
+        unresolved[f] = {"status": "COMPARED", "counts": counts,
+                         "compared": sum(counts.values())}
+    ohlc_conflict = any(fields[f]["counts"]["CONFLICT"]
+                        for f in INDEX_OHLC_FIELDS)
+    ohlc_missing = any(fields[f]["counts"]["MISSING"]
+                       for f in INDEX_OHLC_FIELDS)
+    if ohlc_conflict:
+        result = "CONFLICTED"
+    elif ohlc_missing or not dates:
+        result = "UNRESOLVED"
+    else:
+        # Agreement + UNKNOWN (or even claimed-evidenced)
+        # independence: pure function grants no VERIFIED.
+        result = "PENDING_VERIFICATION"
+    return {"left_source": left_source, "right_source": right_source,
+            "data_domain": "INDEX_DAILY", "scope": "OHLC_ONLY",
+            "price_tolerance": _s(tol),
+            "independence_status": independence_status,
+            "dates": [d.isoformat() for d in dates],
+            "common_dates": [d.isoformat() for d in dates
+                             if d in left and d in right],
+            "missing_left_dates": [d.isoformat() for d in dates
+                                   if d not in left],
+            "missing_right_dates": [d.isoformat() for d in dates
+                                    if d not in right],
+            "fields": fields, "volume_amount": unresolved,
+            "result_status": result, "verified_count": 0,
+            "formal_use_allowed": False}
 
 
 # --- 3. complete bound-record manifest (D02-B05-R2) ---------------------------
