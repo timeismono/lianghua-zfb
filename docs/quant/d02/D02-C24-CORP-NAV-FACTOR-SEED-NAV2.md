@@ -32,9 +32,17 @@ alembic=0032_quant2_c09_cov，sync_running=0 才写（21:10 NAV
 永不独立。seed 后六对独立性复核（公司行为三对 + 净值三对）
 UNKNOWN、独立源数 NULL。
 
-执行结果：见归档提交与
-`evidence/c24-corp-nav-factor-lineage-seed/EXECUTION-RECORD.md`
-（dry-run/seed/幂等复跑/status 四步、计数前后、23 开关复核）。
+执行结果（2026-12-27 02:14 Asia/Shanghai）：dry-run
+`DRY_RUN_WOULD_SEED`（16→16）→ seed **`SEEDED`**（七条
+INSERTED v1，lineage 16→23，available_at=
+2026-12-26T18:14:19.812568+00:00 FIRST_OBSERVED/B）→
+seed 再跑 `ALREADY_SEEDED_IDEMPOTENT`（七条 DUPLICATE）→
+status 复核六对 UNKNOWN/独立源数 NULL。四步 exit 0，
+运行 api 未重启（StartedAt 全程不变）、23 开关全 false、
+health ok、quant2 404；funds 30915/nav 773175（262 只）/
+holdings 268/news 40/links 97/impacts 0/calendar 1460/
+index_daily 0/etf_daily 0 不变。详见
+`evidence/c24-corp-nav-factor-lineage-seed/EXECUTION-RECORD.md`。
 
 ## 2. 下一域：净值第二源扩样（易方达官网 vs 东财）
 
@@ -89,5 +97,18 @@ AUTHORITATIVE_CALENDAR=UNKNOWN、正式研究/A03/live BLOCKED
 
 ## 5. PC Docker 验收
 
-见归档提交与 EXECUTION-RECORD（候选 SHA、W1、Docker 节点数、
-manifest/JUnit SHA256、独立 clone 路径）。
+候选 3b9f415f41e3c2f37358022570a4aac9ff55cb3f，PC 独立
+clone C:\Users\Public\lianghua-c24-20261227（业务 Compose
+目录未 checkout、运行 api 未重启）：W1 entry PASS，
+Docker 全量 **396 passed**（JUnit tests=396 failures=0
+errors=0 skipped=0），
+D02BC02_DOCKER_POSTGRESQL_ACCEPTANCE_PASS，exit 0。
+manifest_sha256=
+d5d50e10f9a0ff81e4194f9b97394522b891d45ad65698a0f2ac3458ab9d8760，
+junit_sha256=
+c9960c11e41bea2922b954b5bdbcadb4ca47df4b555aa00c09d638b7b1c379d6，
+验收日志在 PC AppData\Local\lianghua-d02bc02\
+20261227020102-916421\acceptance.log。保留失败：首轮 W1
+以 CRLF 工作区哈希作期望值被 LF 哈希门禁拒绝（exit 1，
+修正期望值后复跑 PASS）；净值探针初版 UTC 日期错位假冲突
+179/180（见 §2）。

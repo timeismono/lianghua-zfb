@@ -1,0 +1,607 @@
+{
+  "mode": "seed",
+  "db": "private_fund_manager",
+  "user": "pfm",
+  "alembic": "0032_quant2_c09_cov",
+  "counts_before": {
+    "lineage_total": 16,
+    "funds": 30915,
+    "nav": 773175,
+    "nav_funds": 262,
+    "holdings_q2": 268,
+    "news": 40,
+    "links": 97,
+    "impacts": 0,
+    "announcements": 4,
+    "reviews": 4,
+    "snapshots": 4,
+    "trading_calendar": 1460,
+    "index_daily": 0,
+    "etf_daily": 0,
+    "sync_running": 0
+  },
+  "lineage_before": [
+    {
+      "id": "e8dd73e3-6137-4616-8199-510266673105",
+      "provider_id": "akshare_cni",
+      "data_domain": "INDEX_DAILY",
+      "version": "v1",
+      "authorization_status": "UNVERIFIED",
+      "independence_status": "UNKNOWN",
+      "basis_level": "B",
+      "available_at": "2026-12-26T11:31:37.926078+00:00",
+      "available_at_basis": "FIRST_OBSERVED",
+      "raw_payload_hash": "c09b822609f9a1eb47ab112da0679953e85a8e161ec68b20e3e05a3987601c52"
+    },
+    {
+      "id": "d7ed802c-544e-4aaa-b502-7d809e66834a",
+      "provider_id": "akshare_csindex",
+      "data_domain": "INDEX_DAILY",
+      "version": "v1",
+      "authorization_status": "UNVERIFIED",
+      "independence_status": "UNKNOWN",
+      "basis_level": "B",
+      "available_at": "2026-12-26T11:31:37.926078+00:00",
+      "available_at_basis": "FIRST_OBSERVED",
+      "raw_payload_hash": "6813ba13a96d186a8ea176603a1de730f4cdd75570303ebbc016d7d84ba1733d"
+    },
+    {
+      "id": "ca25e089-cf54-4098-b64f-1143953f3048",
+      "provider_id": "akshare_czce_daily",
+      "data_domain": "COMMODITY",
+      "version": "v1",
+      "authorization_status": "UNVERIFIED",
+      "independence_status": "UNKNOWN",
+      "basis_level": "B",
+      "available_at": "2026-12-26T16:55:03.353931+00:00",
+      "available_at_basis": "FIRST_OBSERVED",
+      "raw_payload_hash": "d5901686000bf9ebd3501e669c5a93b62e80a4ca6ecb00ea0b63408f5da21215"
+    },
+    {
+      "id": "469e23a2-f5e3-4589-b4d7-06bce6f064b8",
+      "provider_id": "akshare_dce_daily",
+      "data_domain": "COMMODITY",
+      "version": "v1",
+      "authorization_status": "UNVERIFIED",
+      "independence_status": "UNKNOWN",
+      "basis_level": "B",
+      "available_at": "2026-12-26T16:55:03.353931+00:00",
+      "available_at_basis": "FIRST_OBSERVED",
+      "raw_payload_hash": "62148891746c86ae3722b64ef97b7397228ea1138dd900757b430ff6a6d8a863"
+    },
+    {
+      "id": "8c6806aa-b2ed-48bf-99ee-10ef67774318",
+      "provider_id": "akshare_em_etf",
+      "data_domain": "ETF_DAILY",
+      "version": "v1",
+      "authorization_status": "UNVERIFIED",
+      "independence_status": "UNKNOWN",
+      "basis_level": "B",
+      "available_at": "2026-12-26T15:15:21.078100+00:00",
+      "available_at_basis": "FIRST_OBSERVED",
+      "raw_payload_hash": "7a572ddc71bb1e7e3f73d82c85acf7f04e0b5eb817633df1b6de8ce3c4edccc4"
+    },
+    {
+      "id": "3fe3f39f-80b9-4a78-92e2-efcb1340a16c",
+      "provider_id": "akshare_em_futures",
+      "data_domain": "COMMODITY",
+      "version": "v1",
+      "authorization_status": "UNVERIFIED",
+      "independence_status": "UNKNOWN",
+      "basis_level": "B",
+      "available_at": "2026-12-26T16:09:19.454235+00:00",
+      "available_at_basis": "FIRST_OBSERVED",
+      "raw_payload_hash": "a5cd6059ad8bbf141a5e217d3a27bb7bd2f838508435ab19ec31e3f3ffc1df43"
+    },
+    {
+      "id": "e48f69c6-dbad-44fb-b071-4e3d5afce3e0",
+      "provider_id": "akshare_gfex_daily",
+      "data_domain": "COMMODITY",
+      "version": "v1",
+      "authorization_status": "UNVERIFIED",
+      "independence_status": "UNKNOWN",
+      "basis_level": "B",
+      "available_at": "2026-12-26T16:55:03.353931+00:00",
+      "available_at_basis": "FIRST_OBSERVED",
+      "raw_payload_hash": "75e6f275fdbb1720bcc5a238648791a382f0af7e67339d9f3a7cbe0e0ac3e735"
+    },
+    {
+      "id": "5fc9839a-90a1-4f8e-9d95-d34eaf0ad465",
+      "provider_id": "akshare_ine_daily",
+      "data_domain": "COMMODITY",
+      "version": "v1",
+      "authorization_status": "UNVERIFIED",
+      "independence_status": "UNKNOWN",
+      "basis_level": "B",
+      "available_at": "2026-12-26T16:55:03.353931+00:00",
+      "available_at_basis": "FIRST_OBSERVED",
+      "raw_payload_hash": "88edae4202e816995b351d22eb6498ce28fa0db3a7d3920b1f6a9c7616f35ed6"
+    },
+    {
+      "id": "1b84a47a-a3c5-4642-89f1-576a6562b686",
+      "provider_id": "akshare_shfe_daily",
+      "data_domain": "COMMODITY",
+      "version": "v1",
+      "authorization_status": "UNVERIFIED",
+      "independence_status": "UNKNOWN",
+      "basis_level": "B",
+      "available_at": "2026-12-26T16:09:19.454235+00:00",
+      "available_at_basis": "FIRST_OBSERVED",
+      "raw_payload_hash": "59db2f34d4bc1dc509b8212a60524085de52bff8ae5b22236215bfc894e543af"
+    },
+    {
+      "id": "763f70ba-9164-44c7-8615-2bcced9b23a6",
+      "provider_id": "akshare_sina",
+      "data_domain": "STOCK_DAILY",
+      "version": "v1",
+      "authorization_status": "UNVERIFIED",
+      "independence_status": "UNKNOWN",
+      "basis_level": "B",
+      "available_at": "2026-12-26T17:20:06.115625+00:00",
+      "available_at_basis": "FIRST_OBSERVED",
+      "raw_payload_hash": "ee654a66b4e749aab7da379a5fa8a19b9a6ff17399edddaa9302ccb1aac18cc3"
+    },
+    {
+      "id": "b23b0203-f2f6-4f5d-8707-3ed7ff3fb8e0",
+      "provider_id": "akshare_sina_etf",
+      "data_domain": "ETF_DAILY",
+      "version": "v1",
+      "authorization_status": "UNVERIFIED",
+      "independence_status": "UNKNOWN",
+      "basis_level": "B",
+      "available_at": "2026-12-26T15:15:21.078100+00:00",
+      "available_at_basis": "FIRST_OBSERVED",
+      "raw_payload_hash": "e63e09e26912e9b69f410e1d2d7fe3375d8463593adc986918a967785966c214"
+    },
+    {
+      "id": "e9246ec7-9ebe-4ec3-ad77-9a6a8be4c281",
+      "provider_id": "akshare_sina_futures_main",
+      "data_domain": "COMMODITY",
+      "version": "v1",
+      "authorization_status": "UNVERIFIED",
+      "independence_status": "UNKNOWN",
+      "basis_level": "B",
+      "available_at": "2026-12-26T16:09:19.454235+00:00",
+      "available_at_basis": "FIRST_OBSERVED",
+      "raw_payload_hash": "84089faaeccbecf146a34ad33eef657834a06db72d1db90a72724753e4014337"
+    },
+    {
+      "id": "53011288-60df-439d-a9e6-f020e841a1d2",
+      "provider_id": "akshare_sina_index",
+      "data_domain": "INDEX_DAILY",
+      "version": "v1",
+      "authorization_status": "UNVERIFIED",
+      "independence_status": "UNKNOWN",
+      "basis_level": "B",
+      "available_at": "2026-12-26T11:31:37.926078+00:00",
+      "available_at_basis": "FIRST_OBSERVED",
+      "raw_payload_hash": "4160e121e38722c2c7171ddc0d662355a59e84a8ff1859337cbd5d6f3ebf9559"
+    },
+    {
+      "id": "05610407-b06e-4c6f-a1c9-fabb47f032cf",
+      "provider_id": "akshare_sw_industry_index",
+      "data_domain": "INDEX_DAILY",
+      "version": "v1",
+      "authorization_status": "UNVERIFIED",
+      "independence_status": "UNKNOWN",
+      "basis_level": "B",
+      "available_at": "2026-12-26T17:20:06.115625+00:00",
+      "available_at_basis": "FIRST_OBSERVED",
+      "raw_payload_hash": "2702a641373de3b47130c42c88c017faeb639f1fef60aa4dcb07c55c32ae9152"
+    },
+    {
+      "id": "04074412-2564-4dd5-84c1-91a9cdc005fb",
+      "provider_id": "akshare_tx",
+      "data_domain": "STOCK_DAILY",
+      "version": "v1",
+      "authorization_status": "UNVERIFIED",
+      "independence_status": "UNKNOWN",
+      "basis_level": "B",
+      "available_at": "2026-12-26T17:20:06.115625+00:00",
+      "available_at_basis": "FIRST_OBSERVED",
+      "raw_payload_hash": "25489f7f219a3ff88d461c9c1cd80db00eff27990f2cb5331461ec0c1b89a388"
+    },
+    {
+      "id": "d97c4b7b-6608-4083-9db1-26f54ef3a1b0",
+      "provider_id": "baostock",
+      "data_domain": "STOCK_DAILY",
+      "version": "v1",
+      "authorization_status": "UNVERIFIED",
+      "independence_status": "UNKNOWN",
+      "basis_level": "B",
+      "available_at": "2026-12-26T17:20:06.115625+00:00",
+      "available_at_basis": "FIRST_OBSERVED",
+      "raw_payload_hash": "fc408d568d9f0e2ad91fa62d80b24b8ee0dc636967e0328b69e99d926ab193da"
+    }
+  ],
+  "catalog_providers": [
+    "akshare_cninfo_dividend",
+    "akshare_sina_dividend",
+    "akshare_em_fhps",
+    "eastmoney_fund_nav",
+    "efunds_official_nav",
+    "foresightfund_official_nav",
+    "akshare_sina_factor"
+  ],
+  "formal_use_allowed": false,
+  "verified_count": 0,
+  "observed_at": "2026-12-26T18:14:19.812568+00:00",
+  "outcomes": [
+    {
+      "provider_id": "akshare_sina_factor",
+      "status": "INSERTED",
+      "id": "f9fc587d-140e-4ef9-9c13-c67f31ce4362",
+      "version": "v1"
+    },
+    {
+      "provider_id": "akshare_cninfo_dividend",
+      "status": "INSERTED",
+      "id": "70fe75c8-06d1-40f6-a2ee-0cc6d234e6c6",
+      "version": "v1"
+    },
+    {
+      "provider_id": "akshare_sina_dividend",
+      "status": "INSERTED",
+      "id": "81a75aa3-c707-4be1-910d-59318cb50ffb",
+      "version": "v1"
+    },
+    {
+      "provider_id": "akshare_em_fhps",
+      "status": "INSERTED",
+      "id": "4fd99b68-cae5-4240-a7ca-35074f7d2e7e",
+      "version": "v1"
+    },
+    {
+      "provider_id": "eastmoney_fund_nav",
+      "status": "INSERTED",
+      "id": "2769f4e7-1606-4adc-b20c-abb62cfba77c",
+      "version": "v1"
+    },
+    {
+      "provider_id": "efunds_official_nav",
+      "status": "INSERTED",
+      "id": "7e1373de-1a35-44e8-87ed-bfc5b55209da",
+      "version": "v1"
+    },
+    {
+      "provider_id": "foresightfund_official_nav",
+      "status": "INSERTED",
+      "id": "7fa63131-3a13-4bc3-95e7-99466bccdd68",
+      "version": "v1"
+    }
+  ],
+  "status": "SEEDED",
+  "counts_after": {
+    "lineage_total": 23,
+    "funds": 30915,
+    "nav": 773175,
+    "nav_funds": 262,
+    "holdings_q2": 268,
+    "news": 40,
+    "links": 97,
+    "impacts": 0,
+    "announcements": 4,
+    "reviews": 4,
+    "snapshots": 4,
+    "trading_calendar": 1460,
+    "index_daily": 0,
+    "etf_daily": 0,
+    "sync_running": 0
+  },
+  "lineage_after": [
+    {
+      "id": "e8dd73e3-6137-4616-8199-510266673105",
+      "provider_id": "akshare_cni",
+      "data_domain": "INDEX_DAILY",
+      "version": "v1",
+      "authorization_status": "UNVERIFIED",
+      "independence_status": "UNKNOWN",
+      "basis_level": "B",
+      "available_at": "2026-12-26T11:31:37.926078+00:00",
+      "available_at_basis": "FIRST_OBSERVED",
+      "raw_payload_hash": "c09b822609f9a1eb47ab112da0679953e85a8e161ec68b20e3e05a3987601c52"
+    },
+    {
+      "id": "70fe75c8-06d1-40f6-a2ee-0cc6d234e6c6",
+      "provider_id": "akshare_cninfo_dividend",
+      "data_domain": "CORPORATE_ACTION",
+      "version": "v1",
+      "authorization_status": "UNVERIFIED",
+      "independence_status": "UNKNOWN",
+      "basis_level": "B",
+      "available_at": "2026-12-26T18:14:19.812568+00:00",
+      "available_at_basis": "FIRST_OBSERVED",
+      "raw_payload_hash": "f41f1dd63cb371a6a26ecc06628b9295f10134291b52f4526e9d6ead0a405b53"
+    },
+    {
+      "id": "d7ed802c-544e-4aaa-b502-7d809e66834a",
+      "provider_id": "akshare_csindex",
+      "data_domain": "INDEX_DAILY",
+      "version": "v1",
+      "authorization_status": "UNVERIFIED",
+      "independence_status": "UNKNOWN",
+      "basis_level": "B",
+      "available_at": "2026-12-26T11:31:37.926078+00:00",
+      "available_at_basis": "FIRST_OBSERVED",
+      "raw_payload_hash": "6813ba13a96d186a8ea176603a1de730f4cdd75570303ebbc016d7d84ba1733d"
+    },
+    {
+      "id": "ca25e089-cf54-4098-b64f-1143953f3048",
+      "provider_id": "akshare_czce_daily",
+      "data_domain": "COMMODITY",
+      "version": "v1",
+      "authorization_status": "UNVERIFIED",
+      "independence_status": "UNKNOWN",
+      "basis_level": "B",
+      "available_at": "2026-12-26T16:55:03.353931+00:00",
+      "available_at_basis": "FIRST_OBSERVED",
+      "raw_payload_hash": "d5901686000bf9ebd3501e669c5a93b62e80a4ca6ecb00ea0b63408f5da21215"
+    },
+    {
+      "id": "469e23a2-f5e3-4589-b4d7-06bce6f064b8",
+      "provider_id": "akshare_dce_daily",
+      "data_domain": "COMMODITY",
+      "version": "v1",
+      "authorization_status": "UNVERIFIED",
+      "independence_status": "UNKNOWN",
+      "basis_level": "B",
+      "available_at": "2026-12-26T16:55:03.353931+00:00",
+      "available_at_basis": "FIRST_OBSERVED",
+      "raw_payload_hash": "62148891746c86ae3722b64ef97b7397228ea1138dd900757b430ff6a6d8a863"
+    },
+    {
+      "id": "8c6806aa-b2ed-48bf-99ee-10ef67774318",
+      "provider_id": "akshare_em_etf",
+      "data_domain": "ETF_DAILY",
+      "version": "v1",
+      "authorization_status": "UNVERIFIED",
+      "independence_status": "UNKNOWN",
+      "basis_level": "B",
+      "available_at": "2026-12-26T15:15:21.078100+00:00",
+      "available_at_basis": "FIRST_OBSERVED",
+      "raw_payload_hash": "7a572ddc71bb1e7e3f73d82c85acf7f04e0b5eb817633df1b6de8ce3c4edccc4"
+    },
+    {
+      "id": "4fd99b68-cae5-4240-a7ca-35074f7d2e7e",
+      "provider_id": "akshare_em_fhps",
+      "data_domain": "CORPORATE_ACTION",
+      "version": "v1",
+      "authorization_status": "UNVERIFIED",
+      "independence_status": "UNKNOWN",
+      "basis_level": "B",
+      "available_at": "2026-12-26T18:14:19.812568+00:00",
+      "available_at_basis": "FIRST_OBSERVED",
+      "raw_payload_hash": "92fbfd740315e232ab3ebd2ddfbcd2be674e65e5bcc7129ffb0fe6783c11ad17"
+    },
+    {
+      "id": "3fe3f39f-80b9-4a78-92e2-efcb1340a16c",
+      "provider_id": "akshare_em_futures",
+      "data_domain": "COMMODITY",
+      "version": "v1",
+      "authorization_status": "UNVERIFIED",
+      "independence_status": "UNKNOWN",
+      "basis_level": "B",
+      "available_at": "2026-12-26T16:09:19.454235+00:00",
+      "available_at_basis": "FIRST_OBSERVED",
+      "raw_payload_hash": "a5cd6059ad8bbf141a5e217d3a27bb7bd2f838508435ab19ec31e3f3ffc1df43"
+    },
+    {
+      "id": "e48f69c6-dbad-44fb-b071-4e3d5afce3e0",
+      "provider_id": "akshare_gfex_daily",
+      "data_domain": "COMMODITY",
+      "version": "v1",
+      "authorization_status": "UNVERIFIED",
+      "independence_status": "UNKNOWN",
+      "basis_level": "B",
+      "available_at": "2026-12-26T16:55:03.353931+00:00",
+      "available_at_basis": "FIRST_OBSERVED",
+      "raw_payload_hash": "75e6f275fdbb1720bcc5a238648791a382f0af7e67339d9f3a7cbe0e0ac3e735"
+    },
+    {
+      "id": "5fc9839a-90a1-4f8e-9d95-d34eaf0ad465",
+      "provider_id": "akshare_ine_daily",
+      "data_domain": "COMMODITY",
+      "version": "v1",
+      "authorization_status": "UNVERIFIED",
+      "independence_status": "UNKNOWN",
+      "basis_level": "B",
+      "available_at": "2026-12-26T16:55:03.353931+00:00",
+      "available_at_basis": "FIRST_OBSERVED",
+      "raw_payload_hash": "88edae4202e816995b351d22eb6498ce28fa0db3a7d3920b1f6a9c7616f35ed6"
+    },
+    {
+      "id": "1b84a47a-a3c5-4642-89f1-576a6562b686",
+      "provider_id": "akshare_shfe_daily",
+      "data_domain": "COMMODITY",
+      "version": "v1",
+      "authorization_status": "UNVERIFIED",
+      "independence_status": "UNKNOWN",
+      "basis_level": "B",
+      "available_at": "2026-12-26T16:09:19.454235+00:00",
+      "available_at_basis": "FIRST_OBSERVED",
+      "raw_payload_hash": "59db2f34d4bc1dc509b8212a60524085de52bff8ae5b22236215bfc894e543af"
+    },
+    {
+      "id": "763f70ba-9164-44c7-8615-2bcced9b23a6",
+      "provider_id": "akshare_sina",
+      "data_domain": "STOCK_DAILY",
+      "version": "v1",
+      "authorization_status": "UNVERIFIED",
+      "independence_status": "UNKNOWN",
+      "basis_level": "B",
+      "available_at": "2026-12-26T17:20:06.115625+00:00",
+      "available_at_basis": "FIRST_OBSERVED",
+      "raw_payload_hash": "ee654a66b4e749aab7da379a5fa8a19b9a6ff17399edddaa9302ccb1aac18cc3"
+    },
+    {
+      "id": "81a75aa3-c707-4be1-910d-59318cb50ffb",
+      "provider_id": "akshare_sina_dividend",
+      "data_domain": "CORPORATE_ACTION",
+      "version": "v1",
+      "authorization_status": "UNVERIFIED",
+      "independence_status": "UNKNOWN",
+      "basis_level": "B",
+      "available_at": "2026-12-26T18:14:19.812568+00:00",
+      "available_at_basis": "FIRST_OBSERVED",
+      "raw_payload_hash": "4d2607efd3fd325098141fb2a7378d1c25ff97c2e143f80d20c597a2347c716a"
+    },
+    {
+      "id": "b23b0203-f2f6-4f5d-8707-3ed7ff3fb8e0",
+      "provider_id": "akshare_sina_etf",
+      "data_domain": "ETF_DAILY",
+      "version": "v1",
+      "authorization_status": "UNVERIFIED",
+      "independence_status": "UNKNOWN",
+      "basis_level": "B",
+      "available_at": "2026-12-26T15:15:21.078100+00:00",
+      "available_at_basis": "FIRST_OBSERVED",
+      "raw_payload_hash": "e63e09e26912e9b69f410e1d2d7fe3375d8463593adc986918a967785966c214"
+    },
+    {
+      "id": "f9fc587d-140e-4ef9-9c13-c67f31ce4362",
+      "provider_id": "akshare_sina_factor",
+      "data_domain": "ADJUST_FACTOR",
+      "version": "v1",
+      "authorization_status": "UNVERIFIED",
+      "independence_status": "UNKNOWN",
+      "basis_level": "B",
+      "available_at": "2026-12-26T18:14:19.812568+00:00",
+      "available_at_basis": "FIRST_OBSERVED",
+      "raw_payload_hash": "90f48c61aa80e55941caffd44fbf1403ee6f726b4e44b689adbb17edd14f77f0"
+    },
+    {
+      "id": "e9246ec7-9ebe-4ec3-ad77-9a6a8be4c281",
+      "provider_id": "akshare_sina_futures_main",
+      "data_domain": "COMMODITY",
+      "version": "v1",
+      "authorization_status": "UNVERIFIED",
+      "independence_status": "UNKNOWN",
+      "basis_level": "B",
+      "available_at": "2026-12-26T16:09:19.454235+00:00",
+      "available_at_basis": "FIRST_OBSERVED",
+      "raw_payload_hash": "84089faaeccbecf146a34ad33eef657834a06db72d1db90a72724753e4014337"
+    },
+    {
+      "id": "53011288-60df-439d-a9e6-f020e841a1d2",
+      "provider_id": "akshare_sina_index",
+      "data_domain": "INDEX_DAILY",
+      "version": "v1",
+      "authorization_status": "UNVERIFIED",
+      "independence_status": "UNKNOWN",
+      "basis_level": "B",
+      "available_at": "2026-12-26T11:31:37.926078+00:00",
+      "available_at_basis": "FIRST_OBSERVED",
+      "raw_payload_hash": "4160e121e38722c2c7171ddc0d662355a59e84a8ff1859337cbd5d6f3ebf9559"
+    },
+    {
+      "id": "05610407-b06e-4c6f-a1c9-fabb47f032cf",
+      "provider_id": "akshare_sw_industry_index",
+      "data_domain": "INDEX_DAILY",
+      "version": "v1",
+      "authorization_status": "UNVERIFIED",
+      "independence_status": "UNKNOWN",
+      "basis_level": "B",
+      "available_at": "2026-12-26T17:20:06.115625+00:00",
+      "available_at_basis": "FIRST_OBSERVED",
+      "raw_payload_hash": "2702a641373de3b47130c42c88c017faeb639f1fef60aa4dcb07c55c32ae9152"
+    },
+    {
+      "id": "04074412-2564-4dd5-84c1-91a9cdc005fb",
+      "provider_id": "akshare_tx",
+      "data_domain": "STOCK_DAILY",
+      "version": "v1",
+      "authorization_status": "UNVERIFIED",
+      "independence_status": "UNKNOWN",
+      "basis_level": "B",
+      "available_at": "2026-12-26T17:20:06.115625+00:00",
+      "available_at_basis": "FIRST_OBSERVED",
+      "raw_payload_hash": "25489f7f219a3ff88d461c9c1cd80db00eff27990f2cb5331461ec0c1b89a388"
+    },
+    {
+      "id": "d97c4b7b-6608-4083-9db1-26f54ef3a1b0",
+      "provider_id": "baostock",
+      "data_domain": "STOCK_DAILY",
+      "version": "v1",
+      "authorization_status": "UNVERIFIED",
+      "independence_status": "UNKNOWN",
+      "basis_level": "B",
+      "available_at": "2026-12-26T17:20:06.115625+00:00",
+      "available_at_basis": "FIRST_OBSERVED",
+      "raw_payload_hash": "fc408d568d9f0e2ad91fa62d80b24b8ee0dc636967e0328b69e99d926ab193da"
+    },
+    {
+      "id": "2769f4e7-1606-4adc-b20c-abb62cfba77c",
+      "provider_id": "eastmoney_fund_nav",
+      "data_domain": "FUND_NAV",
+      "version": "v1",
+      "authorization_status": "UNVERIFIED",
+      "independence_status": "UNKNOWN",
+      "basis_level": "B",
+      "available_at": "2026-12-26T18:14:19.812568+00:00",
+      "available_at_basis": "FIRST_OBSERVED",
+      "raw_payload_hash": "cb13e320756f4c9bc8097f46d2c51ee672637127f35230557ae8e08622ed501e"
+    },
+    {
+      "id": "7e1373de-1a35-44e8-87ed-bfc5b55209da",
+      "provider_id": "efunds_official_nav",
+      "data_domain": "FUND_NAV",
+      "version": "v1",
+      "authorization_status": "UNVERIFIED",
+      "independence_status": "UNKNOWN",
+      "basis_level": "B",
+      "available_at": "2026-12-26T18:14:19.812568+00:00",
+      "available_at_basis": "FIRST_OBSERVED",
+      "raw_payload_hash": "898fc074ad654a70bbd751e08396752fa2fd7bd81ea2fe8168b29cd05b977d1b"
+    },
+    {
+      "id": "7fa63131-3a13-4bc3-95e7-99466bccdd68",
+      "provider_id": "foresightfund_official_nav",
+      "data_domain": "FUND_NAV",
+      "version": "v1",
+      "authorization_status": "UNVERIFIED",
+      "independence_status": "UNKNOWN",
+      "basis_level": "B",
+      "available_at": "2026-12-26T18:14:19.812568+00:00",
+      "available_at_basis": "FIRST_OBSERVED",
+      "raw_payload_hash": "2b0c475616a480af3b4d94a68a6ebb38fe396ca48534eb51848482c63a422536"
+    }
+  ],
+  "independence_pairs": [
+    {
+      "pair": "akshare_cninfo_dividend vs akshare_sina_dividend",
+      "domain": "CORPORATE_ACTION",
+      "status": "UNKNOWN",
+      "independent_source_count": null
+    },
+    {
+      "pair": "akshare_cninfo_dividend vs akshare_em_fhps",
+      "domain": "CORPORATE_ACTION",
+      "status": "UNKNOWN",
+      "independent_source_count": null
+    },
+    {
+      "pair": "akshare_sina_dividend vs akshare_em_fhps",
+      "domain": "CORPORATE_ACTION",
+      "status": "UNKNOWN",
+      "independent_source_count": null
+    },
+    {
+      "pair": "eastmoney_fund_nav vs efunds_official_nav",
+      "domain": "FUND_NAV",
+      "status": "UNKNOWN",
+      "independent_source_count": null
+    },
+    {
+      "pair": "eastmoney_fund_nav vs foresightfund_official_nav",
+      "domain": "FUND_NAV",
+      "status": "UNKNOWN",
+      "independent_source_count": null
+    },
+    {
+      "pair": "efunds_official_nav vs foresightfund_official_nav",
+      "domain": "FUND_NAV",
+      "status": "UNKNOWN",
+      "independent_source_count": null
+    }
+  ]
+}
