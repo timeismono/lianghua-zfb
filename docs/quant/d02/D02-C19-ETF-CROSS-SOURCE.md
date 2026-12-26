@@ -133,4 +133,22 @@ A03/live BLOCKED 不变，formal 恒 false、权重 0。ETF 日线
 
 ## 7. PC Docker 验收
 
-（候选推送后独立 clone 执行，见执行记录补充。）
+候选 3bdcf0fe87b1575f2ed1cd42bed8e56b06d0314e，PC 独立
+clone C:\Users\Public\lianghua-c19-20261226（业务 Compose
+目录未 checkout、运行 api 未重启、业务库未写）：W1 entry
+PASS（selftest 34/34、static 52/52、preflight PASS），
+Docker 全量 **365 passed**（JUnit tests=365 failures=0
+errors=0 skipped=0），
+D02BC02_DOCKER_POSTGRESQL_ACCEPTANCE_PASS，exit 0，首轮
+通过。manifest_sha256=
+0a49960c8faf7cfcaa85005e9f23e931a8c403c8ffb7cd51e60e50e076a6395e，
+验收日志在 PC AppData\Local\lianghua-d02bc02\
+20261226214939-447897\acceptance.log。验收后只读核验：
+运行 api 23 开关全 false、health 200、批次 one-off
+容器已退出（day_count 200/200）。
+
+## 证据 SHA256
+
+- evidence/c19/etf-cross-source-result.json 与
+  etf-cross-source-summary.md（哈希见 git 历史）；
+  原始响应 CSV SHA256 全量见证据 JSON calls[]。

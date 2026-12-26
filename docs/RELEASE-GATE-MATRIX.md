@@ -20,8 +20,8 @@
 
 ## 验收证据口径
 
-- Docker 必测集 365 节点（C19 候选 PC 验收见 C19 报告；
-  前轮 358 节点 PC PASS @498d1cf）。
+- Docker 必测集 365 节点（PC PASS @3bdcf0f，W1 entry
+  PASS，JUnit 365/0/0/0）。
 - 业务库已升级 0011→0032（备份+隔离恢复验证，开关全关
   部署；重启须三文件 compose）。
 - 失败证据保留（B05 300750、HKEX ACCESS_DENIED），
