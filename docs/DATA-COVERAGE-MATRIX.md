@@ -12,11 +12,11 @@ PENDING_ADMISSION，未经 D01 注册来源+异人审核不准入；
 | BSE | VERIFIED_INGESTED（转录一致性审核，所有者为审核人） | 北证公告〔2025〕58号转录 | trading_calendar 365 行（开 242/闭 123） | false |
 | SZSE | VERIFIED_INGESTED（转录一致性审核，所有者为审核人） | 深证会〔2025〕481号转录+官方页核对（C12） | trading_calendar 365 行（开 242/闭 123） | false |
 | HKEX | VERIFIED_INGESTED（转录一致性审核，所有者为审核人，C14） | CT/075/25 转录；官方 PDF ACCESS_DENIED，原件未取得 | trading_calendar 365 行（开 247 含半日市 3/闭 118） | false |
-| SSE | BLOCKED_OFFICIAL_NOT_RETRIEVED | 官方原文未取得，第三方转述不冒充官方 | 0 | false |
+| SSE | REGISTERED_PENDING（C15，待所有者审核，未自审） | 上证公告〔2025〕45号原件 HTML（sha256 8adf4e5e…3959d，www.sse.com.cn） | 0（未 ingest） | false |
 | NASDAQ | BLOCKED_SCHEMA | 转录已归档（休市 10+提前收市 2）；D01 schema 白名单不含美市，0033 所有者暂缓 | 未入库 | false |
 | NYSE | BLOCKED_SCHEMA | 转录已归档（休市 10+提前收市 2）；同上 | 未入库 | false |
 
-AUTHORITATIVE_CALENDAR=**UNKNOWN**（SSE 缺失+
+AUTHORITATIVE_CALENDAR=**UNKNOWN**（SSE 待审+
 美市 schema 阻断+BSE/SZSE/HKEX 源未注册 formal 化，
 任一未解不升级）。
 
