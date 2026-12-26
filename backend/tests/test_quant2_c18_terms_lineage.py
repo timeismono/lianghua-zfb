@@ -7,8 +7,10 @@ prior written permission for copying/redistribution/tracking/
 benchmark use; sina is a licensed redistributor of publisher index
 values (SSE vendor list). Authorization therefore stays UNVERIFIED
 and independence UNKNOWN -- the terms check must never upgrade
-either. Seed scope is exactly the 3 INDEX_DAILY records, not the
-21-record catalog (16 at C18). Business DB is never touched here.
+either. Seed scope is exactly the 3 C18 INDEX_DAILY records, not the
+full catalog (16 at C18; C22 added a 4th INDEX_DAILY record,
+akshare_sw_industry_index, catalog-only -- scope here stays the
+named C18 three). Business DB is never touched here.
 """
 from datetime import datetime, timedelta, timezone
 
@@ -23,7 +25,7 @@ C18_IDS = ("akshare_sina_index", "akshare_csindex", "akshare_cni")
 
 def _c18():
     return {r["provider_id"]: r for r in xs.SOURCE_LINEAGE
-            if r["data_domain"] == "INDEX_DAILY"}
+            if r["provider_id"] in C18_IDS}
 
 
 def test_c18_terms_check_recorded_no_upgrade():
@@ -54,8 +56,9 @@ def test_c18_terms_check_recorded_no_upgrade():
 
 def test_c18_seed_scope_exactly_three_index_daily(db_session_factory):
     catalog = [r for r in xs.SOURCE_LINEAGE
-               if r["data_domain"] == "INDEX_DAILY"]
+               if r["provider_id"] in C18_IDS]
     assert len(catalog) == 3
+    assert all(r["data_domain"] == "INDEX_DAILY" for r in catalog)
     assert len(xs.SOURCE_LINEAGE) == 26  # 16+2 C19 ETF+3 C20 commodity +4 C21 +1 C22 sw
     with db_session_factory() as db:
         outcomes = [xs.register_source_lineage(db, rec, observed_at=T0)
@@ -82,7 +85,7 @@ def test_c18_seed_scope_exactly_three_index_daily(db_session_factory):
 
 def test_c18_pairs_unknown_after_seed_no_verified(db_session_factory):
     catalog = [r for r in xs.SOURCE_LINEAGE
-               if r["data_domain"] == "INDEX_DAILY"]
+               if r["provider_id"] in C18_IDS]
     with db_session_factory() as db:
         for rec in catalog:
             xs.register_source_lineage(db, rec, observed_at=T0)
@@ -97,6 +100,7 @@ def test_c18_pairs_unknown_after_seed_no_verified(db_session_factory):
             assert a["independent_source_count"] is None
         listed = xs.list_source_lineage(db, cutoff)
         assert {r.provider_id for r in listed["items"]} == set(C18_IDS)
-        # Remaining 22 catalog records are not visible (not seeded;
-        # 13 at C18 + 2 C19 ETF + 3 C20 + 4 C21 COMMODITY).
-        assert len(listed["catalog_not_visible_at_cutoff"]) == 22
+        # Remaining 23 catalog records are not visible (not seeded;
+        # 13 at C18 + 2 C19 ETF + 3 C20 + 4 C21 COMMODITY
+        # + 1 C22 Shenwan industry index).
+        assert len(listed["catalog_not_visible_at_cutoff"]) == 23
