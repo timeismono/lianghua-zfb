@@ -1,7 +1,9 @@
 """C10 calendar transcription-evidence intake (pending-admission queue).
 
-Links the three archived 2026 exchange-calendar transcriptions
-(BSE / NASDAQ / NYSE) into one auditable intake census so a future
+Links the archived 2026 exchange-calendar transcriptions
+(BSE / SZSE / NASDAQ / NYSE; SSE official text not retrieved and
+recorded explicitly as BLOCKED_OFFICIAL_NOT_RETRIEVED -- third-party
+retellings are never transcribed as if official) into one auditable intake census so a future
 admission review has structured, hash-bound input instead of loose
 text files:
 
@@ -18,7 +20,7 @@ text files:
   backfilled to the claimed publication date. The BSE notice date
   (2025-12-22, from the notice itself) is stored separately as
   claimed_publication_date and is never used as available_at.
-- NYSE vs NASDAQ agreement is recorded as CORROBORATION_ONLY: two
+- SZSE vs BSE and NYSE vs NASDAQ agreement is CORROBORATION_ONLY: two
   transcriptions agreeing proves neither independence (lineage is
   unproven) nor authenticity, so it grants no VERIFIED status.
   Disagreement is kept as CONFLICT with both sides retained.
@@ -53,6 +55,17 @@ MANIFEST = (
         "claimed_publication_date": "2025-12-22",
     },
     {
+        "market": "SZSE", "year": 2026,
+        "path": "docs/quant/d02/evidence/szse-2026-notice-2025-481.txt",
+        "sha256": "df3952d606c07839fe7a54480039630f895b1ef761f12ce9d950aa4f3fd5fabf",
+        "source_url": "http://dataclouds.cninfo.com.cn/sjother2/regulatory/"
+                      "2025/20251222/50b258f0d89b4076b459eb746a7e100d.pdf",
+        "announcement_id": "深证会〔2025〕481号",
+        "first_observed_at": "2026-12-26T12:45:00+08:00",
+        "claimed_publication_date": "2025-12-22",
+        "signed_date": "2025-12-18",
+    },
+    {
         "market": "NASDAQ", "year": 2026,
         "path": "docs/quant/d02/evidence/nasdaq-2026-holiday-schedule.txt",
         "sha256": "5606db16b562cd04c790b6f0dbf8a395f85a60fb1a9acd700b66d4d670b0d882",
@@ -69,6 +82,26 @@ MANIFEST = (
         "announcement_id": None,
         "first_observed_at": "2026-12-25T00:00:00+08:00",
         "claimed_publication_date": None,
+    },
+)
+
+
+# Markets whose official 2026 notice text was NOT retrieved. Explicit
+# census entries (never silently absent, never filled from third-party
+# retellings): no entries, no announcement id, nothing admissible.
+BLOCKED_ITEMS = (
+    {
+        "market": "SSE", "year": 2026,
+        "status": "BLOCKED_OFFICIAL_NOT_RETRIEVED",
+        "reason": "sse.com.cn official 2026 holiday-closure notice text "
+                  "not retrieved (search interface busy; low-frequency "
+                  "official-channel retry 2026-12-26 found only the "
+                  "2027 notice and third-party retellings, which are "
+                  "never transcribed as official)",
+        "announcement_id": None,
+        "entries": [], "closed_days": 0, "early_close_days": 0,
+        "admissible": False, "verified": False,
+        "formal_research_eligible": False, "formal_use_allowed": False,
     },
 )
 
@@ -113,13 +146,19 @@ _BSE_RANGE = re.compile(
 _BSE_SINGLE = re.compile(r"(\d{1,2})月(\d{1,2})日（星期.）为周末休市")
 
 
-def _parse_bse(text: str, year: int = 2026) -> list[CalendarEntry]:
+def _parse_cn_exchange(text: str, year: int = 2026,
+                       market: str = "BSE") -> list[CalendarEntry]:
+    """Chinese exchange notice: closure ranges + weekend closures.
+
+    Handles both BSE phrasing ("X为周末休市" inline) and SZSE phrasing
+    ("另外，X为周末休市" after the reopening sentence), including
+    enumerated weekend dates. Reopening days are never closures."""
     days: set[date] = set()
     for m in _BSE_RANGE.finditer(text):
         start = date(year, int(m.group(1)), int(m.group(2)))
         end = date(year, int(m.group(3)), int(m.group(4)))
         if end < start:
-            raise ValueError(f"BSE range end before start: {m.group(0)}")
+            raise ValueError(f"{market} range end before start: {m.group(0)}")
         d = start
         while d <= end:
             days.add(d)
@@ -131,12 +170,14 @@ def _parse_bse(text: str, year: int = 2026) -> list[CalendarEntry]:
     for m in re.finditer(r"((?:\d{1,2}月\d{1,2}日（星期.）、?)+)为周末休市", text):
         for d in re.finditer(r"(\d{1,2})月(\d{1,2})日", m.group(1)):
             days.add(date(year, int(d.group(1)), int(d.group(2))))
-    return [CalendarEntry("BSE", d, "CLOSED") for d in sorted(days)]
+    return [CalendarEntry(market, d, "CLOSED") for d in sorted(days)]
 
 
+_parse_bse = _parse_cn_exchange  # backwards-compatible alias
 _PARSERS = {"NYSE": lambda t, y: _parse_nyse(t),
             "NASDAQ": lambda t, y: _parse_nasdaq(t),
-            "BSE": _parse_bse}
+            "BSE": lambda t, y: _parse_cn_exchange(t, y, "BSE"),
+            "SZSE": lambda t, y: _parse_cn_exchange(t, y, "SZSE")}
 
 
 def intake_item(repo_root: Path, spec: dict,
@@ -149,7 +190,8 @@ def intake_item(repo_root: Path, spec: dict,
         "evidence_type": EVIDENCE_TYPE,
         "status": STATUS_PENDING,
         "admissible": False, "verified": False,
-        "formal_research_eligible": False,
+        "formal_research_eligible": False, "formal_use_allowed": False,
+        "signed_date": spec.get("signed_date"),
         "first_observed_at": spec["first_observed_at"],
         # available_at = first observation only; never backfilled
         # to the claimed publication date.
@@ -188,26 +230,39 @@ def intake_item(repo_root: Path, spec: dict,
     return base
 
 
-def cross_check(items: list[dict]) -> dict:
-    """NYSE vs NASDAQ agreement = corroboration only, never VERIFIED."""
+def _cross_pair(items: list[dict], left: str, right: str) -> dict:
+    """Pair agreement = corroboration only, never VERIFIED/independence."""
     by = {i["market"]: i for i in items}
-    nyse, nasdaq = by.get("NYSE"), by.get("NASDAQ")
-    if not nyse or not nasdaq or nyse["integrity"] != "TRANSCRIPTION_HASH_MATCH" \
-            or nasdaq["integrity"] != "TRANSCRIPTION_HASH_MATCH":
-        return {"pair": "NYSE/NASDAQ", "result": "NOT_COMPARABLE",
+    a_item, b_item = by.get(left), by.get(right)
+    pair = f"{left}/{right}"
+    if not a_item or not b_item \
+            or a_item["integrity"] != "TRANSCRIPTION_HASH_MATCH" \
+            or b_item["integrity"] != "TRANSCRIPTION_HASH_MATCH":
+        return {"pair": pair, "result": "NOT_COMPARABLE",
                 "independence": "UNKNOWN", "verified": False}
-    a = {(e["day"], e["status"]) for e in nyse["entries"]}
-    b = {(e["day"], e["status"]) for e in nasdaq["entries"]}
+    a = {(e["day"], e["status"]) for e in a_item["entries"]}
+    b = {(e["day"], e["status"]) for e in b_item["entries"]}
     if a == b:
-        return {"pair": "NYSE/NASDAQ", "result": "CORROBORATION_ONLY",
+        return {"pair": pair, "result": "CORROBORATION_ONLY",
                 "agreed_entries": len(a), "independence": "UNKNOWN",
                 "verified": False,
                 "note": "agreement of two transcriptions proves neither "
-                        "independence nor authenticity"}
-    return {"pair": "NYSE/NASDAQ", "result": "CONFLICT",
-            "only_nyse": sorted(f"{d}|{s}" for d, s in a - b),
-            "only_nasdaq": sorted(f"{d}|{s}" for d, s in b - a),
+                        "independence nor authenticity, and infers no "
+                        "trading status for any other market"}
+    return {"pair": pair, "result": "CONFLICT",
+            f"only_{left.lower()}": sorted(f"{d}|{s}" for d, s in a - b),
+            f"only_{right.lower()}": sorted(f"{d}|{s}" for d, s in b - a),
             "independence": "UNKNOWN", "verified": False}
+
+
+def cross_check(items: list[dict]) -> dict:
+    """NYSE vs NASDAQ agreement = corroboration only, never VERIFIED."""
+    return _cross_pair(items, "NYSE", "NASDAQ")
+
+
+def cross_check_cn(items: list[dict]) -> dict:
+    """SZSE vs BSE day-by-day agreement = corroboration only."""
+    return _cross_pair(items, "SZSE", "BSE")
 
 
 def intake_census(repo_root: Path, enabled: bool = False,
@@ -219,6 +274,8 @@ def intake_census(repo_root: Path, enabled: bool = False,
         "generated_at": datetime.now(UTC).isoformat(),
         "items": items,
         "cross_check": cross_check(items),
+        "cross_check_cn": cross_check_cn(items),
+        "blocked_items": [dict(b) for b in BLOCKED_ITEMS],
         "pending_admission": sum(1 for i in items
                                  if i["status"] == STATUS_PENDING),
         "admissible_count": 0,

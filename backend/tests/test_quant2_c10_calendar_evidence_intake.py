@@ -19,7 +19,7 @@ def _census():
     if os.environ.get("D02BC02_DOCKER_ACCEPTANCE") == "1":
         assert env and Path(env).is_dir(), "evidence mount missing"
         return svc.intake_census(REPO, evidence_dir=Path(env))
-    return _census()
+    return svc.intake_census(REPO)
 
 
 def test_switch_defaults_off():
@@ -28,7 +28,7 @@ def test_switch_defaults_off():
 
 def test_real_manifest_all_hash_match_and_pending():
     c = _census()
-    assert [i["market"] for i in c["items"]] == ["BSE", "NASDAQ", "NYSE"]
+    assert [i["market"] for i in c["items"]] == ["BSE", "SZSE", "NASDAQ", "NYSE"]
     for i in c["items"]:
         assert i["integrity"] == "TRANSCRIPTION_HASH_MATCH"
         assert i["evidence_type"] == "STRUCTURED_TRANSCRIPTION"
@@ -36,7 +36,7 @@ def test_real_manifest_all_hash_match_and_pending():
         assert i["admissible"] is False and i["verified"] is False
         assert i["formal_research_eligible"] is False
         assert i["available_at"] == i["first_observed_at"]
-    assert c["pending_admission"] == 3
+    assert c["pending_admission"] == 4
     assert c["admissible_count"] == 0 and c["verified_count"] == 0
     assert c["authoritative_calendar"] == "UNKNOWN"
     assert c["formal_research"] == "BLOCKED"
@@ -46,6 +46,14 @@ def test_parsed_counts_real_files():
     c = _census()
     by = {i["market"]: i for i in c["items"]}
     assert (by["BSE"]["closed_days"], by["BSE"]["early_close_days"]) == (39, 0)
+    # SZSE: 33 range days + 6 enumerated weekend closures
+    # (1/4, 2/14, 2/28, 5/9, 9/20, 10/10) via "另外，X为周末休市".
+    assert (by["SZSE"]["closed_days"],
+            by["SZSE"]["early_close_days"]) == (39, 0)
+    szse_days = {e["day"] for e in by["SZSE"]["entries"]}
+    assert {"2026-01-04", "2026-02-14", "2026-02-28", "2026-05-09",
+            "2026-09-20", "2026-10-10"} <= szse_days
+    assert "2026-01-05" not in szse_days  # reopening day
     assert (by["NASDAQ"]["closed_days"],
             by["NASDAQ"]["early_close_days"]) == (10, 2)
     assert (by["NYSE"]["closed_days"],
@@ -115,3 +123,40 @@ def test_no_provider_or_db_imports():
     for banned in ("sqlalchemy", "akshare", "requests", "httpx",
                    "urllib", "socket"):
         assert banned not in src
+
+
+def test_szse_bse_agreement_is_corroboration_only():
+    c = _census()
+    x = c["cross_check_cn"]
+    assert x["pair"] == "SZSE/BSE"
+    assert x["result"] == "CORROBORATION_ONLY"
+    assert x["agreed_entries"] == 39
+    assert x["independence"] == "UNKNOWN" and x["verified"] is False
+    by = {i["market"]: i for i in c["items"]}
+    assert {e["day"] for e in by["SZSE"]["entries"]} == \
+        {e["day"] for e in by["BSE"]["entries"]}
+    assert by["SZSE"]["formal_use_allowed"] is False
+
+
+def test_szse_available_at_never_backfilled():
+    c = _census()
+    szse = {i["market"]: i for i in c["items"]}["SZSE"]
+    assert szse["announcement_id"] == "深证会〔2025〕481号"
+    assert szse["signed_date"] == "2025-12-18"
+    assert szse["claimed_publication_date"] == "2025-12-22"
+    assert szse["available_at"].startswith("2026-12-26")
+    assert szse["available_at"][:10] not in (
+        szse["signed_date"], szse["claimed_publication_date"])
+
+
+def test_sse_blocked_official_not_retrieved_explicit():
+    c = _census()
+    assert [b["market"] for b in c["blocked_items"]] == ["SSE"]
+    sse = c["blocked_items"][0]
+    assert sse["status"] == "BLOCKED_OFFICIAL_NOT_RETRIEVED"
+    assert sse["entries"] == [] and sse["closed_days"] == 0
+    assert sse["announcement_id"] is None  # never fabricated
+    assert sse["verified"] is False and sse["admissible"] is False
+    assert sse["formal_use_allowed"] is False
+    # SSE must not appear among transcribed items.
+    assert "SSE" not in {i["market"] for i in c["items"]}
