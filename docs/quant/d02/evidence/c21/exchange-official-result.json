@@ -1,0 +1,571 @@
+{
+  "stage": "C21",
+  "observed_window": "2026-12-26T15:21:05Z..15:26:49Z",
+  "protocol": "AKShare 1.20.81 low-frequency interval>=3.5s, failure stops that egress, no retry, no anti-bot bypass; available_at=observation FIRST_OBSERVED, never backfilled",
+  "calls": [
+    {
+      "name": "dce_20261224",
+      "kwargs": {
+        "date": "20261224"
+      },
+      "observed_at": "2026-12-26T15:21:05.141567+00:00",
+      "status": "BLOCKED",
+      "error": "ReadTimeout (VM egress, 60s)",
+      "egress": "VM"
+    },
+    {
+      "name": "dce_20261225",
+      "kwargs": {
+        "date": "20261225"
+      },
+      "observed_at": "2026-12-26T15:22:08.807570+00:00",
+      "status": "BLOCKED",
+      "error": "ReadTimeout (VM egress, 60s)",
+      "egress": "VM"
+    },
+    {
+      "name": "czce_20261224",
+      "kwargs": {
+        "date": "20261224"
+      },
+      "observed_at": "2026-12-26T15:23:12.429986+00:00",
+      "status": "OK",
+      "rows": 247,
+      "columns": [
+        "symbol",
+        "date",
+        "open",
+        "high",
+        "low",
+        "close",
+        "volume",
+        "open_interest",
+        "turnover",
+        "settle",
+        "pre_settle",
+        "variety"
+      ],
+      "csv_sha256": "a47ad9a85c94828c797d7d26c0dcea83a2b127d555a733f7b72d955c23403f07",
+      "egress": "VM"
+    },
+    {
+      "name": "czce_20261225",
+      "kwargs": {
+        "date": "20261225"
+      },
+      "observed_at": "2026-12-26T15:23:20.106734+00:00",
+      "status": "OK",
+      "rows": 247,
+      "columns": [
+        "symbol",
+        "date",
+        "open",
+        "high",
+        "low",
+        "close",
+        "volume",
+        "open_interest",
+        "turnover",
+        "settle",
+        "pre_settle",
+        "variety"
+      ],
+      "csv_sha256": "c1256387fd1ff1044049ad9b0da8cdd0759fa7efd0411176079e51fcc8a03bb9",
+      "egress": "VM"
+    },
+    {
+      "name": "ine_20261224",
+      "kwargs": {
+        "date": "20261224"
+      },
+      "observed_at": "2026-12-26T15:23:26.299088+00:00",
+      "status": "OK",
+      "rows": 66,
+      "columns": [
+        "symbol",
+        "date",
+        "open",
+        "high",
+        "low",
+        "close",
+        "volume",
+        "open_interest",
+        "turnover",
+        "settle",
+        "pre_settle",
+        "variety"
+      ],
+      "csv_sha256": "499f83edec2e8abf2e37f5c5a142e4de40e5dd3f093570b8b37fa6d45cc14205",
+      "egress": "VM"
+    },
+    {
+      "name": "ine_20261225",
+      "kwargs": {
+        "date": "20261225"
+      },
+      "observed_at": "2026-12-26T15:23:34.774974+00:00",
+      "status": "OK",
+      "rows": 66,
+      "columns": [
+        "symbol",
+        "date",
+        "open",
+        "high",
+        "low",
+        "close",
+        "volume",
+        "open_interest",
+        "turnover",
+        "settle",
+        "pre_settle",
+        "variety"
+      ],
+      "csv_sha256": "3f105cf64f4eb6b6b4ae69c115cc0a207039b67a8e6ecbaa6b45c9d23981d999",
+      "egress": "VM"
+    },
+    {
+      "name": "gfex_20261224",
+      "kwargs": {
+        "date": "20261224"
+      },
+      "observed_at": "2026-12-26T15:23:39.858274+00:00",
+      "status": "BLOCKED",
+      "error": "ReadTimeout (VM egress, 60s)",
+      "egress": "VM"
+    },
+    {
+      "name": "gfex_20261225",
+      "kwargs": {
+        "date": "20261225"
+      },
+      "observed_at": "2026-12-26T15:24:43.507068+00:00",
+      "status": "OK",
+      "rows": 0,
+      "columns": [],
+      "csv_sha256": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+      "egress": "VM"
+    },
+    {
+      "name": "sina_M0",
+      "kwargs": {
+        "symbol": "M0",
+        "start_date": "20260901",
+        "end_date": "20261225"
+      },
+      "observed_at": "2026-12-26T15:25:10.187355+00:00",
+      "status": "OK",
+      "rows": 78,
+      "columns": [
+        "日期",
+        "开盘价",
+        "最高价",
+        "最低价",
+        "收盘价",
+        "成交量",
+        "持仓量",
+        "动态结算价"
+      ],
+      "csv_sha256": "15da0c1990570662f7b6af3d59157a59672298c869d22d10e51b306b57b145e9",
+      "egress": "VM"
+    },
+    {
+      "name": "sina_SR0",
+      "kwargs": {
+        "symbol": "SR0",
+        "start_date": "20260901",
+        "end_date": "20261225"
+      },
+      "observed_at": "2026-12-26T15:25:16.903062+00:00",
+      "status": "OK",
+      "rows": 78,
+      "columns": [
+        "日期",
+        "开盘价",
+        "最高价",
+        "最低价",
+        "收盘价",
+        "成交量",
+        "持仓量",
+        "动态结算价"
+      ],
+      "csv_sha256": "faf96231c3b0055817a65d85233b2f8994d22461ddaff7dbb54d384da762575e",
+      "egress": "VM"
+    },
+    {
+      "name": "sina_SC0",
+      "kwargs": {
+        "symbol": "SC0",
+        "start_date": "20260901",
+        "end_date": "20261225"
+      },
+      "observed_at": "2026-12-26T15:25:23.499551+00:00",
+      "status": "OK",
+      "rows": 78,
+      "columns": [
+        "日期",
+        "开盘价",
+        "最高价",
+        "最低价",
+        "收盘价",
+        "成交量",
+        "持仓量",
+        "动态结算价"
+      ],
+      "csv_sha256": "3a6f5c1d0bf8e33a2b0be2d9daa1dc1ce15cb3670ca5bc3ad9b6ecdf9841a72a",
+      "egress": "VM"
+    },
+    {
+      "name": "sina_SI0",
+      "kwargs": {
+        "symbol": "SI0",
+        "start_date": "20260901",
+        "end_date": "20261225"
+      },
+      "observed_at": "2026-12-26T15:25:28.546377+00:00",
+      "status": "OK",
+      "rows": 78,
+      "columns": [
+        "日期",
+        "开盘价",
+        "最高价",
+        "最低价",
+        "收盘价",
+        "成交量",
+        "持仓量",
+        "动态结算价"
+      ],
+      "csv_sha256": "81486b82dbf9905c6a0d1834c79c2f54eb17b13271cc062281ea6098867f757b",
+      "egress": "VM"
+    },
+    {
+      "name": "dce_20261224",
+      "egress": "PC",
+      "observed_at": "2026-12-26T15:26:37.960424+00:00",
+      "status": "BLOCKED",
+      "error": "DceBlockedError HTTP 412 anti-bot (dce.com.cn), never bypassed"
+    },
+    {
+      "name": "dce_20261225",
+      "egress": "PC",
+      "observed_at": "2026-12-26T15:26:41.862535+00:00",
+      "status": "BLOCKED",
+      "error": "DceBlockedError HTTP 412 anti-bot (dce.com.cn), never bypassed"
+    },
+    {
+      "name": "gfex_20261224",
+      "egress": "PC",
+      "observed_at": "2026-12-26T15:26:45.678227+00:00",
+      "status": "OK",
+      "rows": 55,
+      "csv_sha256": "c51d93b0a0c2121efda3f3220c137734243145da74129d12bef5f69b98337d76"
+    },
+    {
+      "name": "gfex_20261225",
+      "egress": "PC",
+      "observed_at": "2026-12-26T15:26:49.711821+00:00",
+      "status": "OK",
+      "rows": 55,
+      "csv_sha256": "07a2d56e36f53f159c3c059e8adb311fa0efa2ff6a67f039f41cacb2b6968b07"
+    }
+  ],
+  "compares": {
+    "SR0_vs_CZCE_SR705": {
+      "left_source": "akshare_sina_futures_main",
+      "right_source": "akshare_czce_daily",
+      "data_domain": "COMMODITY",
+      "scope": "OHLC_ONLY",
+      "price_tolerance": "1",
+      "independence_status": "UNKNOWN",
+      "dates": [
+        "2026-12-24",
+        "2026-12-25"
+      ],
+      "common_dates": [
+        "2026-12-24",
+        "2026-12-25"
+      ],
+      "missing_left_dates": [],
+      "missing_right_dates": [],
+      "fields": {
+        "open": {
+          "counts": {
+            "EXACT": 2,
+            "WITHIN_TOLERANCE": 0,
+            "CONFLICT": 0,
+            "MISSING": 0
+          },
+          "max_abs_diff": "0",
+          "conflict_dates": [],
+          "missing_dates": []
+        },
+        "high": {
+          "counts": {
+            "EXACT": 2,
+            "WITHIN_TOLERANCE": 0,
+            "CONFLICT": 0,
+            "MISSING": 0
+          },
+          "max_abs_diff": "0",
+          "conflict_dates": [],
+          "missing_dates": []
+        },
+        "low": {
+          "counts": {
+            "EXACT": 2,
+            "WITHIN_TOLERANCE": 0,
+            "CONFLICT": 0,
+            "MISSING": 0
+          },
+          "max_abs_diff": "0",
+          "conflict_dates": [],
+          "missing_dates": []
+        },
+        "close": {
+          "counts": {
+            "EXACT": 2,
+            "WITHIN_TOLERANCE": 0,
+            "CONFLICT": 0,
+            "MISSING": 0
+          },
+          "max_abs_diff": "0",
+          "conflict_dates": [],
+          "missing_dates": []
+        }
+      },
+      "volume_amount": {
+        "volume": {
+          "status": "UNRESOLVED",
+          "reason": "units not verified from upstream declarations; not compared",
+          "compared": 0
+        },
+        "amount": {
+          "status": "UNRESOLVED",
+          "reason": "units not verified from upstream declarations; not compared",
+          "compared": 0
+        },
+        "open_interest": {
+          "status": "UNRESOLVED",
+          "reason": "units not verified from upstream declarations; not compared",
+          "compared": 0
+        }
+      },
+      "result_status": "PENDING_VERIFICATION",
+      "verified_count": 0,
+      "formal_use_allowed": false,
+      "left_basis": "MAIN_CONTRACT_SPLICED",
+      "right_basis": "SINGLE_CONTRACT",
+      "basis_status": "MISMATCH",
+      "blockers": [
+        "BASIS_MISMATCH",
+        "ROLLOVER_EVIDENCE_MISSING",
+        "INDEPENDENCE_UNKNOWN",
+        "VOLUME_UNIT_UNVERIFIED",
+        "AMOUNT_UNIT_UNVERIFIED",
+        "OPEN_INTEREST_UNIT_UNVERIFIED"
+      ],
+      "settle_note": "5158/5105 exact"
+    },
+    "SC0_vs_INE_SC2702": {
+      "left_source": "akshare_sina_futures_main",
+      "right_source": "akshare_ine_daily",
+      "data_domain": "COMMODITY",
+      "scope": "OHLC_ONLY",
+      "price_tolerance": "0.1",
+      "independence_status": "UNKNOWN",
+      "dates": [
+        "2026-12-24",
+        "2026-12-25"
+      ],
+      "common_dates": [
+        "2026-12-24",
+        "2026-12-25"
+      ],
+      "missing_left_dates": [],
+      "missing_right_dates": [],
+      "fields": {
+        "open": {
+          "counts": {
+            "EXACT": 2,
+            "WITHIN_TOLERANCE": 0,
+            "CONFLICT": 0,
+            "MISSING": 0
+          },
+          "max_abs_diff": "0.0",
+          "conflict_dates": [],
+          "missing_dates": []
+        },
+        "high": {
+          "counts": {
+            "EXACT": 2,
+            "WITHIN_TOLERANCE": 0,
+            "CONFLICT": 0,
+            "MISSING": 0
+          },
+          "max_abs_diff": "0.0",
+          "conflict_dates": [],
+          "missing_dates": []
+        },
+        "low": {
+          "counts": {
+            "EXACT": 2,
+            "WITHIN_TOLERANCE": 0,
+            "CONFLICT": 0,
+            "MISSING": 0
+          },
+          "max_abs_diff": "0.0",
+          "conflict_dates": [],
+          "missing_dates": []
+        },
+        "close": {
+          "counts": {
+            "EXACT": 2,
+            "WITHIN_TOLERANCE": 0,
+            "CONFLICT": 0,
+            "MISSING": 0
+          },
+          "max_abs_diff": "0.0",
+          "conflict_dates": [],
+          "missing_dates": []
+        }
+      },
+      "volume_amount": {
+        "volume": {
+          "status": "UNRESOLVED",
+          "reason": "units not verified from upstream declarations; not compared",
+          "compared": 0
+        },
+        "amount": {
+          "status": "UNRESOLVED",
+          "reason": "units not verified from upstream declarations; not compared",
+          "compared": 0
+        },
+        "open_interest": {
+          "status": "UNRESOLVED",
+          "reason": "units not verified from upstream declarations; not compared",
+          "compared": 0
+        }
+      },
+      "result_status": "PENDING_VERIFICATION",
+      "verified_count": 0,
+      "formal_use_allowed": false,
+      "left_basis": "MAIN_CONTRACT_SPLICED",
+      "right_basis": "SINGLE_CONTRACT",
+      "basis_status": "MISMATCH",
+      "blockers": [
+        "BASIS_MISMATCH",
+        "ROLLOVER_EVIDENCE_MISSING",
+        "INDEPENDENCE_UNKNOWN",
+        "VOLUME_UNIT_UNVERIFIED",
+        "AMOUNT_UNIT_UNVERIFIED",
+        "OPEN_INTEREST_UNIT_UNVERIFIED"
+      ],
+      "settle_note": "572.7/567.1 exact; volume diff +2/+5 official-sina retained"
+    },
+    "SI0_vs_GFEX_SI2702": {
+      "left_source": "akshare_sina_futures_main",
+      "right_source": "akshare_gfex_daily",
+      "data_domain": "COMMODITY",
+      "scope": "OHLC_ONLY",
+      "price_tolerance": "5",
+      "independence_status": "UNKNOWN",
+      "dates": [
+        "2026-12-24",
+        "2026-12-25"
+      ],
+      "common_dates": [
+        "2026-12-24",
+        "2026-12-25"
+      ],
+      "missing_left_dates": [],
+      "missing_right_dates": [],
+      "fields": {
+        "open": {
+          "counts": {
+            "EXACT": 2,
+            "WITHIN_TOLERANCE": 0,
+            "CONFLICT": 0,
+            "MISSING": 0
+          },
+          "max_abs_diff": "0",
+          "conflict_dates": [],
+          "missing_dates": []
+        },
+        "high": {
+          "counts": {
+            "EXACT": 2,
+            "WITHIN_TOLERANCE": 0,
+            "CONFLICT": 0,
+            "MISSING": 0
+          },
+          "max_abs_diff": "0",
+          "conflict_dates": [],
+          "missing_dates": []
+        },
+        "low": {
+          "counts": {
+            "EXACT": 2,
+            "WITHIN_TOLERANCE": 0,
+            "CONFLICT": 0,
+            "MISSING": 0
+          },
+          "max_abs_diff": "0",
+          "conflict_dates": [],
+          "missing_dates": []
+        },
+        "close": {
+          "counts": {
+            "EXACT": 2,
+            "WITHIN_TOLERANCE": 0,
+            "CONFLICT": 0,
+            "MISSING": 0
+          },
+          "max_abs_diff": "0",
+          "conflict_dates": [],
+          "missing_dates": []
+        }
+      },
+      "volume_amount": {
+        "volume": {
+          "status": "UNRESOLVED",
+          "reason": "units not verified from upstream declarations; not compared",
+          "compared": 0
+        },
+        "amount": {
+          "status": "UNRESOLVED",
+          "reason": "units not verified from upstream declarations; not compared",
+          "compared": 0
+        },
+        "open_interest": {
+          "status": "UNRESOLVED",
+          "reason": "units not verified from upstream declarations; not compared",
+          "compared": 0
+        }
+      },
+      "result_status": "PENDING_VERIFICATION",
+      "verified_count": 0,
+      "formal_use_allowed": false,
+      "left_basis": "MAIN_CONTRACT_SPLICED",
+      "right_basis": "SINGLE_CONTRACT",
+      "basis_status": "MISMATCH",
+      "blockers": [
+        "BASIS_MISMATCH",
+        "ROLLOVER_EVIDENCE_MISSING",
+        "INDEPENDENCE_UNKNOWN",
+        "VOLUME_UNIT_UNVERIFIED",
+        "AMOUNT_UNIT_UNVERIFIED",
+        "OPEN_INTEREST_UNIT_UNVERIFIED"
+      ],
+      "settle_note": "8380/8370 exact"
+    }
+  },
+  "granularity": {
+    "M0": "390 price cells all tick-1 multiples",
+    "SR0": "390 cells tick-1",
+    "SC0": "390 cells tick-0.1",
+    "SI0": "390 cells tick-5"
+  },
+  "dce": "BLOCKED both egress (VM timeout, PC HTTP 412 anti-bot); sina M0 78 rows obtained, no official pair, no numeric claim",
+  "verified_count": 0,
+  "formal_use_allowed": false,
+  "note": "counts/hashes/classification only; full upstream bars not republished; probe data not written to business DB"
+}

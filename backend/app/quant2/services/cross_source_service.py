@@ -715,11 +715,157 @@ SOURCE_LINEAGE = [
                          "amount/open-interest units undeclared "
                          "(turnover magnitude consistent with "
                          "10k-CNY scale, observation only); "
-                         "SHFE varieties only, DCE/CZCE/INE/"
-                         "GFEX official dailies not yet "
-                         "registered; pairwise independence vs "
+                         "SHFE varieties only (DCE/CZCE/INE/GFEX "
+                         "official dailies registered C21, "
+                         "catalog only); pairwise independence vs "
                          "aggregator republication not evidenced "
                          "as independent production"}),
+    # C21 remaining exchange official dailies (2026-12-26).
+    # Catalog registration only: NOT seeded into the business DB
+    # and NOT formal admission (owner decision pending, as SHFE
+    # in C20). CZCE/INE probed OK from VM egress, GFEX OK from
+    # PC egress (VM timeout/empty), DCE BLOCKED both egress
+    # (VM timeout, PC HTTP 412 anti-bot; never bypassed).
+    # Sina main-continuous matching the max-open-interest
+    # contract evidences republication fidelity and that date's
+    # contract identity, never independent production.
+    dict(provider_id="akshare_dce_daily",
+         upstream_source_id="dce", source_family="dce",
+         data_domain="COMMODITY",
+         interface="futures_daily_dce", source_role="OFFICIAL",
+         source_ref="akshare 1.20.81 -> dce.com.cn official "
+                    "daily per-contract bars; C21 probe "
+                    "2026-12-26 BLOCKED both egress (VM read "
+                    "timeout, PC HTTP 412 anti-bot, never "
+                    "bypassed/retried), evidence/c21",
+         authorization_status="UNVERIFIED",
+         supported_markets=["CN_DCE"],
+         supported_security_types=["FUTURES_CONTRACT"],
+         supported_fields=["open", "high", "low", "close",
+                           "volume", "amount", "open_interest",
+                           "settle", "pre_settle"],
+         time_precision="DATE", update_frequency="UNKNOWN",
+         revision_policy="UNKNOWN",
+         semantic_basis="SINGLE_CONTRACT",
+         units={"price": "UNKNOWN", "volume": "UNKNOWN",
+                "amount": "UNKNOWN", "open_interest": "UNKNOWN"},
+         independence_status="UNKNOWN",
+         detail={"gaps": "BLOCKED probe: dce.com.cn anti-bot "
+                         "HTTP 412 on PC egress and VM read "
+                         "timeout 2026-12-26, no numeric sample "
+                         "obtained, never bypassed; authorization "
+                         "UNVERIFIED (no site terms granting "
+                         "systematic collection evidenced; formal "
+                         "admission needs owner approval); "
+                         "revision policy UNKNOWN; price/volume/"
+                         "amount/open-interest units undeclared "
+                         "in interface; pairwise independence vs "
+                         "aggregator republication not evidenced"}),
+    dict(provider_id="akshare_czce_daily",
+         upstream_source_id="czce", source_family="czce",
+         data_domain="COMMODITY",
+         interface="futures_daily_czce", source_role="OFFICIAL",
+         source_ref="akshare 1.20.81 -> czce.com.cn official "
+                    "daily per-contract bars; C21 probe "
+                    "2026-12-26 20261224/20261225 OK 247 "
+                    "contracts/day, SR705 max-OI exact vs sina "
+                    "SR0 2d, evidence/c21",
+         authorization_status="UNVERIFIED",
+         supported_markets=["CN_CZCE"],
+         supported_security_types=["FUTURES_CONTRACT"],
+         supported_fields=["open", "high", "low", "close",
+                           "volume", "amount", "open_interest",
+                           "settle", "pre_settle"],
+         time_precision="DATE", update_frequency="UNKNOWN",
+         revision_policy="UNKNOWN",
+         semantic_basis="SINGLE_CONTRACT",
+         units={"price": "UNKNOWN", "volume": "UNKNOWN",
+                "amount": "UNKNOWN", "open_interest": "UNKNOWN"},
+         independence_status="UNKNOWN",
+         detail={"gaps": "authorization UNVERIFIED (no site "
+                         "terms granting systematic collection "
+                         "evidenced; formal admission needs owner "
+                         "approval); revision policy UNKNOWN; "
+                         "price unit per-product undeclared; "
+                         "volume/amount/open-interest units "
+                         "undeclared (turnover magnitude "
+                         "consistent with 10k-CNY scale, "
+                         "observation only); pairwise "
+                         "independence vs aggregator "
+                         "republication not evidenced as "
+                         "independent production"}),
+    dict(provider_id="akshare_ine_daily",
+         upstream_source_id="ine", source_family="ine",
+         data_domain="COMMODITY",
+         interface="futures_daily_ine", source_role="OFFICIAL",
+         source_ref="akshare 1.20.81 -> ine.cn official daily "
+                    "per-contract bars; C21 probe 2026-12-26 "
+                    "20261224/20261225 OK 66 contracts/day, "
+                    "SC2702 max-OI OHLC/settle/OI exact vs sina "
+                    "SC0 2d (volume off by 2 and 5), "
+                    "evidence/c21",
+         authorization_status="UNVERIFIED",
+         supported_markets=["CN_INE"],
+         supported_security_types=["FUTURES_CONTRACT"],
+         supported_fields=["open", "high", "low", "close",
+                           "volume", "amount", "open_interest",
+                           "settle", "pre_settle"],
+         time_precision="DATE", update_frequency="UNKNOWN",
+         revision_policy="UNKNOWN",
+         semantic_basis="SINGLE_CONTRACT",
+         units={"price": "UNKNOWN", "volume": "UNKNOWN",
+                "amount": "UNKNOWN", "open_interest": "UNKNOWN"},
+         independence_status="UNKNOWN",
+         detail={"gaps": "authorization UNVERIFIED (no site "
+                         "terms granting systematic collection "
+                         "evidenced; formal admission needs owner "
+                         "approval); revision policy UNKNOWN "
+                         "(C21 SC2702 volume differs by 2 and 5 "
+                         "vs sina, timing/revision unresolved); "
+                         "price unit per-product undeclared; "
+                         "volume/amount/open-interest units "
+                         "undeclared (turnover magnitude "
+                         "consistent with 10k-CNY scale, "
+                         "observation only); pairwise "
+                         "independence vs aggregator "
+                         "republication not evidenced as "
+                         "independent production"}),
+    dict(provider_id="akshare_gfex_daily",
+         upstream_source_id="gfex", source_family="gfex",
+         data_domain="COMMODITY",
+         interface="futures_daily_gfex", source_role="OFFICIAL",
+         source_ref="akshare 1.20.81 -> gfex.com.cn official "
+                    "daily per-contract bars; C21 probe "
+                    "2026-12-26 VM timeout/empty, PC egress "
+                    "20261224/20261225 OK 55 contracts/day, "
+                    "SI2702 max-OI exact vs sina SI0 2d, "
+                    "evidence/c21",
+         authorization_status="UNVERIFIED",
+         supported_markets=["CN_GFEX"],
+         supported_security_types=["FUTURES_CONTRACT"],
+         supported_fields=["open", "high", "low", "close",
+                           "volume", "amount", "open_interest",
+                           "settle", "pre_settle"],
+         time_precision="DATE", update_frequency="UNKNOWN",
+         revision_policy="UNKNOWN",
+         semantic_basis="SINGLE_CONTRACT",
+         units={"price": "UNKNOWN", "volume": "UNKNOWN",
+                "amount": "UNKNOWN", "open_interest": "UNKNOWN"},
+         independence_status="UNKNOWN",
+         detail={"gaps": "authorization UNVERIFIED (no site "
+                         "terms granting systematic collection "
+                         "evidenced; formal admission needs owner "
+                         "approval); revision policy UNKNOWN; "
+                         "price unit per-product undeclared; "
+                         "volume/amount/open-interest units "
+                         "undeclared (turnover magnitude "
+                         "consistent with 10k-CNY scale, "
+                         "observation only); VM egress "
+                         "timeout/empty vs PC egress OK, "
+                         "egress sensitivity unresolved; "
+                         "pairwise independence vs aggregator "
+                         "republication not evidenced as "
+                         "independent production"}),
 ]
 
 

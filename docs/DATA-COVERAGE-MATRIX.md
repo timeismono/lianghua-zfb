@@ -33,16 +33,16 @@ snapshot 均 UNKNOWN/PENDING/WARNING、formal 全 false，
 | 新闻 | 40 条 / 链接 97 / impacts 0 | 人工标签 0/260，情绪隔离 |
 | 指数/ETF/股票日线 | 0（ETF 占位档案 1） | 工程封存、真实数据未采集 |
 | 公司行为 | 三样本原件 PENDING | 300750 偏差 2.34e-5 FAIL 保留 |
-| 行业/商品 | UNKNOWN / 样本证据 PENDING（C20） | 行业无证据不回填历史；商品新浪主连 3 品种 78 日 + 上期所官方 2 日样本对账 OHLC 24/24 EXACT（AU 量差 1 保留），业务库 0 行、谱系 3 条未入业务库、东财双出口 BLOCKED，formal false |
+| 行业/商品 | UNKNOWN / 样本证据 PENDING（C20+C21） | 行业无证据不回填历史；商品新浪主连 vs 上期所（C20）及 CZCE/INE/GFEX（C21）官方最大持仓量合约各 2 日 OHLC 24/24+24/24 EXACT（AU 量差 1、SC 量差 2/5 保留），DCE 反爬 412 双出口 BLOCKED、东财 BLOCKED，商品业务库 0 行，formal false |
 | IOPV | BLOCKED | 无受治理盘中源 |
-| 跨源 VERIFIED | 0 | 独立第二源未证；基金净值 79 格 PENDING；C17 指数 60 日×3 对 OHLC 720 格零冲突 PENDING；C19 ETF 60 日×2 只 OHLC 480 格全 EXACT PENDING（量额单位未声明 UNRESOLVED、新浪复权 UNKNOWN）；C20 商品新浪主连 vs 上期所官方最大持仓量合约 2 日×3 品种 OHLC 24/24 EXACT PENDING（AU 量差 1、换月规则未披露、东财 BLOCKED）；谱系 21 条中 INDEX_DAILY 3 条已入业务库（C18）、ETF_DAILY 2 条已入业务库（C20，lineage 共 5）、商品 3 条登记待批、其余 13 条未登记） |
+| 跨源 VERIFIED | 0 | 独立第二源未证；基金净值 79 格 PENDING；C17 指数 60 日×3 对 OHLC 720 格零冲突 PENDING；C19 ETF 60 日×2 只 OHLC 480 格全 EXACT PENDING（量额单位未声明 UNRESOLVED、新浪复权 UNKNOWN）；C20 商品新浪主连 vs 上期所官方最大持仓量合约 2 日×3 品种 OHLC 24/24 EXACT PENDING（AU 量差 1、换月规则未披露、东财 BLOCKED）；C21 四所官方（CZCE/INE/GFEX 对账 OHLC 24/24 EXACT、DCE BLOCKED）PENDING；谱系 25 条中 INDEX_DAILY 3（C18）+ETF_DAILY 2（C20）已入业务库、商品 3 条 C21 入业务库（lineage 共 8，见 C21 执行记录）、四所官方 4 条仅目录登记待批、其余 13 条未登记） |
 | 支付宝渠道池 | 可购买 0 / 分母 UNKNOWN | 与全市场池解耦，未采集 |
 
 ## 3. 完成度（四分，不合并、不虚报百分比）
 
 - **工程**：D01.2/D02-A/B01–B06/C01 技术封存；C02–C13、
-  S03–S10 工程层实施（开关默认关）；Docker 必测集 372
-  节点（PC PASS @52cb597，含 C20 商品跨源 7 节点）。
+  S03–S10 工程层实施（开关默认关）；Docker 必测集 378
+  节点（含 C21 四所官方 6 节点，PC 验收见 C21 执行记录）。
   工程链基本闭环。
 - **数据**：未闭环。NAV 覆盖 262/30,915 只、日历 SSE+SZSE+BSE+HKEX
   准入齐（formal false）、跨源 VERIFIED=0、多域
