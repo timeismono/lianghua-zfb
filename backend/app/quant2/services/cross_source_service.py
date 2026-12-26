@@ -407,13 +407,25 @@ SOURCE_LINEAGE = [
          units={"price": "INDEX_POINTS", "volume": "UNKNOWN",
                 "amount": "UNKNOWN"},
          independence_status="UNKNOWN",
-         detail={"gaps": "production chain vs publisher/exchange "
-                         "feed not evidenced; authorization "
-                         "UNVERIFIED; revision policy UNKNOWN; "
-                         "volume unit undeclared (numeric scale "
-                         "equals csindex volume 60/60d x2 in C17, "
-                         "magnitude only, not a unit declaration); "
-                         "no amount field"}),
+         detail={"gaps": "authorization UNVERIFIED (no licence "
+                         "held by this project; sina's own vendor "
+                         "licence does not transfer); revision "
+                         "policy UNKNOWN; volume unit undeclared "
+                         "(numeric scale equals csindex volume "
+                         "60/60d x2 in C17, magnitude only, not a "
+                         "unit declaration); no amount field",
+                 "terms_check": "C18 2026-12-26: SSE data-service "
+                         "vendor list (english.sse.com.cn/markets/"
+                         "dataservice/list/, sha256 4db97725...d49) "
+                         "names Beijing Sina Finance Information "
+                         "Service Co., Ltd. as a Real Time China "
+                         "Indices licensee (indices created by "
+                         "CSIC/SSE): sina index values are licensed "
+                         "redistribution of publisher values, not "
+                         "independent production; pairwise "
+                         "independence vs csindex/cni therefore "
+                         "stays UNKNOWN (negative evidence), "
+                         "never INDEPENDENT_EVIDENCED"}),
     dict(provider_id="akshare_csindex",
          upstream_source_id="csindex", source_family="csindex",
          data_domain="INDEX_DAILY",
@@ -433,16 +445,31 @@ SOURCE_LINEAGE = [
          units={"price": "INDEX_POINTS", "volume": "UNKNOWN",
                 "amount": "UNKNOWN", "change_pct": "UNKNOWN"},
          independence_status="UNKNOWN",
-         detail={"gaps": "site terms / index licence for "
-                         "systematic collection not evidenced "
-                         "(formal admission needs owner approval); "
-                         "revision policy UNKNOWN; volume/amount/"
-                         "change_pct units undeclared upstream "
-                         "(C17 magnitude: amount consistent with "
-                         "CNY 100M scale, change_pct consistent "
-                         "with percent; observations, not "
-                         "declarations); pairwise independence vs "
-                         "sina republication chain not evidenced"}),
+         detail={"gaps": "no site terms granting systematic "
+                         "collection or personal-research use "
+                         "found (C18 check below); index licence "
+                         "not held, formal admission needs owner "
+                         "approval; revision policy UNKNOWN; "
+                         "volume/amount/change_pct units "
+                         "undeclared upstream (C17 magnitude: "
+                         "amount consistent with CNY 100M scale, "
+                         "change_pct consistent with percent; "
+                         "observations, not declarations); "
+                         "pairwise independence vs sina licensed "
+                         "redistribution not evidenced",
+                 "terms_check": "C18 2026-12-26 low-frequency "
+                         "official-site check: csindex.com.cn "
+                         "homepage is a JS shell with no terms "
+                         "text (sha256 811bcea9...d8f4); official "
+                         "CSIC publication legal statement "
+                         "(oss-ch.csindex.com.cn 2025 semi-annual "
+                         "report, sha256 46f093fc...9b3) reserves "
+                         "copyright and bars copying/republishing/"
+                         "citing/public release without prior "
+                         "written consent of CSIC, trademarks "
+                         "likewise; no personal-research or "
+                         "systematic-collection permission found, "
+                         "authorization stays UNVERIFIED"}),
     dict(provider_id="akshare_cni",
          upstream_source_id="cni", source_family="cni",
          data_domain="INDEX_DAILY",
@@ -462,9 +489,11 @@ SOURCE_LINEAGE = [
          units={"price": "INDEX_POINTS", "volume": "UNKNOWN",
                 "amount": "UNKNOWN", "change_pct": "UNKNOWN"},
          independence_status="UNKNOWN",
-         detail={"gaps": "site terms / index licence not "
-                         "evidenced (formal admission needs owner "
-                         "approval); revision policy UNKNOWN; "
+         detail={"gaps": "no site terms granting systematic "
+                         "collection or personal-research use "
+                         "found (C18 check below); index licence "
+                         "not held, formal admission needs owner "
+                         "approval; revision policy UNKNOWN; "
                          "volume/amount units undeclared and C17 "
                          "volume scale is not a constant multiple "
                          "of sina volume (ratio 3.4-3.6M varying), "
@@ -472,7 +501,23 @@ SOURCE_LINEAGE = [
                          "akshare source divides change_pct by "
                          "100 (fraction form, library transform, "
                          "not upstream declaration); pairwise "
-                         "independence vs sina not evidenced"}),
+                         "independence vs sina licensed "
+                         "redistribution not evidenced",
+                 "terms_check": "C18 2026-12-26 low-frequency "
+                         "official-site check: cnindex.com.cn "
+                         "homepage carries no terms text (sha256 "
+                         "f6e9b07e...9b4); SZSE Component Index "
+                         "methodology (399001, szse.cn official "
+                         "PDF 2019-02, sha256 212dc87d...9ee6) "
+                         "states the index is SZSE property and "
+                         "bars tracking/trading/benchmark use "
+                         "without written permission of SZSE or "
+                         "Shenzhen Securities Information, whose "
+                         "disclaimer likewise bars copying or "
+                         "redistributing file data without "
+                         "written permission; no personal-"
+                         "research permission found, "
+                         "authorization stays UNVERIFIED"}),
 ]
 
 
