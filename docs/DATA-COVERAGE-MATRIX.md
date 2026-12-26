@@ -33,17 +33,17 @@ snapshot 均 UNKNOWN/PENDING/WARNING、formal 全 false，
 | 新闻 | 40 条 / 链接 97 / impacts 0 | 人工标签 0/260，情绪隔离 |
 | 指数/ETF/股票日线 | 0（ETF 占位档案 1） | 工程封存、真实数据未采集 |
 | 公司行为 | 三样本原件 PENDING | 300750 偏差 2.34e-5 FAIL 保留 |
-| 行业/商品 | 样本证据 PENDING（C20–C22） | 行业：申万一级 31/801030 历史 6515 行/成份 413 行探针 OK（C22，PC 出口），东财行业板块 push2 限流 BLOCKED 无第二源样本，分类版本/成份 PIT 历史 UNKNOWN 不回填，申万谱系仅目录登记未入业务库；商品新浪主连 vs 上期所（C20）及 CZCE/INE/GFEX（C21）官方最大持仓量合约各 2 日 OHLC 24/24+24/24 EXACT（AU 量差 1、SC 量差 2/5 保留），DCE 反爬 412 双出口 BLOCKED、东财 BLOCKED，商品业务库 0 行，formal false |
+| 行业/商品 | 样本证据 PENDING（C20–C22） | 行业：申万一级 31/801030 历史 6515 行/成份 413 行探针 OK（C22，PC 出口），东财行业板块 push2 限流 BLOCKED 无第二源样本，分类版本/成份 PIT 历史 UNKNOWN 不回填，申万谱系已入业务库（C23，lineage 共 16），申万二/三级探针 0 行空返回 BLOCKED_EMPTY（C23）；商品新浪主连 vs 上期所（C20）及 CZCE/INE/GFEX（C21）官方最大持仓量合约各 2 日 OHLC 24/24+24/24 EXACT（AU 量差 1、SC 量差 2/5 保留），DCE 反爬 412 双出口 BLOCKED、东财 BLOCKED，商品业务库 0 行，formal false |
 | IOPV | BLOCKED | 无受治理盘中源 |
-| 跨源 VERIFIED | 0 | 独立第二源未证；基金净值 79 格 PENDING；C17 指数 60 日×3 对 OHLC 720 格零冲突 PENDING；C19 ETF 60 日×2 只 OHLC 480 格全 EXACT PENDING（量额单位未声明 UNRESOLVED、新浪复权 UNKNOWN）；C20 商品新浪主连 vs 上期所官方最大持仓量合约 2 日×3 品种 OHLC 24/24 EXACT PENDING（AU 量差 1、换月规则未披露、东财 BLOCKED）；C21 四所官方（CZCE/INE/GFEX 对账 OHLC 24/24 EXACT、DCE BLOCKED 无样本）；C22 股票新浪 vs 腾讯/新浪 vs Baostock 10 日 OHLC 各 40/40 EXACT PENDING（量额单位未声明 UNRESOLVED）；谱系 26 条中 INDEX_DAILY 3（C18）+ETF_DAILY 2（C20）+商品 3（C21）+四所官方 4（C22，含 DCE 无样本）已入业务库（lineage 共 12，见 C22 执行记录）、申万行业指数 1 条仅目录登记待批、其余 13 条未登记 |
+| 跨源 VERIFIED | 0 | 独立第二源未证；基金净值 79 格 PENDING；C17 指数 60 日×3 对 OHLC 720 格零冲突 PENDING；C19 ETF 60 日×2 只 OHLC 480 格全 EXACT PENDING（量额单位未声明 UNRESOLVED、新浪复权 UNKNOWN）；C20 商品新浪主连 vs 上期所官方最大持仓量合约 2 日×3 品种 OHLC 24/24 EXACT PENDING（AU 量差 1、换月规则未披露、东财 BLOCKED）；C21 四所官方（CZCE/INE/GFEX 对账 OHLC 24/24 EXACT、DCE BLOCKED 无样本）；C22 股票新浪 vs 腾讯/新浪 vs Baostock 10 日 OHLC 各 40/40 EXACT PENDING（量额单位未声明 UNRESOLVED）；谱系 26 条中 INDEX_DAILY 3（C18）+ETF_DAILY 2（C20）+商品 3（C21）+四所官方 4（C22，含 DCE 无样本）+申万行业指数 1/股票 3（C23）已入业务库（lineage 共 16，见 C23 执行记录）、其余 10 条未登记（东财/Tushare/因子/公司行为/净值） |
 | 支付宝渠道池 | 可购买 0 / 分母 UNKNOWN | 与全市场池解耦，未采集 |
 
 ## 3. 完成度（四分，不合并、不虚报百分比）
 
 - **工程**：D01.2/D02-A/B01–B06/C01 技术封存；C02–C13、
-  S03–S10 工程层实施（开关默认关）；Docker 必测集 384
-  节点（PC PASS @81482e9，含 C22 四所 seed/行业股票
-  6 节点；首候选 381/384 失败保留）。
+  S03–S10 工程层实施（开关默认关）；Docker 必测集 390
+  节点（PC PASS @764b1a9，含 C23 申万股票 seed
+  6 节点；C22 首候选 381/384 失败保留）。
   工程链基本闭环。
 - **数据**：未闭环。NAV 覆盖 262/30,915 只、日历 SSE+SZSE+BSE+HKEX
   准入齐（formal false）、跨源 VERIFIED=0、多域

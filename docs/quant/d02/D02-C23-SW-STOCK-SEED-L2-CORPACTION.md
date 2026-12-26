@@ -29,7 +29,16 @@ UNVERIFIED、独立性 UNKNOWN、修订政策 UNKNOWN 不变；
 申万量额 UNKNOWN）。seed 后五对独立性复核（股票三对 +
 申万 vs 中证/新浪指数）UNKNOWN、独立源数 NULL。
 
-执行结果：见归档提交与
+执行结果（2026-12-27 01:20 Asia/Shanghai，批次结束后）：
+dry-run `DRY_RUN_WOULD_SEED`（12→12）→ seed **`SEEDED`**
+（四条 INSERTED v1，lineage 12→16，available_at=
+2026-12-26T17:20:06.115625+00:00 FIRST_OBSERVED/B）→
+seed 再跑 `ALREADY_SEEDED_IDEMPOTENT`（四条 DUPLICATE）
+→ status 复核五对 UNKNOWN/独立源数 NULL。四步 exit 0，
+运行 api 未重启、23 开关全 false、health ok、quant2
+404；funds 30915/nav 773175（262 只）/holdings 268/
+news 40/links 97/impacts 0/calendar 1460/index_daily 0/
+etf_daily 0 不变。详见
 `evidence/c23-sw-stock-lineage-seed/EXECUTION-RECORD.md`。
 
 ## 2. 下一域探针：申万二级不可行 + 分红二级视图
@@ -85,5 +94,15 @@ A03/live BLOCKED 不变，formal 恒 false、权重 0。谱系入
 
 ## 5. PC Docker 验收
 
-见归档提交与 EXECUTION-RECORD（独立 clone、业务 Compose
-目录未 checkout、运行 api 未重启）。
+候选 764b1a9380d0331d3e706d1aacb529f220682c77，PC 独立
+clone C:\Users\Public\lianghua-c23-20261227（业务 Compose
+目录未 checkout、运行 api 未重启）：W1 entry PASS，
+Docker 全量 **390 passed**（JUnit tests=390 failures=0
+errors=0 skipped=0），
+D02BC02_DOCKER_POSTGRESQL_ACCEPTANCE_PASS，exit 0。
+manifest_sha256=
+c21ed7b30f1d9c13b332ac14bed59f9fbfa0211d62aca0b6a27bbbd4c0315ac2，
+junit_sha256=
+7d9c6fe7094732bdcb5598cf7e972b4b736d610e8cac99cf220f70a1f196732a，
+验收日志在 PC AppData\Local\lianghua-d02bc02\
+20261227010636-717179\acceptance.log。
