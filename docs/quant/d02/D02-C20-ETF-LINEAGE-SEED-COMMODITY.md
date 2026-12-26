@@ -29,9 +29,17 @@ user=pfm alembic=0032_quant2_c09_cov，sync_running=0
 量额单位 UNKNOWN 不变；seed 后对独立性复核 UNKNOWN、
 独立源数 NULL。
 
-执行结果：见 `evidence/c20-etf-lineage-seed/EXECUTION-RECORD.md`
-（dry-run→seed→seed 再跑幂等→status，计数前后与开关/
-health/quant2 404 复核）。
+执行结果（2026-12-26 23:15，批次结束后）：dry-run
+`DRY_RUN_WOULD_SEED`（3→3）→ seed **`SEEDED`**（两条
+INSERTED v1，lineage 3→5，available_at=
+2026-12-26T15:15:21.078100+00:00 FIRST_OBSERVED/B）→
+seed 再跑 `ALREADY_SEEDED_IDEMPOTENT`（两条 DUPLICATE）
+→ status 复核对 UNKNOWN/独立源数 NULL。四步 exit 0，
+运行 api 未重启、23 开关全 false、名单空、health ok、
+quant2 404；funds 30915/nav 773175（262 只）/holdings
+268/news 40/links 97/impacts 0/calendar 1460/
+index_daily 0/etf_daily 0 不变。详见
+`evidence/c20-etf-lineage-seed/EXECUTION-RECORD.md`。
 
 ## 2. 下一域选择：商品（COMMODITY）
 
@@ -159,8 +167,19 @@ A03/live BLOCKED 不变，formal 恒 false、权重 0。商品
 
 ## 7. PC Docker 验收
 
-见归档提交（候选 SHA、W1 entry、Docker 372 结果、
-manifest/JUnit 哈希、业务库 seed 后复核）。
+候选 52cb597febb9e75d5102bfa3b03245b972e83729，PC 独立
+clone C:\Users\Public\lianghua-c20-20261226（业务 Compose
+目录未 checkout、运行 api 未重启）：W1 entry PASS
+（selftest 34/34、static 52/52、preflight PASS），
+Docker 全量 **372 passed**（260.41s，JUnit tests=372
+failures=0 errors=0 skipped=0），
+D02BC02_DOCKER_POSTGRESQL_ACCEPTANCE_PASS，exit 0，首轮
+通过。manifest_sha256=
+f19b1e24f05ef929c922343a42933aa4cb67d22f5ce31985f8bc896a087f5c7e，
+junit_sha256=
+b52a73d7e21f1948e14f7db77a562fd6c22a3b79a0094911e46e4f877d499bed，
+验收日志在 PC AppData\Local\lianghua-d02bc02\
+20261226230641-750264\acceptance.log。
 
 ## 证据 SHA256
 

@@ -1,0 +1,127 @@
+{
+  "mode": "dry-run",
+  "db": "private_fund_manager",
+  "user": "pfm",
+  "alembic": "0032_quant2_c09_cov",
+  "counts_before": {
+    "lineage_total": 3,
+    "funds": 30915,
+    "nav": 773175,
+    "nav_funds": 262,
+    "holdings_q2": 268,
+    "news": 40,
+    "links": 97,
+    "impacts": 0,
+    "announcements": 4,
+    "reviews": 4,
+    "snapshots": 4,
+    "trading_calendar": 1460,
+    "index_daily": 0,
+    "etf_daily": 0,
+    "sync_running": 0
+  },
+  "lineage_before": [
+    {
+      "id": "e8dd73e3-6137-4616-8199-510266673105",
+      "provider_id": "akshare_cni",
+      "data_domain": "INDEX_DAILY",
+      "version": "v1",
+      "authorization_status": "UNVERIFIED",
+      "independence_status": "UNKNOWN",
+      "basis_level": "B",
+      "available_at": "2026-12-26T11:31:37.926078+00:00",
+      "available_at_basis": "FIRST_OBSERVED",
+      "raw_payload_hash": "c09b822609f9a1eb47ab112da0679953e85a8e161ec68b20e3e05a3987601c52"
+    },
+    {
+      "id": "d7ed802c-544e-4aaa-b502-7d809e66834a",
+      "provider_id": "akshare_csindex",
+      "data_domain": "INDEX_DAILY",
+      "version": "v1",
+      "authorization_status": "UNVERIFIED",
+      "independence_status": "UNKNOWN",
+      "basis_level": "B",
+      "available_at": "2026-12-26T11:31:37.926078+00:00",
+      "available_at_basis": "FIRST_OBSERVED",
+      "raw_payload_hash": "6813ba13a96d186a8ea176603a1de730f4cdd75570303ebbc016d7d84ba1733d"
+    },
+    {
+      "id": "53011288-60df-439d-a9e6-f020e841a1d2",
+      "provider_id": "akshare_sina_index",
+      "data_domain": "INDEX_DAILY",
+      "version": "v1",
+      "authorization_status": "UNVERIFIED",
+      "independence_status": "UNKNOWN",
+      "basis_level": "B",
+      "available_at": "2026-12-26T11:31:37.926078+00:00",
+      "available_at_basis": "FIRST_OBSERVED",
+      "raw_payload_hash": "4160e121e38722c2c7171ddc0d662355a59e84a8ff1859337cbd5d6f3ebf9559"
+    }
+  ],
+  "catalog_providers": [
+    "akshare_em_etf",
+    "akshare_sina_etf"
+  ],
+  "formal_use_allowed": false,
+  "verified_count": 0,
+  "status": "DRY_RUN_WOULD_SEED",
+  "would_register": [
+    "akshare_em_etf",
+    "akshare_sina_etf"
+  ],
+  "counts_after": {
+    "lineage_total": 3,
+    "funds": 30915,
+    "nav": 773175,
+    "nav_funds": 262,
+    "holdings_q2": 268,
+    "news": 40,
+    "links": 97,
+    "impacts": 0,
+    "announcements": 4,
+    "reviews": 4,
+    "snapshots": 4,
+    "trading_calendar": 1460,
+    "index_daily": 0,
+    "etf_daily": 0,
+    "sync_running": 0
+  },
+  "lineage_after": [
+    {
+      "id": "e8dd73e3-6137-4616-8199-510266673105",
+      "provider_id": "akshare_cni",
+      "data_domain": "INDEX_DAILY",
+      "version": "v1",
+      "authorization_status": "UNVERIFIED",
+      "independence_status": "UNKNOWN",
+      "basis_level": "B",
+      "available_at": "2026-12-26T11:31:37.926078+00:00",
+      "available_at_basis": "FIRST_OBSERVED",
+      "raw_payload_hash": "c09b822609f9a1eb47ab112da0679953e85a8e161ec68b20e3e05a3987601c52"
+    },
+    {
+      "id": "d7ed802c-544e-4aaa-b502-7d809e66834a",
+      "provider_id": "akshare_csindex",
+      "data_domain": "INDEX_DAILY",
+      "version": "v1",
+      "authorization_status": "UNVERIFIED",
+      "independence_status": "UNKNOWN",
+      "basis_level": "B",
+      "available_at": "2026-12-26T11:31:37.926078+00:00",
+      "available_at_basis": "FIRST_OBSERVED",
+      "raw_payload_hash": "6813ba13a96d186a8ea176603a1de730f4cdd75570303ebbc016d7d84ba1733d"
+    },
+    {
+      "id": "53011288-60df-439d-a9e6-f020e841a1d2",
+      "provider_id": "akshare_sina_index",
+      "data_domain": "INDEX_DAILY",
+      "version": "v1",
+      "authorization_status": "UNVERIFIED",
+      "independence_status": "UNKNOWN",
+      "basis_level": "B",
+      "available_at": "2026-12-26T11:31:37.926078+00:00",
+      "available_at_basis": "FIRST_OBSERVED",
+      "raw_payload_hash": "4160e121e38722c2c7171ddc0d662355a59e84a8ff1859337cbd5d6f3ebf9559"
+    }
+  ]
+}
