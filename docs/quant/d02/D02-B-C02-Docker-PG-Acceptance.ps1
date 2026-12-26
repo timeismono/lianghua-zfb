@@ -382,6 +382,32 @@ sys.exit(1 if problems else 0)
 Set-Content -Path (Join-Path $script:HelperDir "check_junit.py") `
   -Encoding ASCII -Value $checkJunitPy
 
+# Required nodes travel by FILE, never by host argv: at 348 nodes
+# the docker-run command line exceeded the Windows CreateProcess
+# limit ("filename or extension is too long", 2026-12-26 run
+# 20261226140119-949658, failure retained). The helper reads the
+# exact required_nodes.txt (same file check_junit verifies) and
+# runs pytest with those node ids inside the container; a missing,
+# empty or duplicated node list fails closed before pytest starts.
+$runRequiredPytestPy = @'
+import subprocess
+import sys
+
+nodes = [line.strip() for line in
+         open(sys.argv[1], encoding="ascii") if line.strip()]
+if not nodes or len(set(nodes)) != len(nodes):
+    sys.stderr.write("required nodes file empty or duplicated\n")
+    sys.exit(2)
+print("required_nodes_from_file=%d" % len(nodes))
+sys.exit(subprocess.call(
+    [sys.executable, "-m", "pytest"] + nodes +
+    ["-q", "-p", "no:cacheprovider",
+     "--junitxml=/accept-out/junit.xml"]))
+'@
+Set-Content -Path (Join-Path $script:HelperDir `
+  "run_required_pytest.py") -Encoding ASCII `
+  -Value $runRequiredPytestPy
+
 # D02-B06 unified schema acceptance contract (29 entries: 3 TABLE,
 # 3 PK, 12 INDEX, 5 CHECK, 3 FKCOUNT, 3 UNIQUECOUNT). This is the
 # single object list the Docker script verifies against the real
@@ -902,7 +928,8 @@ function Build-Manifest {
   }
   # Acceptance helpers are generated this run and part of the manifest.
   foreach ($helper in @("identity.py", "verify_manifest.py",
-                        "check_junit.py", "required_nodes.txt")) {
+                        "check_junit.py", "run_required_pytest.py",
+                        "required_nodes.txt")) {
     $hp = Join-Path $script:HelperDir $helper
     $hh = (Get-FileHash $hp -Algorithm SHA256).Hash.ToLower()
     $lines += ($hh + "  acceptance/" + $helper)
@@ -1695,11 +1722,9 @@ try {
     @($script:SchemaContract).Count)
 
   # ---- required tests, JUnit exported to controlled host dir ----
-  $pytestArgs = @("-m", "pytest") + $script:RequiredNodes + @(
-    "-q", "-p", "no:cacheprovider",
-    "--junitxml=/accept-out/junit.xml")
-  [void](Invoke-Candidate "required D02-B-C01 tests" `
-    $pytestArgs @($testsMount, $outMount, $scriptMount, $b06ScriptMount, $c02ScriptMount, $frozenMount, $manifestMount, $frontendMount, $frontendTestsMount, $workerMount, $composeMount, $c02EvidenceMount) $TestImage $testCred)
+  [void](Invoke-Candidate "required D02-B-C01 tests" @(
+    "/accept/run_required_pytest.py",
+    "/accept/required_nodes.txt") @($helperMount, $testsMount, $outMount, $scriptMount, $b06ScriptMount, $c02ScriptMount, $frozenMount, $manifestMount, $frontendMount, $frontendTestsMount, $workerMount, $composeMount, $c02EvidenceMount) $TestImage $testCred)
   Assert-True (Test-Path $script:JunitFile) `
     "JUnit XML exported to controlled host directory"
   $junitItem = Get-Item $script:JunitFile
