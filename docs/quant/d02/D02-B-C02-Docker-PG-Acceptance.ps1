@@ -1,5 +1,5 @@
 # D02-B-C02 Docker PostgreSQL acceptance (owner PC, PS 5.1)
-# Stage: D02-B-C02 + R1 + R1-P1 + R2a + R2a-R1 + R2a-R1-P1 + R2a-R1-P2 + R2a-R1-P2.1 + R2a-R1-P2.2 + W1 PS5.1 quoting fix + R5 fund policy + C05/C07/C08 audit fix + S10 system acceptance + C06 corp-action evidence + C09 coverage-expansion planning + C10 calendar evidence intake + C11 review separation + C12 SZSE intake/SSE blocked + C13 HKEX intake/stale-lock recovery + C12 SZSE official-URL admission prep (346 prior + 1 SZSE official-domain gate = 347 nodes)
+# Stage: D02-B-C02 + R1 + R1-P1 + R2a + R2a-R1 + R2a-R1-P1 + R2a-R1-P2 + R2a-R1-P2.1 + R2a-R1-P2.2 + W1 PS5.1 quoting fix + R5 fund policy + C05/C07/C08 audit fix + S10 system acceptance + C06 corp-action evidence + C09 coverage-expansion planning + C10 calendar evidence intake + C11 review separation + C12 SZSE intake/SSE blocked + C13 HKEX intake/stale-lock recovery + C12 SZSE official-URL admission prep + C14 announcement_audit formal-from-snapshot fix (347 prior + 1 audit-formal node = 348 nodes)
 # DOCKER_POSTGRESQL_GATE=BLOCKED / NOT_RUN until run on the owner PC
 # and the log is returned. Embedded pgserver does NOT substitute:
 # the test image deliberately does not install pgserver, so an
@@ -788,6 +788,7 @@ $script:RequiredNodes = @(
   "tests/test_quant2_c10_calendar_evidence_intake.py::test_szse_official_url_passes_domain_gate_cninfo_corroborating_only",
   "tests/test_quant2_c10_calendar_evidence_intake.py::test_hkex_half_day_separate_from_full_day_closed",
   "tests/test_quant2_c10_calendar_evidence_intake.py::test_hkex_available_at_never_backfilled_and_not_verified",
+  "tests/test_quant2_c10_calendar_evidence_intake.py::test_announcement_audit_formal_derived_from_actual_snapshot",
   "tests/test_quant2_stale_lock_recovery.py::test_stale_lock_threshold_default_1800",
   "tests/test_quant2_stale_lock_recovery.py::test_stale_sync_nav_lock_recovered_queue_continues",
   "tests/test_quant2_stale_lock_recovery.py::test_fresh_lock_rejected_batch_pauses_without_counting",
@@ -1341,7 +1342,7 @@ try {
     -SimpleMatch "D02BC01_PG_TEST_URL"
   Assert-True ($null -ne $hitC01) `
     "C01 test file reads D02BC01_PG_TEST_URL"
-  Assert-True (@($script:RequiredNodes).Count -eq 347) "exactly 347 required D02-B-C02 nodes (346 prior + 1 C12 SZSE official-domain gate)"
+  Assert-True (@($script:RequiredNodes).Count -eq 348) "exactly 348 required D02-B-C02 nodes (347 prior + 1 C14 announcement_audit formal-from-snapshot)"
   $dockerVer = Invoke-Native "docker version" "docker" @(
     "version", "--format", "{{.Server.Version}}")
   $script:DockerOk = $true

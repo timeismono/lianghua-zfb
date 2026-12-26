@@ -200,6 +200,8 @@ def test_szse_official_url_passes_domain_gate_cninfo_corroborating_only():
     szse.cn page (HTTPS) so D01 submit_announcement accepts it; the
     cninfo PDF the transcription was made from stays corroborating
     provenance and must NOT pass the official-domain gate."""
+    from sqlalchemy import select
+
     from app.quant2.services import calendar_service as cal
     szse = {i["market"]: i for i in _census()["items"]}["SZSE"]
     assert szse["source_url"] == (
@@ -222,3 +224,106 @@ def test_szse_official_url_passes_domain_gate_cninfo_corroborating_only():
     assert szse["available_at"].startswith("2026-12-26")
     assert szse["formal_use_allowed"] is False
     assert szse["verified"] is False and szse["admissible"] is False
+
+
+def test_announcement_audit_formal_derived_from_actual_snapshot(
+        db_session_factory):
+    """C14: audit formal must match the ingested snapshot, not an
+    assumed registered source. SZSE/HKEX-style VERIFIED transcription
+    ingested under an unregistered transcription source (snapshot
+    UNKNOWN/PENDING/WARNING) audits formal=false; a VERIFIED
+    announcement with no snapshot is not formal; only a registered
+    OFFICIAL_VERIFIED snapshot audits true (positive control)."""
+    from datetime import date, datetime, timezone
+
+    from sqlalchemy import select
+
+    from app.quant2.services import calendar_service as cal
+
+    t0 = datetime(2026, 12, 26, tzinfo=timezone.utc)
+    day = cal.CalendarDayInput(
+        trade_date=date(2026, 2, 16), is_open=True,
+        session_type="HALF_DAY", day_type="TRADING")
+
+    def verified_ann(db, market, ann_id, url, content):
+        ann = cal.submit_announcement(
+            db, market=market, announcement_id=ann_id, source_url=url,
+            document_content=content, submitted_by="claude-dev-agent",
+            observed_at=t0)
+        cal.review_announcement(
+            db, announcement_pk=ann.id, decision="VERIFIED",
+            reviewer="3266492408", reviewer_authorized=True,
+            reviewed_at=t0)
+        return ann
+
+    with db_session_factory() as db:
+        # HKEX transcription-source ingest: formal false everywhere.
+        ann = verified_ann(db, "HKEX", "CT/075/25",
+                           "https://www.hkex.com.hk/notice", "hkex-raw")
+        # No snapshot yet: VERIFIED alone is not formal data.
+        audit = cal.announcement_audit(db, announcement_pk=ann.id)
+        assert audit["formal_use_allowed"] is False
+        assert audit["formal_admission_reasons"] == [
+            "no_ingested_snapshot_linked"]
+        r = cal.ingest_snapshot(
+            db, market="HKEX",
+            source="hkex_official_notice_transcription",
+            source_tier="OFFICIAL", calendar_basis="hkex_2026",
+            days=[day], fetched_at=t0, raw_payload="hkex-raw",
+            version="v1", quality_status="WARNING",
+            verified_announcement_pk=ann.id)
+        db.commit()
+        from app.models import Quant2CalendarSnapshot
+        snap = db.get(Quant2CalendarSnapshot, r.snapshot_id)
+        assert (snap.authority_level, snap.verification_status) == (
+            "UNKNOWN", "PENDING")
+        audit = cal.announcement_audit(db, announcement_pk=ann.id)
+        assert audit["verification_status"] == "VERIFIED"
+        assert audit["formal_use_allowed"] is False
+        assert "source_not_registered_verified_official" in \
+            audit["formal_admission_reasons"]
+        assert audit["ingested_snapshots"][0]["source"] == \
+            "hkex_official_notice_transcription"
+        assert audit["ingested_snapshots"][0]["formal_use_allowed"] \
+            is False
+        # SZSE same shape (registered market, transcription source).
+        ann2 = verified_ann(db, "SZSE", "SZSE-TEST",
+                            "https://www.szse.cn/notice", "szse-raw")
+        cal.ingest_snapshot(
+            db, market="SZSE",
+            source="szse_official_notice_transcription",
+            source_tier="OFFICIAL", calendar_basis="szse_2026",
+            days=[cal.CalendarDayInput(
+                trade_date=date(2026, 1, 5), is_open=True,
+                session_type="FULL", day_type="TRADING")],
+            fetched_at=t0, raw_payload="szse-raw", version="v1",
+            quality_status="WARNING", verified_announcement_pk=ann2.id)
+        db.commit()
+        assert cal.announcement_audit(
+            db, announcement_pk=ann2.id)["formal_use_allowed"] is False
+        # Positive control: registered source OFFICIAL_VERIFIED.
+        ann3 = verified_ann(db, "SSE", "SSE-TEST",
+                            "https://www.sse.com.cn/notice", "sse-raw")
+        cal.ingest_snapshot(
+            db, market="SSE", source="sse_official_notice",
+            source_tier="OFFICIAL", calendar_basis="sse_2026",
+            days=[cal.CalendarDayInput(
+                trade_date=date(2026, 1, 5), is_open=True,
+                session_type="FULL", day_type="TRADING")],
+            fetched_at=t0, raw_payload="sse-raw", version="v1",
+            quality_status="PASS", verified_announcement_pk=ann3.id)
+        db.commit()
+        audit3 = cal.announcement_audit(db, announcement_pk=ann3.id)
+        assert audit3["formal_use_allowed"] is True
+        assert audit3["formal_admission_reasons"] == []
+        # Legacy row with no payload bytes cannot bind the evidence
+        # hash and must not audit formal on the source name alone.
+        snap3 = db.scalar(select(
+            Quant2CalendarSnapshot).where(
+            Quant2CalendarSnapshot.announcement_id == ann3.id))
+        snap3.raw_payload = ""
+        db.commit()
+        audit3 = cal.announcement_audit(db, announcement_pk=ann3.id)
+        assert audit3["formal_use_allowed"] is False
+        assert "evidence_hash_missing" in \
+            audit3["formal_admission_reasons"]

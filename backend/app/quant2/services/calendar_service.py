@@ -510,7 +510,19 @@ def review_announcement(
 def announcement_audit(db: Session, *, announcement_pk: str) -> dict:
     """Reviewer-only audit view (route enforces reviewer permission):
     announcement evidence typing + append-only review history, with
-    PENDING/REJECTED explicitly labelled, never as valid data."""
+    PENDING/REJECTED explicitly labelled, never as valid data.
+
+    formal_use_allowed is derived from the ACTUAL ingested
+    snapshot(s) linked to this announcement, never assumed from
+    the market's registered source id: a VERIFIED transcription
+    ingested under an unregistered transcription source (BSE/SZSE/
+    HKEX owner-ruling flow, snapshot UNKNOWN/PENDING/WARNING) is
+    formal=false here exactly as in the snapshot/PIT rows, and a
+    VERIFIED announcement with no ingested snapshot is not formal
+    data at all. Only a linked snapshot that itself passes
+    authority_admission (registered verified-official source,
+    OFFICIAL_VERIFIED, VERIFIED, valid quality, evidence hash
+    bound, available_at not before the review) reports true."""
     ann = db.get(Quant2CalendarAnnouncement, announcement_pk)
     if ann is None:
         raise ValueError("announcement not found")
@@ -518,6 +530,43 @@ def announcement_audit(db: Session, *, announcement_pk: str) -> dict:
         Quant2CalendarAnnouncementReview.announcement_pk == ann.id)
         .order_by(Quant2CalendarAnnouncementReview.reviewed_at,
                   Quant2CalendarAnnouncementReview.id)).all()
+    snapshots = db.scalars(select(Quant2CalendarSnapshot).where(
+        Quant2CalendarSnapshot.announcement_id == ann.id)
+        .order_by(Quant2CalendarSnapshot.created_at,
+                  Quant2CalendarSnapshot.id)).all()
+    snapshot_audits = []
+    for snap in snapshots:
+        admitted, reasons = authority_admission(
+            market=snap.market, source_id=snap.source,
+            authority_level=snap.authority_level,
+            verification_status=snap.verification_status,
+            announcement=ann, available_at=snap.available_at,
+            basis_level=snap.basis_level,
+            evidence_hash=(structured_payload_sha256(snap.raw_payload)
+                           if snap.raw_payload else None))
+        if snap.quality_status not in VALID_QUALITY:
+            admitted = False
+            reasons = [*reasons, "quality_not_valid"]
+        if not snap.raw_payload:
+            # No payload bytes -> evidence hash cannot be bound;
+            # a legacy row must not audit formal on name alone.
+            admitted = False
+            if "evidence_hash_missing" not in reasons:
+                reasons = [*reasons, "evidence_hash_missing"]
+        snapshot_audits.append({
+            "snapshot_id": snap.id, "source": snap.source,
+            "authority_level": snap.authority_level,
+            "verification_status": snap.verification_status,
+            "quality_status": snap.quality_status,
+            "available_at": snap.available_at.isoformat()
+            if snap.available_at else None,
+            "formal_use_allowed": admitted,
+            "admission_reasons": reasons})
+    formal = any(a["formal_use_allowed"] for a in snapshot_audits)
+    formal_reasons = ([] if formal else
+                      snapshot_audits[-1]["admission_reasons"]
+                      if snapshot_audits else
+                      ["no_ingested_snapshot_linked"])
     return {
         "announcement_pk": ann.id, "market": ann.market,
         "exchange": ann.exchange,
@@ -535,13 +584,9 @@ def announcement_audit(db: Session, *, announcement_pk: str) -> dict:
         "reviewed_by": ann.reviewed_by or ann.verified_by,
         "reviewed_at": (ann.reviewed_at or ann.verified_at).isoformat()
         if (ann.reviewed_at or ann.verified_at) else None,
-        "formal_use_allowed": authority_admission(
-            market=ann.market,
-            source_id=f"{ann.market.lower()}_official_notice",
-            authority_level=AUTHORITY_OFFICIAL_VERIFIED,
-            verification_status=ann.verification_status,
-            announcement=ann, available_at=ann.verified_at,
-            basis_level="A")[0],
+        "formal_use_allowed": formal,
+        "formal_admission_reasons": formal_reasons,
+        "ingested_snapshots": snapshot_audits,
         "reviews": [{"decision": r.decision, "reviewer": r.reviewer,
                      "reviewed_at": _as_utc(r.reviewed_at).isoformat(),
                      "note": r.note} for r in reviews],
