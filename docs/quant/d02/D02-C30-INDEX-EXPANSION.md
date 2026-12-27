@@ -98,4 +98,18 @@ formal 恒 false、权重 0。谱系目录 26 不变、业务库 23
 
 ## 6. PC Docker 验收
 
-（候选推送后 PC 独立 clone 验收，结果归档于本节。）
+候选 182d4588877a66adbd860549522df337fc84d7ee，PC 独立
+clone C:\\Users\\Public\\lianghua-c30-20261227（业务 Compose
+目录未 checkout、运行 api 未重启、业务库未写）：W1 entry
+PASS（selftest 34/34、static 52、preflight PASS，w1_rc=0），
+Docker 全量 **431 passed**（270.49s，JUnit tests=431
+failures=0 errors=0 skipped=0，expected 431 seen 431
+problems []），D02BC02_DOCKER_POSTGRESQL_ACCEPTANCE_PASS，
+exit 0，20:57 HKT 完成、未与 21:10 NAV 批次并发。
+manifest_sha256=
+e8364d5519c35c2b6428fd4b8e7e6c8969223ebc2cb0f537fadf7f6a8cdca4fd，
+验收日志在 PC AppData\\Local\\lianghua-d02bc02\\
+20261227204701-162164\\acceptance.log。验收后只读核验：
+运行 api health 200、quant2 404、容器未重启（Up 4 hours）。
+保留失败：首跑国证列名变体探针 bug（§3）、探针结果 scp
+下载用户名解析失败改 base64。
