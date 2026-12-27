@@ -27,5 +27,7 @@ OHLC 合理性违例 0；列含 amount/postVol/postAmt（单位未声明，
 `summarize_etf_multi_subject_sample` 三主体全 MISSING_PAIR →
 **UNRESOLVED**（blocker SUBJECT_PAIR_MISSING），不以新浪单源
 观察冒充跨源一致。verified_count=0、formal=false。
-东财补探须待限流冷却后另行低频单次尝试（上游提示首次限流
-约 5 分钟、反复触发 40 分钟以上；等待期不重复调用）。
+东财补探：冷却 41 分钟后（2026-12-27T11:35:01Z，期间无
+push2 调用）单次重探 510500 仍 Push2RateLimitError，余两只
+未调用，本轮不再重试、不换出口。PC 出口 push2 处于延长
+限流期；批次维持 UNRESOLVED。

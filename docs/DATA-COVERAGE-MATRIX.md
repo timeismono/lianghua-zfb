@@ -35,7 +35,7 @@ snapshot 均 UNKNOWN/PENDING/WARNING、formal 全 false，
 | 公司行为 | 三样本原件 PENDING | 300750 偏差 2.34e-5 FAIL 保留 |
 | 行业/商品 | 样本证据 PENDING（C20–C22） | 行业：申万一级 31/801030 历史 6515 行/成份 413 行探针 OK（C22，PC 出口），东财行业板块 push2 限流 BLOCKED 无第二源样本，分类版本/成份 PIT 历史 UNKNOWN 不回填，申万谱系已入业务库（C23，lineage 共 16；C24 后共 23），申万二/三级探针 0 行空返回 BLOCKED_EMPTY（C23）；商品新浪主连 vs 上期所（C20）及 CZCE/INE/GFEX（C21）官方最大持仓量合约各 2 日 OHLC 24/24+24/24 EXACT（AU 量差 1、SC 量差 2/5 保留），DCE 反爬 412 双出口 BLOCKED、东财 BLOCKED，商品业务库 0 行，formal false |
 | IOPV | BLOCKED | 无受治理盘中源 |
-| 跨源 VERIFIED | 0 | 独立第二源未证；基金净值 79 格 PENDING；C17 指数 60 日×3 对 OHLC 720 格零冲突 PENDING；C19 ETF 60 日×2 只 OHLC 480 格全 EXACT PENDING（量额单位未声明 UNRESOLVED、新浪复权 UNKNOWN）；C20 商品新浪主连 vs 上期所官方最大持仓量合约 2 日×3 品种 OHLC 24/24 EXACT PENDING（AU 量差 1、换月规则未披露、东财 BLOCKED）；C21 四所官方（CZCE/INE/GFEX 对账 OHLC 24/24 EXACT、DCE BLOCKED 无样本）；C22 股票新浪 vs 腾讯/新浪 vs Baostock 10 日 OHLC 各 40/40 EXACT PENDING（量额单位未声明 UNRESOLVED）；C27 股票扩样 sz000001/sz300750×60 日三源六对 OHLC 1440/1440 EXACT PENDING（量额 UNRESOLVED、业务库未写）；C28 ETF 扩样 510500/511010/513100 新浪 3/3 OK（窗口各 78 行）、东财 push2 首调限流 BLOCKED 无对账、批次 UNRESOLVED（业务库未写、补探待冷却）；谱系 26 条中 INDEX_DAILY 3（C18）+ETF_DAILY 2（C20）+商品 3（C21）+四所官方 4（C22，含 DCE 无样本）+申万行业指数 1/股票 3（C23）+公司行为 3/净值 3/复权因子 1（C24）已入业务库（lineage 共 23，见 C24 执行记录）、其余 3 条未登记（东财股票限流无样本/Tushare BLOCKED/南方净值无成功观察）；C24 净值扩样易方达官网 vs 东财 3 只×60 日单位 179 EXACT+1 WITHIN_PRECISION、累计 180 EXACT 仍 PENDING |
+| 跨源 VERIFIED | 0 | 独立第二源未证；基金净值 79 格 PENDING；C17 指数 60 日×3 对 OHLC 720 格零冲突 PENDING；C19 ETF 60 日×2 只 OHLC 480 格全 EXACT PENDING（量额单位未声明 UNRESOLVED、新浪复权 UNKNOWN）；C20 商品新浪主连 vs 上期所官方最大持仓量合约 2 日×3 品种 OHLC 24/24 EXACT PENDING（AU 量差 1、换月规则未披露、东财 BLOCKED）；C21 四所官方（CZCE/INE/GFEX 对账 OHLC 24/24 EXACT、DCE BLOCKED 无样本）；C22 股票新浪 vs 腾讯/新浪 vs Baostock 10 日 OHLC 各 40/40 EXACT PENDING（量额单位未声明 UNRESOLVED）；C27 股票扩样 sz000001/sz300750×60 日三源六对 OHLC 1440/1440 EXACT PENDING（量额 UNRESOLVED、业务库未写）；C28 ETF 扩样 510500/511010/513100 新浪 3/3 OK（窗口各 78 行）、东财 push2 首调+41 分钟冷却补探均限流 BLOCKED 无对账、批次 UNRESOLVED（业务库未写）；谱系 26 条中 INDEX_DAILY 3（C18）+ETF_DAILY 2（C20）+商品 3（C21）+四所官方 4（C22，含 DCE 无样本）+申万行业指数 1/股票 3（C23）+公司行为 3/净值 3/复权因子 1（C24）已入业务库（lineage 共 23，见 C24 执行记录）、其余 3 条未登记（东财股票限流无样本/Tushare BLOCKED/南方净值无成功观察）；C24 净值扩样易方达官网 vs 东财 3 只×60 日单位 179 EXACT+1 WITHIN_PRECISION、累计 180 EXACT 仍 PENDING |
 | 支付宝渠道池 | 可购买 0 / 分母 UNKNOWN | 与全市场池解耦，未采集 |
 
 ## 3. 完成度（四分，不合并、不虚报百分比）
@@ -47,7 +47,7 @@ snapshot 均 UNKNOWN/PENDING/WARNING、formal 全 false，
   1 次耗尽+停闩 403 节点 @d6e7482，PC W1+Docker 403 PASS
   （首候选 400/403 失败保留），开关全关已部署、runner 已同步
   （见 D02-C25 与 evidence/c25-deploy）；C27 股票三源汇总
-  410 节点 @92d6ec4，PC W1+Docker 410 PASS（见 D02-C27）；C28 ETF 多主体汇总 417 节点候选待 PC 验收（见 D02-C28）。
+  410 节点 @92d6ec4，PC W1+Docker 410 PASS（见 D02-C27）；C28 ETF 多主体汇总 417 节点 @aa48167，PC W1+Docker 417 PASS（见 D02-C28）。
   工程链基本闭环。
 - **数据**：未闭环。NAV 覆盖 262/30,915 只、日历 SSE+SZSE+BSE+HKEX
   准入齐（formal false）、跨源 VERIFIED=0、多域

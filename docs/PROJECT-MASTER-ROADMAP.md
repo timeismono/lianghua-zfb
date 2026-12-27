@@ -264,5 +264,6 @@ Docker 必测集 403→410，候选 92d6ec4 PC W1+Docker
 首调限流 BLOCKED、余两只未调用、无对账，批次汇总新纯函数
 summarize_etf_multi_subject_sample 三主体 MISSING_PAIR→
 UNRESOLVED（冲突不被掩盖、缺主体不丢弃、伪造 VERIFIED
-拒绝）；业务库未写，Docker 必测集 410→417 候选待 PC 验收，
-东财补探待限流冷却。见 D02-C28。
+拒绝）；业务库未写，Docker 必测集 410→417 候选 aa48167
+PC W1+Docker 417 PASS，
+东财 41 分钟冷却补探仍限流、批次 UNRESOLVED。见 D02-C28。
