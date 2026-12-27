@@ -1500,6 +1500,126 @@ def compare_index_daily_sample(left_rows, right_rows, *,
             "formal_use_allowed": False}
 
 
+# --- C30 index multi-subject batch summary (pure, no DB) -------------------
+# C17 compared single index pairs (sina aggregator vs the CSI/CNI
+# publisher); the ETF (C28), NAV (C29) and stock (C27) domains
+# each gained a batch summary, index had none. Registered pairs
+# are publisher-bound by subject prefix: CSI: subjects pair
+# akshare_sina_index vs akshare_csindex, SZSE: subjects pair
+# akshare_sina_index vs akshare_cni. A pair naming the wrong
+# publisher for its subject is a contract violation, not data.
+INDEX_AGGREGATOR_SOURCE = "akshare_sina_index"
+INDEX_PUBLISHER_BY_PREFIX = {"CSI": "akshare_csindex",
+                             "SZSE": "akshare_cni"}
+
+
+def summarize_index_multi_subject_sample(expected_subjects,
+                                         subject_pairs) -> dict:
+    """Aggregate per-subject index pair comparisons (C30).
+
+    ``subject_pairs`` maps each expected subject (``CSI:000016``
+    / ``SZSE:399006`` form) to its compare_index_daily_sample
+    output for the registered sina-vs-publisher pair, or None /
+    absent when a source was BLOCKED for that subject. The batch
+    summary is deliberately weaker than its inputs: any subject
+    CONFLICTED -> CONFLICTED; any subject missing/unresolved ->
+    UNRESOLVED (a BLOCKED subject is never silently dropped so
+    the survivors can claim batch agreement); all subjects
+    PENDING_VERIFICATION -> PENDING_VERIFICATION. Sina is
+    licensed redistribution of publisher values (C18), so
+    agreement never evidences independent production: no input
+    state -- including a forged VERIFIED pair result -- can
+    raise the summary above PENDING_VERIFICATION,
+    verified_count is always 0 and formal_use_allowed always
+    False. Malformed input (empty/duplicate/malformed expected
+    subjects, unexpected subject, wrong publisher for the
+    subject prefix, non-INDEX domain, unknown result_status)
+    fails closed with ValueError.
+    """
+    import re as _re
+    subjects = list(expected_subjects or [])
+    if not subjects or len(set(subjects)) != len(subjects) or \
+            not all(isinstance(s, str) and
+                    _re.fullmatch(r"(CSI|SZSE):\d{6}", s)
+                    for s in subjects):
+        raise ValueError("expected_subjects must be distinct "
+                         "CSI:/SZSE: 6-digit subject ids")
+    if not isinstance(subject_pairs, dict):
+        raise ValueError("subject_pairs must be a dict "
+                         "subject -> pair result or None")
+    unexpected = sorted(set(subject_pairs) - set(subjects))
+    if unexpected:
+        raise ValueError(f"unexpected subjects {unexpected}")
+    seen = {}
+    for subject in subjects:
+        pair = subject_pairs.get(subject)
+        if pair is None:
+            continue
+        if not isinstance(pair, dict):
+            raise ValueError("pair results must be dicts or None")
+        if pair.get("data_domain") != "INDEX_DAILY":
+            raise ValueError("pair result data_domain must be "
+                             "INDEX_DAILY")
+        publisher = INDEX_PUBLISHER_BY_PREFIX[
+            subject.split(":", 1)[0]]
+        if frozenset((pair.get("left_source"),
+                      pair.get("right_source"))) != frozenset(
+                          (INDEX_AGGREGATOR_SOURCE, publisher)):
+            raise ValueError(
+                f"pair sources for {subject} must be exactly "
+                f"akshare_sina_index vs {publisher}")
+        status = pair.get("result_status")
+        if status not in ("PENDING_VERIFICATION", "CONFLICTED",
+                          "UNRESOLVED"):
+            raise ValueError(f"unknown result_status {status!r}; "
+                             "pure comparisons never emit VERIFIED")
+        if pair.get("verified_count") != 0 or \
+                pair.get("formal_use_allowed") is not False:
+            raise ValueError("pair result claims verified/formal; "
+                             "refusing to aggregate")
+        seen[subject] = pair
+    missing_subjects = [s for s in subjects if s not in seen]
+    # Standing blockers of the index domain (C17/C18): they hold
+    # for every pair in the batch, compared or not.
+    blockers = ["AUTHORIZATION_UNVERIFIED",
+                "INDEPENDENCE_UNKNOWN",
+                "REVISION_POLICY_UNKNOWN",
+                "VOLUME_AMOUNT_UNITS_UNKNOWN"]
+    for pair in seen.values():
+        for b in pair.get("blockers") or []:
+            if b not in blockers:
+                blockers.append(b)
+    if missing_subjects:
+        blockers.append("SUBJECT_PAIR_MISSING")
+    statuses = [p["result_status"] for p in seen.values()]
+    if "CONFLICTED" in statuses:
+        result = "CONFLICTED"
+    elif missing_subjects or "UNRESOLVED" in statuses or \
+            not statuses:
+        result = "UNRESOLVED"
+    else:
+        result = "PENDING_VERIFICATION"
+    totals = {k: 0 for k in ("EXACT", "WITHIN_TOLERANCE",
+                             "CONFLICT", "MISSING")}
+    for pair in seen.values():
+        for f in INDEX_OHLC_FIELDS:
+            counts = (pair.get("fields") or {}).get(f, {}) \
+                .get("counts") or {}
+            for k in totals:
+                totals[k] += int(counts.get(k) or 0)
+    return {"data_domain": "INDEX_DAILY",
+            "subjects": subjects,
+            "subjects_compared": len(seen),
+            "missing_subjects": missing_subjects,
+            "subject_statuses": {
+                s: (seen[s]["result_status"] if s in seen
+                    else "MISSING_PAIR") for s in subjects},
+            "ohlc_cell_totals": totals,
+            "blockers": blockers,
+            "result_status": result,
+            "verified_count": 0, "formal_use_allowed": False}
+
+
 # --- C19 ETF-daily small-sample comparison (pure, no DB) --------------------
 ETF_OHLC_FIELDS = INDEX_OHLC_FIELDS
 ETF_PRICE_TOLERANCE = Decimal("0.01")

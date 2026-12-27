@@ -280,3 +280,15 @@ Referer）、南方 160119 单次重试仍 4096 字节截断
 BLOCKED 无成功观察不 seed；批次六主体三缺对
 UNRESOLVED。业务库未写，Docker 必测集 417→424
 候选 29b8f00 PC W1+Docker 424 PASS。见 D02-C29。
+
+## 14. C30 指数扩样（2026-12-27）
+
+指数批次汇总工程化：summarize_index_multi_subject_sample
+纯函数（发布机构由主体前缀绑定 CSI:→中证/SZSE:→国证、
+错配拒绝、BLOCKED 主体不丢弃、伪造 VERIFIED 拒绝、站立
+blockers 恒含授权/独立性/修订/量额单位）。扩样新指数族
+CSI:000016 上证50/CSI:000688 科创50/SZSE:399006 创业板指
+×60 日 720 格 0 冲突 PENDING（未调用东财避让 21:10 批次；
+首跑国证列名变体探针 bug 保留、修后重跑一致）；与 C17
+合计指数域 1440 格 0 冲突。业务库未写，Docker 必测集
+424→431。见 D02-C30。
