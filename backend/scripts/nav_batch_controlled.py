@@ -66,6 +66,14 @@ from app.quant2.services import nav_batch_service as batch  # noqa: E402
 RATE_LIMIT_RE = batch.RATE_LIMIT_RE
 NO_NAV_PAGE_RE = batch.NO_NAV_PAGE_RE
 FAIL_STOP_PER_BATCH = 3
+# C25 audit guard: no-page exhaustion assumes the page shape is
+# fund-specific (neighbours succeed). If a whole sub-batch returns
+# no-page errors with ZERO successes, the likelier cause is an
+# upstream-wide HTML/WAF response -- exhausting then would silently
+# drop every fund that night (default enqueue skips exhausted).
+# Trip the pause latch instead; damage is bounded to one sub-batch
+# and the exhausted few stay re-queueable via --include-failed.
+NO_PAGE_STOP_PER_BATCH = 10
 
 
 def _switches() -> dict:
@@ -180,6 +188,8 @@ def cmd_run(db, args) -> dict:
         rate_limited = [f for f in fails
                         if f["failure_class"] == "rate_limit"]
         other_fails = [f for f in fails if f["failure_class"] == "other"]
+        no_page_fails = [f for f in fails
+                         if f["failure_class"] == "upstream_no_nav_page"]
         summary["failed_by_class"] = {
             c: sum(1 for f in fails if f["failure_class"] == c)
             for c in ("rate_limit", "upstream_no_nav_page", "other")}
@@ -187,12 +197,16 @@ def cmd_run(db, args) -> dict:
             out["stopped_reason"] = "rate_limit_error"
         elif len(other_fails) >= FAIL_STOP_PER_BATCH:
             out["stopped_reason"] = f"other_failures>={FAIL_STOP_PER_BATCH}_in_batch"
+        elif len(no_page_fails) >= NO_PAGE_STOP_PER_BATCH and not ok:
+            out["stopped_reason"] = (
+                f"no_page_failures>={NO_PAGE_STOP_PER_BATCH}_zero_success_in_batch")
         elif r["processed"] == 0:
             out["stopped_reason"] = r.get("reason") or "no_progress"
         if out["stopped_reason"]:
             if out["stopped_reason"] in (
                     "rate_limit_error",
-                    f"other_failures>={FAIL_STOP_PER_BATCH}_in_batch"):
+                    f"other_failures>={FAIL_STOP_PER_BATCH}_in_batch",
+                    f"no_page_failures>={NO_PAGE_STOP_PER_BATCH}_zero_success_in_batch"):
                 batch.set_paused(db, True)
                 print("QUEUE_PAUSED stop latch set", flush=True)
             break

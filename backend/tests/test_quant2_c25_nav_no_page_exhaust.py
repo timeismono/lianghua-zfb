@@ -162,3 +162,26 @@ def test_c25_classification_single_source_of_truth():
     assert batch.classify_nav_failure("connect timeout") == "other"
     assert batch.classify_nav_failure(None) == "other"
     assert batch.classify_nav_failure("") == "other"
+
+
+def test_c25_no_page_spike_zero_success_trips_pause_latch(db_session_factory, monkeypatch):
+    # Audit guard: a sub-batch of >=10 no-page failures with zero
+    # successes looks like an upstream-wide HTML/WAF response, not
+    # fund-specific page shape. Runner must stop + pause instead of
+    # exhausting the whole night's 200 funds into silent skip.
+    monkeypatch.setattr(settings, "quant2_max_retries", 3)
+    runner = _runner()
+    monkeypatch.setattr(runner, "_guard_collect", lambda: None)
+    codes = [f"{i:06d}" for i in range(1, 31)]
+    errors = {c: NO_PAGE_ERRORS["000002"] for c in codes}
+    monkeypatch.setattr(runner, "AkshareProvider",
+                        lambda **kw: ErrorProvider(errors))
+    with db_session_factory() as db:
+        batch.enqueue(db, [{"code": c, "priority": "P3"} for c in codes])
+        out = runner.cmd_run(db, argparse.Namespace(batches=10, batch_size=20))
+        assert out["stopped_reason"] == (
+            "no_page_failures>=10_zero_success_in_batch")
+        assert out["processed"] == 20  # bounded to first sub-batch
+        st = batch.status(db)
+        assert st["paused"] is True
+        assert st["queue"] == 10  # remainder untouched, not exhausted

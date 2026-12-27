@@ -143,3 +143,21 @@ keys); funds already exhausted under C25 stay out of the queue after
 rollback and can be re-queued explicitly with `--include-failed` if
 the owner wants the old 3-attempt behaviour for them. No DB migration
 in either direction.
+
+## Audit addendum (2026-12-27 afternoon, pre-deployment)
+
+Adversarial self-audit of candidate `43ee71e` found one hole before
+owner approval: no-page failures do not trip the runner stop latch,
+so an upstream-wide HTML/WAF response (every fund returning
+`Unexpected token '<'`) would exhaust up to the whole night's 200
+funds after one attempt each, and default enqueue would then skip
+them silently forever -- pre-C25 they stayed queued and self-healed.
+Fix: runner trips the pause latch when a sub-batch has >=10 no-page
+failures with zero successes (`NO_PAGE_STOP_PER_BATCH`), bounding
+damage to one sub-batch (20) whose exhausted funds stay re-queueable
+via `--include-failed`; a legit dense money/back-end cluster with
+neighbouring successes does not trip it. New regression node:
+Docker required set 402 -> 403. Local: C25 + nav_batch suites
+11 passed. PC W1 + Docker 403 acceptance still NOT_RUN; deployment
+still requires owner approval, and the candidate to deploy is this
+addendum commit, not `43ee71e` alone.
