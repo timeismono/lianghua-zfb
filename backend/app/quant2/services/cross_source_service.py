@@ -1953,6 +1953,227 @@ def summarize_etf_multi_subject_sample(expected_subjects,
             "verified_count": 0, "formal_use_allowed": False}
 
 
+# --- C29 fund-NAV second-source comparison (pure, no DB) ------------------
+# Until C29 the eastmoney-vs-manager NAV reconciliation lived only
+# in probe scripts (C03/C24); this is its engineering form, with
+# the same classification contract as the index/ETF/stock pure
+# comparisons. Registered pair: eastmoney_fund_nav (aggregator
+# republication) vs one manager-official NAV source. Agreement
+# caps at PENDING_VERIFICATION: eastmoney's production chain vs
+# the manager disclosure is not evidenced (full agreement does
+# not prove independent production), authorization is UNVERIFIED
+# on every side and revision policies are UNKNOWN.
+NAV_FIELDS = ("unit_nav", "accumulated_nav")
+NAV_TOLERANCE = Decimal("0.00005")  # half of the 4dp NAV quantum
+NAV_AGGREGATOR_SOURCE = "eastmoney_fund_nav"
+NAV_MANAGER_SOURCES = frozenset((
+    "efunds_official_nav", "foresightfund_official_nav",
+    "nffund_official_nav"))
+
+
+def _nav_rows_by_date(rows, side):
+    out = {}
+    for r in rows:
+        raw = r.get("nav_date") if isinstance(r, dict) else None
+        if raw is None:
+            raise ValueError(f"{side} row missing nav_date")
+        d = raw if isinstance(raw, date) else date.fromisoformat(
+            str(raw)[:10])
+        if d in out:
+            raise ValueError(f"{side} duplicate nav_date {d}")
+        for f in NAV_FIELDS:
+            if r.get(f) is not None:
+                v = _finite(r.get(f))
+                if v is None or v <= 0:
+                    raise ValueError(
+                        f"{side} {f} on {d} must be a positive "
+                        f"finite NAV, got {r.get(f)!r}")
+        out[d] = r
+    return out
+
+
+def compare_fund_nav_sample(left_rows, right_rows, *,
+                            left_source, right_source,
+                            independence_status="UNKNOWN",
+                            nav_tolerance=NAV_TOLERANCE) -> dict:
+    """Pure unit/accumulated NAV comparison of one fund (C29).
+
+    Rows are dicts with nav_date + unit_nav (+ accumulated_nav).
+    Classification per field per union date: EXACT (diff == 0
+    only; a non-zero difference, however small -- e.g. an
+    eastmoney float-representation 3.9878999999999998 vs the
+    manager 3.9879 -- is WITHIN_TOLERANCE, never EXACT),
+    WITHIN_TOLERANCE (0 < diff <= nav_tolerance, default half
+    the 4-decimal NAV quantum), CONFLICT, MISSING (date or
+    value absent on one side). A present but non-positive or
+    non-finite NAV fails closed with ValueError: parse garbage
+    must not reconcile. Any CONFLICT -> CONFLICTED; any MISSING
+    (including a missing accumulated NAV) or no dates ->
+    UNRESOLVED; otherwise PENDING_VERIFICATION. This function
+    never grants VERIFIED and formal_use_allowed is always
+    False, whatever independence claim is passed in.
+    """
+    tol = _finite(nav_tolerance)
+    if tol is None or tol <= 0:
+        raise ValueError("nav_tolerance must be a positive number")
+    if left_source != NAV_AGGREGATOR_SOURCE or \
+            right_source not in NAV_MANAGER_SOURCES:
+        raise ValueError(
+            "NAV pair must be eastmoney_fund_nav vs a registered "
+            f"manager-official source {sorted(NAV_MANAGER_SOURCES)}")
+    left = _nav_rows_by_date(left_rows, "left")
+    right = _nav_rows_by_date(right_rows, "right")
+    dates = sorted(set(left) | set(right))
+    fields = {}
+    for f in NAV_FIELDS:
+        counts = {"EXACT": 0, "WITHIN_TOLERANCE": 0,
+                  "CONFLICT": 0, "MISSING": 0}
+        max_diff = None
+        conflict_dates, missing_dates = [], []
+        for d in dates:
+            lv = _finite(left[d].get(f)) if d in left else None
+            rv = _finite(right[d].get(f)) if d in right else None
+            verdict, diff = _field_verdict(lv, rv,
+                                           tolerance_abs=tol)
+            counts[verdict] += 1
+            if diff is not None and (max_diff is None
+                                     or diff > max_diff):
+                max_diff = diff
+            if verdict == "CONFLICT":
+                conflict_dates.append(d.isoformat())
+            if verdict == "MISSING":
+                missing_dates.append(d.isoformat())
+        fields[f] = {"counts": counts,
+                     "max_abs_diff": _s(max_diff),
+                     "conflict_dates": conflict_dates,
+                     "missing_dates": missing_dates}
+    blockers = []
+    if independence_status != "INDEPENDENT_EVIDENCED":
+        blockers.append("INDEPENDENCE_UNKNOWN")
+    blockers.append("AUTHORIZATION_UNVERIFIED")
+    blockers.append("REVISION_POLICY_UNKNOWN")
+    if fields["accumulated_nav"]["counts"]["MISSING"]:
+        blockers.append("ACC_NAV_MISSING")
+    if any(fields[f]["counts"]["CONFLICT"] for f in NAV_FIELDS):
+        result = "CONFLICTED"
+    elif not dates or any(fields[f]["counts"]["MISSING"]
+                          for f in NAV_FIELDS):
+        result = "UNRESOLVED"
+    else:
+        result = "PENDING_VERIFICATION"
+    return {"left_source": left_source,
+            "right_source": right_source,
+            "data_domain": "FUND_NAV", "scope": "NAV_ONLY",
+            "nav_tolerance": _s(tol),
+            "independence_status": independence_status,
+            "dates": [d.isoformat() for d in dates],
+            "common_dates": [d.isoformat() for d in dates
+                             if d in left and d in right],
+            "missing_left_dates": [d.isoformat() for d in dates
+                                   if d not in left],
+            "missing_right_dates": [d.isoformat() for d in dates
+                                    if d not in right],
+            "fields": fields, "blockers": blockers,
+            "result_status": result, "verified_count": 0,
+            "formal_use_allowed": False}
+
+
+def summarize_nav_multi_fund_sample(expected_subjects,
+                                    subject_pairs) -> dict:
+    """Aggregate per-fund NAV pair comparisons of one batch (C29).
+
+    ``subject_pairs`` maps each expected subject (6-digit fund
+    code) to its compare_fund_nav_sample output (eastmoney vs
+    that fund's manager-official source; managers may differ
+    across subjects), or None / absent when a source was
+    BLOCKED for that fund (e.g. manager interface rejecting the
+    request or truncating its download). The batch summary is
+    deliberately weaker than its inputs: any fund CONFLICTED ->
+    CONFLICTED; any fund missing/unresolved -> UNRESOLVED (a
+    BLOCKED fund is never silently dropped so the survivors
+    can claim batch agreement); all funds
+    PENDING_VERIFICATION -> PENDING_VERIFICATION. No input
+    state -- including a forged VERIFIED pair result -- can
+    raise the summary above PENDING_VERIFICATION:
+    verified_count is always 0 and formal_use_allowed always
+    False. Malformed input fails closed with ValueError.
+    """
+    import re as _re
+    subjects = list(expected_subjects or [])
+    if not subjects or len(set(subjects)) != len(subjects) or \
+            not all(isinstance(s, str)
+                    and _re.fullmatch(r"\d{6}", s)
+                    for s in subjects):
+        raise ValueError("expected_subjects must be distinct "
+                         "6-digit fund codes")
+    if not isinstance(subject_pairs, dict):
+        raise ValueError("subject_pairs must be a dict "
+                         "subject -> pair result or None")
+    unexpected = sorted(set(subject_pairs) - set(subjects))
+    if unexpected:
+        raise ValueError(f"unexpected subjects {unexpected}")
+    seen = {}
+    for subject in subjects:
+        pair = subject_pairs.get(subject)
+        if pair is None:
+            continue
+        if not isinstance(pair, dict):
+            raise ValueError("pair results must be dicts or None")
+        if pair.get("data_domain") != "FUND_NAV":
+            raise ValueError("pair result data_domain must be "
+                             "FUND_NAV")
+        if pair.get("left_source") != NAV_AGGREGATOR_SOURCE or \
+                pair.get("right_source") not in NAV_MANAGER_SOURCES:
+            raise ValueError(
+                "pair sources must be eastmoney_fund_nav vs a "
+                "registered manager-official NAV source")
+        status = pair.get("result_status")
+        if status not in ("PENDING_VERIFICATION", "CONFLICTED",
+                          "UNRESOLVED"):
+            raise ValueError(f"unknown result_status {status!r}; "
+                             "pure comparisons never emit VERIFIED")
+        if pair.get("verified_count") != 0 or \
+                pair.get("formal_use_allowed") is not False:
+            raise ValueError("pair result claims verified/formal; "
+                             "refusing to aggregate")
+        seen[subject] = pair
+    missing_subjects = [s for s in subjects if s not in seen]
+    blockers = []
+    for pair in seen.values():
+        for b in pair.get("blockers") or []:
+            if b not in blockers:
+                blockers.append(b)
+    if missing_subjects:
+        blockers.append("SUBJECT_PAIR_MISSING")
+    statuses = [p["result_status"] for p in seen.values()]
+    if "CONFLICTED" in statuses:
+        result = "CONFLICTED"
+    elif missing_subjects or "UNRESOLVED" in statuses or \
+            not statuses:
+        result = "UNRESOLVED"
+    else:
+        result = "PENDING_VERIFICATION"
+    totals = {k: 0 for k in ("EXACT", "WITHIN_TOLERANCE",
+                             "CONFLICT", "MISSING")}
+    for pair in seen.values():
+        for f in NAV_FIELDS:
+            counts = (pair.get("fields") or {}).get(f, {}) \
+                .get("counts") or {}
+            for k in totals:
+                totals[k] += int(counts.get(k) or 0)
+    return {"data_domain": "FUND_NAV",
+            "subjects": subjects,
+            "subjects_compared": len(seen),
+            "missing_subjects": missing_subjects,
+            "subject_statuses": {
+                s: (seen[s]["result_status"] if s in seen
+                    else "MISSING_PAIR") for s in subjects},
+            "nav_cell_totals": totals,
+            "blockers": blockers,
+            "result_status": result,
+            "verified_count": 0, "formal_use_allowed": False}
+
+
 # --- 3. complete bound-record manifest (D02-B05-R2) ---------------------------
 #
 # Every record that participated in a comparison is bound explicitly:

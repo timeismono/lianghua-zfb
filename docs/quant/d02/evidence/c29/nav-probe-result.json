@@ -1,0 +1,269 @@
+{
+  "stage": "C29",
+  "egress": "PC",
+  "protocol": "known C03/C24 interfaces, interval>=4s, no retry, 429 stops all, available_at=FIRST_OBSERVED",
+  "calls": [
+    {
+      "name": "eastmoney-110005",
+      "url": "https://fund.eastmoney.com/pingzhongdata/110005.js",
+      "observed_at": "2026-12-27T12:11:47.073942+00:00",
+      "http_status": 200,
+      "content_type": "application/javascript",
+      "status": "OK",
+      "bytes": 723326,
+      "sha256": "c06f269a54abef07fd6bd325f50277d9fcb4f7910529c6fd6d2aaa751001e070",
+      "head": "﻿/** * 测试数据 * @type {arry} *//*2026-12-27 18:09:45*/var ishb=false;/*基金或股票信息*/var fS_name = \"易方达积极成长混合A\";var fS_code = \"110005\";/*原费率*/var fund_sourceRate=\"1.50\";/*现费率*/var fund_Rate=\"0.15\";/*最小申购金额*/var fund_minsg=\"10\";/*基金持仓股票代码*/var stockCodes=[\"6882001\",\"3006040\",\"6880721\",\"3006610\",\"6881201\",\"0"
+    },
+    {
+      "name": "efunds-110005",
+      "url": "https://cdn.efunds.com.cn/market/2.0/110005_1y.js",
+      "observed_at": "2026-12-27T12:11:51.074153+00:00",
+      "http_status": 200,
+      "content_type": "application/javascript",
+      "status": "OK",
+      "bytes": 9869,
+      "sha256": "ee2f833ca2e75500840c27a2876248e741d06a3c441a8c84bf5118d53725c827",
+      "head": "mk_110005_1y=\"0_1_2_3_4;20251225_11.65636900_0.8097_6.1892_1.33;20251226_11.63135900_0.8081_6.1852_-0.20;20251229_11.60791300_0.8066_6.1814_-0.19;20251230_11.67512600_0.8109_6.1922_0.53;20251231_11.57508800_0.8045_6.1761_-0.79;20260105_11.91427900_0.8262_6.2308_2.70;20260106_12.18625700_0.8436_6.274"
+    },
+    {
+      "name": "eastmoney-110009",
+      "url": "https://fund.eastmoney.com/pingzhongdata/110009.js",
+      "observed_at": "2026-12-27T12:11:55.074387+00:00",
+      "http_status": 200,
+      "content_type": "application/javascript",
+      "status": "OK",
+      "bytes": 681873,
+      "sha256": "d78e6604dcb61d27b4122d1406c911a95b0c233527eb79d2bce1e804bcb873a8",
+      "head": "﻿/** * 测试数据 * @type {arry} *//*2026-12-27 19:51:22*/var ishb=false;/*基金或股票信息*/var fS_name = \"易方达价值精选混合A\";var fS_code = \"110009\";/*原费率*/var fund_sourceRate=\"1.50\";/*现费率*/var fund_Rate=\"0.15\";/*最小申购金额*/var fund_minsg=\"10\";/*基金持仓股票代码*/var stockCodes=[\"6005191\",\"6032591\",\"3003080\",\"6009381\",\"6888251\",\"0"
+    },
+    {
+      "name": "efunds-110009",
+      "url": "https://cdn.efunds.com.cn/market/2.0/110009_1y.js",
+      "observed_at": "2026-12-27T12:11:59.074548+00:00",
+      "http_status": 200,
+      "content_type": "application/javascript",
+      "status": "OK",
+      "bytes": 9805,
+      "sha256": "1fe8794561d7345855c452f7791f91db62524ba21763f1ca5a1e5ae61760fe91",
+      "head": "mk_110009_1y=\"0_1_2_3_4;20251225_10.18270300_1.4876_4.3066_0.55;20251226_10.18646200_1.4881_4.3071_0.03;20251229_10.16917200_1.4858_4.3048_-0.15;20251230_10.22179300_1.4928_4.3118_0.47;20251231_10.16691700_1.4855_4.3045_-0.49;20260105_10.41423500_1.5184_4.3374_2.21;20260106_10.49993200_1.5298_4.3488"
+    },
+    {
+      "name": "eastmoney-110013",
+      "url": "https://fund.eastmoney.com/pingzhongdata/110013.js",
+      "observed_at": "2026-12-27T12:12:03.074826+00:00",
+      "http_status": 200,
+      "content_type": "application/javascript",
+      "status": "OK",
+      "bytes": 620968,
+      "sha256": "6c7457f3a5593b581d8aa1dae7bfcfb34d8a6917f66c819f6bc030098c150daa",
+      "head": "﻿/** * 测试数据 * @type {arry} *//*2026-12-27 19:51:29*/var ishb=false;/*基金或股票信息*/var fS_name = \"易方达科翔混合A\";var fS_code = \"110013\";/*原费率*/var fund_sourceRate=\"1.50\";/*现费率*/var fund_Rate=\"0.15\";/*最小申购金额*/var fund_minsg=\"10\";/*基金持仓股票代码*/var stockCodes=[\"3005020\",\"3004750\",\"0024150\",\"0023710\",\"0009380\",\"300"
+    },
+    {
+      "name": "efunds-110013",
+      "url": "https://cdn.efunds.com.cn/market/2.0/110013_1y.js",
+      "observed_at": "2026-12-27T12:12:07.075092+00:00",
+      "http_status": 200,
+      "content_type": "application/javascript",
+      "status": "OK",
+      "bytes": 10110,
+      "sha256": "01bab8db99e44fe083a0e16385b2aafffc21a24e4ac7e80c2cc347d27b9ee439",
+      "head": "mk_110013_1y=\"0_1_2_3_4;20251225_12.82510300_6.4360_14.5210_1.04;20251226_12.82510300_6.4360_14.5210_0.00;20251229_12.77784500_6.4140_14.4910_-0.34;20251230_12.82295500_6.4350_14.5200_0.33;20251231_12.72414300_6.3890_14.4580_-0.71;20260105_13.05065300_6.5410_14.6620_2.38;20260106_13.18168600_6.6020_"
+    },
+    {
+      "name": "eastmoney-008969",
+      "url": "https://fund.eastmoney.com/pingzhongdata/008969.js",
+      "observed_at": "2026-12-27T12:12:11.075321+00:00",
+      "http_status": 200,
+      "content_type": "application/javascript",
+      "status": "OK",
+      "bytes": 262790,
+      "sha256": "0a423923c15874df7ed670c7f5ed08c397cbf3930444a25f7dbfe76ed9300bb7",
+      "head": "﻿/** * 测试数据 * @type {arry} *//*2026-12-27 18:01:44*/var ishb=false;/*基金或股票信息*/var fS_name = \"睿远均衡价值三年持有混合A\";var fS_code = \"008969\";/*原费率*/var fund_sourceRate=\"\";/*现费率*/var fund_Rate=\"\";/*最小申购金额*/var fund_minsg=\"10\";/*基金持仓股票代码*/var stockCodes=[\"00700116\",\"0003330\",\"0024750\",\"02601116\",\"02057116\",\"022"
+    },
+    {
+      "name": "foresightfund-008969",
+      "url": "https://www.foresightfund.com/common-web/chart/fundnettable/getFundNetTableJson?fundcode=008969&from=2026-09-01&to=2026-12-27&pages=1-100&siteId=53caa63a917043aa9b3ac92b20d5540a",
+      "observed_at": "2026-12-27T12:12:15.075560+00:00",
+      "http_status": 200,
+      "content_type": "application/json;charset=UTF-8",
+      "status": "OK",
+      "bytes": 35,
+      "sha256": "ce5e0b9f2e1981395814bed24db43da9746374be4e4a4d1c23aa4205c9a74ca6",
+      "head": "{\"message\":\"请求来源非法！\"}"
+    },
+    {
+      "name": "eastmoney-008970",
+      "url": "https://fund.eastmoney.com/pingzhongdata/008970.js",
+      "observed_at": "2026-12-27T12:12:19.075722+00:00",
+      "http_status": 200,
+      "content_type": "application/javascript",
+      "status": "OK",
+      "bytes": 262773,
+      "sha256": "70a92cbf06769a810500be80471ee9c6d7dbba46e85d3447b9287d203a7da0ec",
+      "head": "﻿/** * 测试数据 * @type {arry} *//*2026-12-27 18:01:45*/var ishb=false;/*基金或股票信息*/var fS_name = \"睿远均衡价值三年持有混合C\";var fS_code = \"008970\";/*原费率*/var fund_sourceRate=\"\";/*现费率*/var fund_Rate=\"\";/*最小申购金额*/var fund_minsg=\"10\";/*基金持仓股票代码*/var stockCodes=[\"00700116\",\"0003330\",\"0024750\",\"02601116\",\"02057116\",\"022"
+    },
+    {
+      "name": "foresightfund-008970",
+      "url": "https://www.foresightfund.com/common-web/chart/fundnettable/getFundNetTableJson?fundcode=008970&from=2026-09-01&to=2026-12-27&pages=1-100&siteId=53caa63a917043aa9b3ac92b20d5540a",
+      "observed_at": "2026-12-27T12:12:23.076131+00:00",
+      "http_status": 200,
+      "content_type": "application/json;charset=UTF-8",
+      "status": "OK",
+      "bytes": 35,
+      "sha256": "ce5e0b9f2e1981395814bed24db43da9746374be4e4a4d1c23aa4205c9a74ca6",
+      "head": "{\"message\":\"请求来源非法！\"}"
+    },
+    {
+      "name": "eastmoney-160119",
+      "url": "https://fund.eastmoney.com/pingzhongdata/160119.js",
+      "observed_at": "2026-12-27T12:12:27.076551+00:00",
+      "http_status": 200,
+      "content_type": "application/javascript",
+      "status": "OK",
+      "bytes": 609664,
+      "sha256": "73ff48f0e76a17f2d810c4f2f25297f03b68d8dbfa26c11917fc3c1d9a42edfd",
+      "head": "﻿/** * 测试数据 * @type {arry} *//*2026-12-27 18:17:43*/var ishb=false;/*基金或股票信息*/var fS_name = \"南方中证500ETF联接(LOF)A\";var fS_code = \"160119\";/*原费率*/var fund_sourceRate=\"1.20\";/*现费率*/var fund_Rate=\"0.12\";/*最小申购金额*/var fund_minsg=\"10\";/*基金持仓股票代码*/var stockCodes=[\"6888251\",\"6884981\",\"3006040\",\"6881201\",\"688"
+    },
+    {
+      "name": "nffund-160119",
+      "url": "https://www.nffund.com/nfwebApi/fund/historyNewValue?startDate=2026-09-01&endDate=2026-12-27&fundCode=160119",
+      "observed_at": "2026-12-27T12:12:31.076685+00:00",
+      "http_status": 200,
+      "content_type": "application/vnd.ms-excel;charset=UTF-8",
+      "status": "OK",
+      "bytes": 4096,
+      "sha256": "1c1737e5580db5a2b5b6edf3ad61b8d5b2cc45327b0ee9d31faaa68e20c9897d",
+      "head_hex": "d0cf11e0a1b11ae1000000000000000000000000000000003b000300feff09000600000000000000000000000100000000000000000000000010000002000000"
+    }
+  ],
+  "funds": {
+    "110005": {
+      "manager_source": "efunds",
+      "eastmoney_name": "易方达积极成长混合A",
+      "eastmoney_unit_points": 5430,
+      "eastmoney_latest": "2026-12-25",
+      "manager_unit_points": 243,
+      "manager_acc_points": 243,
+      "manager_latest": "2026-12-25",
+      "reconcile": {
+        "window_common_dates": 60,
+        "window": [
+          "2026-09-28",
+          "2026-12-25"
+        ],
+        "unit_counts": {
+          "EXACT": 60,
+          "WITHIN_TOLERANCE": 0,
+          "CONFLICT": 0
+        },
+        "acc_counts": {
+          "EXACT": 60,
+          "WITHIN_TOLERANCE": 0,
+          "CONFLICT": 0,
+          "MISSING": 0
+        },
+        "unit_max_abs_diff": "0",
+        "conflicts": [],
+        "cells_compared": 120
+      },
+      "status": "RECONCILED_PENDING_VERIFICATION"
+    },
+    "110009": {
+      "manager_source": "efunds",
+      "eastmoney_name": "易方达价值精选混合A",
+      "eastmoney_unit_points": 4972,
+      "eastmoney_latest": "2026-12-25",
+      "manager_unit_points": 243,
+      "manager_acc_points": 243,
+      "manager_latest": "2026-12-25",
+      "reconcile": {
+        "window_common_dates": 60,
+        "window": [
+          "2026-09-28",
+          "2026-12-25"
+        ],
+        "unit_counts": {
+          "EXACT": 59,
+          "WITHIN_TOLERANCE": 1,
+          "CONFLICT": 0
+        },
+        "acc_counts": {
+          "EXACT": 60,
+          "WITHIN_TOLERANCE": 0,
+          "CONFLICT": 0,
+          "MISSING": 0
+        },
+        "unit_max_abs_diff": "1E-16",
+        "conflicts": [],
+        "cells_compared": 120
+      },
+      "status": "RECONCILED_PENDING_VERIFICATION"
+    },
+    "110013": {
+      "manager_source": "efunds",
+      "eastmoney_name": "易方达科翔混合A",
+      "eastmoney_unit_points": 4395,
+      "eastmoney_latest": "2026-12-25",
+      "manager_unit_points": 243,
+      "manager_acc_points": 243,
+      "manager_latest": "2026-12-25",
+      "reconcile": {
+        "window_common_dates": 60,
+        "window": [
+          "2026-09-28",
+          "2026-12-25"
+        ],
+        "unit_counts": {
+          "EXACT": 60,
+          "WITHIN_TOLERANCE": 0,
+          "CONFLICT": 0
+        },
+        "acc_counts": {
+          "EXACT": 60,
+          "WITHIN_TOLERANCE": 0,
+          "CONFLICT": 0,
+          "MISSING": 0
+        },
+        "unit_max_abs_diff": "0",
+        "conflicts": [],
+        "cells_compared": 120
+      },
+      "status": "RECONCILED_PENDING_VERIFICATION"
+    },
+    "008969": {
+      "manager_source": "foresightfund",
+      "eastmoney_name": "睿远均衡价值三年持有混合A",
+      "eastmoney_unit_points": 1621,
+      "eastmoney_latest": "2026-12-25",
+      "manager_unit_points": 0,
+      "manager_acc_points": 0,
+      "manager_latest": null,
+      "status": "BLOCKED_OR_PARSE_EMPTY"
+    },
+    "008970": {
+      "manager_source": "foresightfund",
+      "eastmoney_name": "睿远均衡价值三年持有混合C",
+      "eastmoney_unit_points": 1621,
+      "eastmoney_latest": "2026-12-25",
+      "manager_unit_points": 0,
+      "manager_acc_points": 0,
+      "manager_latest": null,
+      "status": "BLOCKED_OR_PARSE_EMPTY"
+    },
+    "160119": {
+      "manager_source": "nffund",
+      "note": "single retry after C03 BLOCKED 2026-12-24; no seed this round",
+      "eastmoney_name": "南方中证500ETF联接(LOF)A",
+      "eastmoney_unit_points": 4183,
+      "eastmoney_latest": "2026-12-25",
+      "nffund_bytes": 4096,
+      "nffund_truncated_4096": true,
+      "nffund_parsed_rows": 0,
+      "status": "BLOCKED_OR_PARSE_EMPTY_RETRY"
+    }
+  },
+  "started_at": "2026-12-27T12:11:47.073909+00:00",
+  "finished_at": "2026-12-27T12:12:31.464583+00:00",
+  "verified_count": 0,
+  "formal_use_allowed": false
+}

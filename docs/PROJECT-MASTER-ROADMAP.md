@@ -267,3 +267,16 @@ UNRESOLVED（冲突不被掩盖、缺主体不丢弃、伪造 VERIFIED
 拒绝）；业务库未写，Docker 必测集 410→417 候选 aa48167
 PC W1+Docker 417 PASS，
 东财 41 分钟冷却补探仍限流、批次 UNRESOLVED。见 D02-C28。
+
+## 13. C29 净值第二源扩样（2026-12-27）
+
+净值对账工程化：compare_fund_nav_sample +
+summarize_nav_multi_fund_sample 纯函数（对源锁定东财 vs
+管理人官网、浮点表示差恒非 EXACT、BLOCKED 主体不丢弃、
+伪造 VERIFIED 拒绝）。扩样易方达新 3 只
+110005/110009/110013×60 日 360 格 0 冲突 PENDING；
+睿远 008969/008970 官网来源校验 BLOCKED（不伪造
+Referer）、南方 160119 单次重试仍 4096 字节截断
+BLOCKED 无成功观察不 seed；批次六主体三缺对
+UNRESOLVED。业务库未写，Docker 必测集 417→424
+候选待 PC 验收。见 D02-C29。
