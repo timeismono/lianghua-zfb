@@ -10,7 +10,9 @@ Semantics preserved from the existing services (no new collection logic):
 - nav_batch_service queue in quant2_sync_runs.params: priority order,
   checkpoint after every fund, daily_limit (default 200) and batch_size
   (default 20) from settings, failed funds stay queued until the attempts
-  cap (settings.quant2_max_retries) and remain in the failed record.
+  cap (settings.quant2_max_retries; C25: suspected-deterministic
+  no-NAV-page failures exhaust after 1 attempt) and remain in the
+  failed record with the original error.
 - sync_service.sync_nav: per-fund transaction, idempotent upsert,
   legacy quant2_fund_nav.available_at stays NULL / basis 'unknown'
   (AKShare gives no disclosure time; never fabricated or backfilled),
@@ -41,7 +43,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 import sys
 import time
 from datetime import datetime, timezone
@@ -57,17 +58,13 @@ from app.models import (Quant2Fund, Quant2FundHolding, Quant2FundNav,  # noqa: E
 from app.quant2.providers.akshare_provider import AkshareProvider  # noqa: E402
 from app.quant2.services import nav_batch_service as batch  # noqa: E402
 
-RATE_LIMIT_RE = re.compile(
-    r"429|rate.?limit|too many|限流|频繁|forbidden|403", re.IGNORECASE)
-# Fund-specific upstream page shape (observed 2026-12-25 first batch):
-# money-market funds have no Data_netWorthTrend variable on the eastmoney
-# page and back-end-load share classes return an HTML page instead of the
-# JS payload, while neighbouring funds succeed. These are classified
-# separately from transient/rate-limit failures: they still consume an
-# attempt and stay in the failed record, but do not by themselves trip
-# the stop latch. Classification is suspected-deterministic, not proven.
-NO_NAV_PAGE_RE = re.compile(
-    r"Data_netWorthTrend is not defined|Unexpected token '<'")
+# Failure classification single source of truth lives in
+# nav_batch_service (C25): the stop latch below and the service's
+# retry-exhaustion cap share the exact same regexes/classifier, so
+# they cannot drift. Suspected-deterministic, not proven; no-page
+# failures do not by themselves trip the stop latch.
+RATE_LIMIT_RE = batch.RATE_LIMIT_RE
+NO_NAV_PAGE_RE = batch.NO_NAV_PAGE_RE
 FAIL_STOP_PER_BATCH = 3
 
 
@@ -167,10 +164,7 @@ def cmd_run(db, args) -> dict:
         secs = round(time.monotonic() - t0, 1)
         fails = [x for x in r.get("results", []) if x["status"] == "failed"]
         for f in fails:
-            err = str(f.get("error") or "")
-            f["failure_class"] = ("rate_limit" if RATE_LIMIT_RE.search(err)
-                                  else "upstream_no_nav_page"
-                                  if NO_NAV_PAGE_RE.search(err) else "other")
+            f["failure_class"] = batch.classify_nav_failure(f.get("error"))
         ok = [x for x in r.get("results", []) if x["status"] == "succeeded"]
         out["processed"] += r["processed"]
         out["succeeded"] += len(ok)
