@@ -228,3 +228,13 @@ log SHA256 5673be7a…c514，manifest dfe4aaad…32c0）。
 （筛选有效/因子可复现/样本合格/样本外+前瞻验证/真实成本回测）、
 产品（十页面/接口/流程/模拟账户/建议可追溯/异常完备/稳定运行）
 全部满足才宣布交付；未达能力如实标注，不降标准。
+
+## 9. C25 部署记录（2026-12-27）
+
+C25 净值无净值页 1 次耗尽 + 无页激增停闩：首候选 c0b042c
+PC Docker 400/403 FAIL 保留（验收布局排除 backend/scripts），
+修复候选 d6e7482 W1 entry PASS + Docker 403 PASS
+（JUnit 403/0/0/0），开关全关部署（api fda449ed…、db 未重建、
+计数不变），批次 runner 同步，今晚 21:10 批次使用新代码。
+证据：docs/quant/d02/evidence/c25-deploy/EXECUTION-RECORD.md。
+门禁不变，formal false，main 未合并。

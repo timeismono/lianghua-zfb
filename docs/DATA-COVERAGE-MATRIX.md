@@ -44,8 +44,9 @@ snapshot 均 UNKNOWN/PENDING/WARNING、formal 全 false，
   S03–S10 工程层实施（开关默认关）；Docker 必测集 396
   节点（PC PASS @3b9f415，含 C24 公司行为/净值/因子 seed
   6 节点；C22 首候选 381/384 失败保留）；C25 净值无净值页
-  1 次耗尽候选 402 节点 @43ee71e，PC 验收 NOT_RUN、未部署
-  （见 D02-C25）。
+  1 次耗尽+停闩 403 节点 @d6e7482，PC W1+Docker 403 PASS
+  （首候选 400/403 失败保留），开关全关已部署、runner 已同步
+  （见 D02-C25 与 evidence/c25-deploy）。
   工程链基本闭环。
 - **数据**：未闭环。NAV 覆盖 262/30,915 只、日历 SSE+SZSE+BSE+HKEX
   准入齐（formal false）、跨源 VERIFIED=0、多域
