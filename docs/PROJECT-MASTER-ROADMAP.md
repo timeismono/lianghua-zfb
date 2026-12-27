@@ -238,3 +238,11 @@ PC Docker 400/403 FAIL 保留（验收布局排除 backend/scripts），
 计数不变），批次 runner 同步，今晚 21:10 批次使用新代码。
 证据：docs/quant/d02/evidence/c25-deploy/EXECUTION-RECORD.md。
 门禁不变，formal false，main 未合并。
+
+## 10. HKEX 原件补充（2026-12-27）
+
+CT/075/25 繁体原件 PDF 已登记为 ORIGINAL_DOCUMENT 补充记录
+CT/075/25-ZH-ORIGINAL-SUPPLEMENT（pk 18e8af6e…），owner 审核
+VERIFIED（MANUAL_ORIGINAL_DOCUMENT_REVIEW），不重复入库、
+calendar 1460 不变、formal false、门禁不变。转录 04-06/04-07
+标签互换已审计注明。证据：evidence/c26-hkex-original。
