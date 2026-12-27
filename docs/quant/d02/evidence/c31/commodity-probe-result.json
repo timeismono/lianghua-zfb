@@ -1,0 +1,702 @@
+{
+ "stage": "C31",
+ "egress": "PC",
+ "akshare_version": "1.20.81",
+ "protocol": "known C20/C21 interfaces, interval>=4s, no retry, 429 stops all, available_at=FIRST_OBSERVED, no eastmoney call, DCE not called",
+ "calls": [
+  {
+   "name": "futures_daily_shfe 20261223",
+   "observed_at": "2026-12-27T13:02:47.719011+00:00",
+   "status": "OK",
+   "rows": 312,
+   "columns": [
+    "symbol",
+    "date",
+    "open",
+    "high",
+    "low",
+    "close",
+    "volume",
+    "open_interest",
+    "turnover",
+    "settle",
+    "pre_settle",
+    "variety"
+   ],
+   "csv_sha256": "aa19b39ef7ba2cb0b6745189104d6e90da0aa1f34e0cb33424abd8273eec23a7"
+  },
+  {
+   "name": "futures_daily_shfe 20261224",
+   "observed_at": "2026-12-27T13:02:51.719276+00:00",
+   "status": "OK",
+   "rows": 312,
+   "columns": [
+    "symbol",
+    "date",
+    "open",
+    "high",
+    "low",
+    "close",
+    "volume",
+    "open_interest",
+    "turnover",
+    "settle",
+    "pre_settle",
+    "variety"
+   ],
+   "csv_sha256": "3e9b1415d2c5d1e2a892fc63ab0e2cd1f1557e8b1335fa8ea61eaf33065b456f"
+  },
+  {
+   "name": "futures_daily_shfe 20261225",
+   "observed_at": "2026-12-27T13:02:56.294782+00:00",
+   "status": "OK",
+   "rows": 312,
+   "columns": [
+    "symbol",
+    "date",
+    "open",
+    "high",
+    "low",
+    "close",
+    "volume",
+    "open_interest",
+    "turnover",
+    "settle",
+    "pre_settle",
+    "variety"
+   ],
+   "csv_sha256": "a3101757128cb62f6015764875524ea0770acd1469c233f5fad9303479d6c780"
+  },
+  {
+   "name": "futures_daily_czce 20261223",
+   "observed_at": "2026-12-27T13:03:00.295040+00:00",
+   "status": "OK",
+   "rows": 247,
+   "columns": [
+    "symbol",
+    "date",
+    "open",
+    "high",
+    "low",
+    "close",
+    "volume",
+    "open_interest",
+    "turnover",
+    "settle",
+    "pre_settle",
+    "variety"
+   ],
+   "csv_sha256": "0fcf7918d90d73b26bca12d07fd2c98aafa46dcf7611972c1d5833a02c7f9a66"
+  },
+  {
+   "name": "futures_daily_czce 20261224",
+   "observed_at": "2026-12-27T13:03:04.295451+00:00",
+   "status": "OK",
+   "rows": 247,
+   "columns": [
+    "symbol",
+    "date",
+    "open",
+    "high",
+    "low",
+    "close",
+    "volume",
+    "open_interest",
+    "turnover",
+    "settle",
+    "pre_settle",
+    "variety"
+   ],
+   "csv_sha256": "a47ad9a85c94828c797d7d26c0dcea83a2b127d555a733f7b72d955c23403f07"
+  },
+  {
+   "name": "futures_daily_czce 20261225",
+   "observed_at": "2026-12-27T13:03:08.295796+00:00",
+   "status": "OK",
+   "rows": 247,
+   "columns": [
+    "symbol",
+    "date",
+    "open",
+    "high",
+    "low",
+    "close",
+    "volume",
+    "open_interest",
+    "turnover",
+    "settle",
+    "pre_settle",
+    "variety"
+   ],
+   "csv_sha256": "c1256387fd1ff1044049ad9b0da8cdd0759fa7efd0411176079e51fcc8a03bb9"
+  },
+  {
+   "name": "futures_daily_ine 20261223",
+   "observed_at": "2026-12-27T13:03:12.296018+00:00",
+   "status": "OK",
+   "rows": 66,
+   "columns": [
+    "symbol",
+    "date",
+    "open",
+    "high",
+    "low",
+    "close",
+    "volume",
+    "open_interest",
+    "turnover",
+    "settle",
+    "pre_settle",
+    "variety"
+   ],
+   "csv_sha256": "4e34cc15e87f007e6c745a6a6bc8e69693937375be40920fc4ad48fb708acb5d"
+  },
+  {
+   "name": "futures_daily_ine 20261224",
+   "observed_at": "2026-12-27T13:03:16.296446+00:00",
+   "status": "OK",
+   "rows": 66,
+   "columns": [
+    "symbol",
+    "date",
+    "open",
+    "high",
+    "low",
+    "close",
+    "volume",
+    "open_interest",
+    "turnover",
+    "settle",
+    "pre_settle",
+    "variety"
+   ],
+   "csv_sha256": "499f83edec2e8abf2e37f5c5a142e4de40e5dd3f093570b8b37fa6d45cc14205"
+  },
+  {
+   "name": "futures_daily_ine 20261225",
+   "observed_at": "2026-12-27T13:03:20.738519+00:00",
+   "status": "OK",
+   "rows": 66,
+   "columns": [
+    "symbol",
+    "date",
+    "open",
+    "high",
+    "low",
+    "close",
+    "volume",
+    "open_interest",
+    "turnover",
+    "settle",
+    "pre_settle",
+    "variety"
+   ],
+   "csv_sha256": "3f105cf64f4eb6b6b4ae69c115cc0a207039b67a8e6ecbaa6b45c9d23981d999"
+  },
+  {
+   "name": "futures_daily_gfex 20261223",
+   "observed_at": "2026-12-27T13:03:24.738746+00:00",
+   "status": "OK",
+   "rows": 55,
+   "columns": [
+    "symbol",
+    "date",
+    "open",
+    "high",
+    "low",
+    "close",
+    "volume",
+    "open_interest",
+    "turnover",
+    "settle",
+    "pre_settle",
+    "variety"
+   ],
+   "csv_sha256": "68bc56e048f6f847c0c7c0989b2017579e297ff65efe93d5815c2e33f06160aa"
+  },
+  {
+   "name": "futures_daily_gfex 20261224",
+   "observed_at": "2026-12-27T13:03:28.738930+00:00",
+   "status": "OK",
+   "rows": 55,
+   "columns": [
+    "symbol",
+    "date",
+    "open",
+    "high",
+    "low",
+    "close",
+    "volume",
+    "open_interest",
+    "turnover",
+    "settle",
+    "pre_settle",
+    "variety"
+   ],
+   "csv_sha256": "c51d93b0a0c2121efda3f3220c137734243145da74129d12bef5f69b98337d76"
+  },
+  {
+   "name": "futures_daily_gfex 20261225",
+   "observed_at": "2026-12-27T13:03:32.739277+00:00",
+   "status": "OK",
+   "rows": 55,
+   "columns": [
+    "symbol",
+    "date",
+    "open",
+    "high",
+    "low",
+    "close",
+    "volume",
+    "open_interest",
+    "turnover",
+    "settle",
+    "pre_settle",
+    "variety"
+   ],
+   "csv_sha256": "07a2d56e36f53f159c3c059e8adb311fa0efa2ff6a67f039f41cacb2b6968b07"
+  },
+  {
+   "name": "sina AG0",
+   "observed_at": "2026-12-27T13:03:36.739505+00:00",
+   "status": "OK",
+   "rows": 78,
+   "columns": [
+    "日期",
+    "开盘价",
+    "最高价",
+    "最低价",
+    "收盘价",
+    "成交量",
+    "持仓量",
+    "动态结算价"
+   ],
+   "csv_sha256": "7c6229856046a27fc4494a6005dcf9e8c66d4f6f3e20e5381b53201dd750d4e3"
+  },
+  {
+   "name": "sina MA0",
+   "observed_at": "2026-12-27T13:03:40.739869+00:00",
+   "status": "OK",
+   "rows": 78,
+   "columns": [
+    "日期",
+    "开盘价",
+    "最高价",
+    "最低价",
+    "收盘价",
+    "成交量",
+    "持仓量",
+    "动态结算价"
+   ],
+   "csv_sha256": "ff24ec40934f89d86b92b1c7bd7677030a11550312730c4bd722af75578ba0f5"
+  },
+  {
+   "name": "sina NR0",
+   "observed_at": "2026-12-27T13:03:44.740271+00:00",
+   "status": "OK",
+   "rows": 78,
+   "columns": [
+    "日期",
+    "开盘价",
+    "最高价",
+    "最低价",
+    "收盘价",
+    "成交量",
+    "持仓量",
+    "动态结算价"
+   ],
+   "csv_sha256": "f15a3cfcf1d6c87273ce42e576c5e4ff41209edd5336c0ad3bfee96f4dde6b37"
+  },
+  {
+   "name": "sina LC0",
+   "observed_at": "2026-12-27T13:03:48.740684+00:00",
+   "status": "OK",
+   "rows": 78,
+   "columns": [
+    "日期",
+    "开盘价",
+    "最高价",
+    "最低价",
+    "收盘价",
+    "成交量",
+    "持仓量",
+    "动态结算价"
+   ],
+   "csv_sha256": "5f53f39f98d70dea679cd4454adbf50a5d0f0c04277557aaa9bfd4d53913a3c7"
+  }
+ ],
+ "subjects": {
+  "SHFE:AG": {
+   "sina_symbol": "AG0",
+   "official_fn": "futures_daily_shfe",
+   "tick_tolerance": "1",
+   "max_oi_contract_by_date": {
+    "2026-12-23": "AG2702",
+    "2026-12-24": "AG2702",
+    "2026-12-25": "AG2702"
+   },
+   "compared_dates": [
+    "2026-12-23",
+    "2026-12-24",
+    "2026-12-25"
+   ],
+   "fields": {
+    "open": {
+     "counts": {
+      "EXACT": 3,
+      "WITHIN_TOLERANCE": 0,
+      "CONFLICT": 0,
+      "MISSING": 0
+     },
+     "max_abs_diff": "0",
+     "conflict_dates": []
+    },
+    "high": {
+     "counts": {
+      "EXACT": 3,
+      "WITHIN_TOLERANCE": 0,
+      "CONFLICT": 0,
+      "MISSING": 0
+     },
+     "max_abs_diff": "0",
+     "conflict_dates": []
+    },
+    "low": {
+     "counts": {
+      "EXACT": 3,
+      "WITHIN_TOLERANCE": 0,
+      "CONFLICT": 0,
+      "MISSING": 0
+     },
+     "max_abs_diff": "0",
+     "conflict_dates": []
+    },
+    "close": {
+     "counts": {
+      "EXACT": 3,
+      "WITHIN_TOLERANCE": 0,
+      "CONFLICT": 0,
+      "MISSING": 0
+     },
+     "max_abs_diff": "0",
+     "conflict_dates": []
+    }
+   },
+   "settle_volume_oi_observation": {
+    "settle": {
+     "exact": 3,
+     "diff": 0,
+     "missing": 0,
+     "diffs": [],
+     "units": "UNRESOLVED undeclared"
+    },
+    "volume": {
+     "exact": 0,
+     "diff": 3,
+     "missing": 0,
+     "diffs": [
+      {
+       "date": "2026-12-23",
+       "official_minus_sina": "38"
+      },
+      {
+       "date": "2026-12-24",
+       "official_minus_sina": "37"
+      },
+      {
+       "date": "2026-12-25",
+       "official_minus_sina": "34"
+      }
+     ],
+     "units": "UNRESOLVED undeclared"
+    },
+    "open_interest": {
+     "exact": 1,
+     "diff": 2,
+     "missing": 0,
+     "diffs": [
+      {
+       "date": "2026-12-24",
+       "official_minus_sina": "2"
+      },
+      {
+       "date": "2026-12-25",
+       "official_minus_sina": "1"
+      }
+     ],
+     "units": "UNRESOLVED undeclared"
+    }
+   },
+   "result_status": "PENDING_VERIFICATION",
+   "verified_count": 0,
+   "formal_use_allowed": false
+  },
+  "CZCE:MA": {
+   "sina_symbol": "MA0",
+   "official_fn": "futures_daily_czce",
+   "tick_tolerance": "1",
+   "max_oi_contract_by_date": {
+    "2026-12-23": "MA703",
+    "2026-12-24": "MA703",
+    "2026-12-25": "MA703"
+   },
+   "compared_dates": [
+    "2026-12-23",
+    "2026-12-24",
+    "2026-12-25"
+   ],
+   "fields": {
+    "open": {
+     "counts": {
+      "EXACT": 3,
+      "WITHIN_TOLERANCE": 0,
+      "CONFLICT": 0,
+      "MISSING": 0
+     },
+     "max_abs_diff": "0",
+     "conflict_dates": []
+    },
+    "high": {
+     "counts": {
+      "EXACT": 3,
+      "WITHIN_TOLERANCE": 0,
+      "CONFLICT": 0,
+      "MISSING": 0
+     },
+     "max_abs_diff": "0",
+     "conflict_dates": []
+    },
+    "low": {
+     "counts": {
+      "EXACT": 3,
+      "WITHIN_TOLERANCE": 0,
+      "CONFLICT": 0,
+      "MISSING": 0
+     },
+     "max_abs_diff": "0",
+     "conflict_dates": []
+    },
+    "close": {
+     "counts": {
+      "EXACT": 3,
+      "WITHIN_TOLERANCE": 0,
+      "CONFLICT": 0,
+      "MISSING": 0
+     },
+     "max_abs_diff": "0",
+     "conflict_dates": []
+    }
+   },
+   "settle_volume_oi_observation": {
+    "settle": {
+     "exact": 3,
+     "diff": 0,
+     "missing": 0,
+     "diffs": [],
+     "units": "UNRESOLVED undeclared"
+    },
+    "volume": {
+     "exact": 1,
+     "diff": 2,
+     "missing": 0,
+     "diffs": [
+      {
+       "date": "2026-12-23",
+       "official_minus_sina": "1"
+      },
+      {
+       "date": "2026-12-25",
+       "official_minus_sina": "3"
+      }
+     ],
+     "units": "UNRESOLVED undeclared"
+    },
+    "open_interest": {
+     "exact": 1,
+     "diff": 2,
+     "missing": 0,
+     "diffs": [
+      {
+       "date": "2026-12-23",
+       "official_minus_sina": "1"
+      },
+      {
+       "date": "2026-12-25",
+       "official_minus_sina": "-1"
+      }
+     ],
+     "units": "UNRESOLVED undeclared"
+    }
+   },
+   "result_status": "PENDING_VERIFICATION",
+   "verified_count": 0,
+   "formal_use_allowed": false
+  },
+  "INE:NR": {
+   "sina_symbol": "NR0",
+   "official_fn": "futures_daily_ine",
+   "tick_tolerance": "5",
+   "max_oi_contract_by_date": {
+    "2026-12-23": "NR2702",
+    "2026-12-24": "NR2702",
+    "2026-12-25": "NR2702"
+   },
+   "compared_dates": [
+    "2026-12-23",
+    "2026-12-24",
+    "2026-12-25"
+   ],
+   "fields": {
+    "open": {
+     "counts": {
+      "EXACT": 3,
+      "WITHIN_TOLERANCE": 0,
+      "CONFLICT": 0,
+      "MISSING": 0
+     },
+     "max_abs_diff": "0",
+     "conflict_dates": []
+    },
+    "high": {
+     "counts": {
+      "EXACT": 3,
+      "WITHIN_TOLERANCE": 0,
+      "CONFLICT": 0,
+      "MISSING": 0
+     },
+     "max_abs_diff": "0",
+     "conflict_dates": []
+    },
+    "low": {
+     "counts": {
+      "EXACT": 3,
+      "WITHIN_TOLERANCE": 0,
+      "CONFLICT": 0,
+      "MISSING": 0
+     },
+     "max_abs_diff": "0",
+     "conflict_dates": []
+    },
+    "close": {
+     "counts": {
+      "EXACT": 3,
+      "WITHIN_TOLERANCE": 0,
+      "CONFLICT": 0,
+      "MISSING": 0
+     },
+     "max_abs_diff": "0",
+     "conflict_dates": []
+    }
+   },
+   "settle_volume_oi_observation": {
+    "settle": {
+     "exact": 3,
+     "diff": 0,
+     "missing": 0,
+     "diffs": [],
+     "units": "UNRESOLVED undeclared"
+    },
+    "volume": {
+     "exact": 3,
+     "diff": 0,
+     "missing": 0,
+     "diffs": [],
+     "units": "UNRESOLVED undeclared"
+    },
+    "open_interest": {
+     "exact": 3,
+     "diff": 0,
+     "missing": 0,
+     "diffs": [],
+     "units": "UNRESOLVED undeclared"
+    }
+   },
+   "result_status": "PENDING_VERIFICATION",
+   "verified_count": 0,
+   "formal_use_allowed": false
+  },
+  "GFEX:LC": {
+   "sina_symbol": "LC0",
+   "official_fn": "futures_daily_gfex",
+   "tick_tolerance": "50",
+   "max_oi_contract_by_date": {
+    "2026-12-23": "LC2705",
+    "2026-12-24": "LC2705",
+    "2026-12-25": "LC2705"
+   },
+   "compared_dates": [
+    "2026-12-23",
+    "2026-12-24",
+    "2026-12-25"
+   ],
+   "fields": {
+    "open": {
+     "counts": {
+      "EXACT": 3,
+      "WITHIN_TOLERANCE": 0,
+      "CONFLICT": 0,
+      "MISSING": 0
+     },
+     "max_abs_diff": "0",
+     "conflict_dates": []
+    },
+    "high": {
+     "counts": {
+      "EXACT": 3,
+      "WITHIN_TOLERANCE": 0,
+      "CONFLICT": 0,
+      "MISSING": 0
+     },
+     "max_abs_diff": "0",
+     "conflict_dates": []
+    },
+    "low": {
+     "counts": {
+      "EXACT": 3,
+      "WITHIN_TOLERANCE": 0,
+      "CONFLICT": 0,
+      "MISSING": 0
+     },
+     "max_abs_diff": "0",
+     "conflict_dates": []
+    },
+    "close": {
+     "counts": {
+      "EXACT": 3,
+      "WITHIN_TOLERANCE": 0,
+      "CONFLICT": 0,
+      "MISSING": 0
+     },
+     "max_abs_diff": "0",
+     "conflict_dates": []
+    }
+   },
+   "settle_volume_oi_observation": {
+    "settle": {
+     "exact": 3,
+     "diff": 0,
+     "missing": 0,
+     "diffs": [],
+     "units": "UNRESOLVED undeclared"
+    },
+    "volume": {
+     "exact": 3,
+     "diff": 0,
+     "missing": 0,
+     "diffs": [],
+     "units": "UNRESOLVED undeclared"
+    },
+    "open_interest": {
+     "exact": 3,
+     "diff": 0,
+     "missing": 0,
+     "diffs": [],
+     "units": "UNRESOLVED undeclared"
+    }
+   },
+   "result_status": "PENDING_VERIFICATION",
+   "verified_count": 0,
+   "formal_use_allowed": false
+  }
+ }
+}

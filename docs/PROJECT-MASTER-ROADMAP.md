@@ -292,3 +292,15 @@ CSI:000016 上证50/CSI:000688 科创50/SZSE:399006 创业板指
 首跑国证列名变体探针 bug 保留、修后重跑一致）；与 C17
 合计指数域 1440 格 0 冲突。业务库未写，Docker 必测集
 424→431 候选 182d458 PC W1+Docker 431 PASS。见 D02-C30。
+
+## 15. C31 商品扩样（2026-12-27）
+
+商品批次汇总工程化：summarize_commodity_multi_subject_sample
+纯函数（官方源由主体前缀绑定 SHFE/CZCE/INE/GFEX/DCE、
+错配/东财复权/口径/容差拒绝、BLOCKED 主体不丢弃、伪造
+VERIFIED 拒绝、站立 blockers 恒含授权/修订）。扩样新品种
+SHFE:AG 白银/CZCE:MA 甲醇/INE:NR 20号胶/GFEX:LC 碳酸锂
+×3 日 OHLC 48/48 EXACT、结算 12/12、量差 AG +38/+37/+34
+等保留（未调用东财避让 21:10 批次、DCE 未调用）；与
+C20/C21 合计商品域 10 品种对 OHLC 96 格全 EXACT。
+业务库未写，Docker 必测集 431→438。见 D02-C31。

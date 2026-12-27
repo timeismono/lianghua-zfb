@@ -1812,6 +1812,155 @@ def compare_commodity_daily_sample(left_rows, right_rows, *,
     return out
 
 
+# --- C31 commodity multi-subject batch summary (pure, no DB) ---------------
+# C20/C21 compared single commodity pairs (sina main-continuous
+# vs the exchange-official max-open-interest contract); the
+# stock (C27), ETF (C28), NAV (C29) and index (C30) domains
+# each gained a batch summary, commodity had none. Registered
+# pairs are exchange-bound by subject prefix: SHFE: subjects
+# pair akshare_sina_futures_main vs akshare_shfe_daily, and so
+# on for CZCE/INE/GFEX/DCE. DCE is bindable so a BLOCKED DCE
+# subject (anti-bot 412, C21) can be carried as missing, never
+# silently dropped. A pair naming the wrong exchange official
+# for its subject, the eastmoney adjusted-continuous source, or
+# a basis pair other than spliced-vs-single-contract is a
+# contract violation, not data.
+COMMODITY_AGGREGATOR_SOURCE = "akshare_sina_futures_main"
+COMMODITY_OFFICIAL_BY_PREFIX = {
+    "SHFE": "akshare_shfe_daily",
+    "CZCE": "akshare_czce_daily",
+    "INE": "akshare_ine_daily",
+    "GFEX": "akshare_gfex_daily",
+    "DCE": "akshare_dce_daily"}
+
+
+def summarize_commodity_multi_subject_sample(expected_subjects,
+                                             subject_pairs) -> dict:
+    """Aggregate per-subject commodity pair comparisons (C31).
+
+    ``subject_pairs`` maps each expected subject (``SHFE:AG`` /
+    ``GFEX:LC`` form) to its compare_commodity_daily_sample
+    output for the registered sina-main-continuous vs
+    exchange-official pair, or None / absent when a source was
+    BLOCKED for that subject. The batch summary is deliberately
+    weaker than its inputs: any subject CONFLICTED ->
+    CONFLICTED; any subject missing/unresolved -> UNRESOLVED
+    (a BLOCKED subject is never silently dropped so the
+    survivors can claim batch agreement); all subjects
+    PENDING_VERIFICATION -> PENDING_VERIFICATION. Sina
+    main-continuous matching the max-open-interest contract
+    evidences republication fidelity and that date's contract
+    identity, never independent production or a general
+    rollover rule: no input state -- including a forged
+    VERIFIED pair result -- can raise the summary above
+    PENDING_VERIFICATION, verified_count is always 0 and
+    formal_use_allowed always False. Malformed input (empty/
+    duplicate/malformed expected subjects, unexpected subject,
+    wrong exchange official for the subject prefix, adjusted
+    or unknown basis pair, missing/non-positive per-product
+    tick tolerance, non-COMMODITY domain, unknown
+    result_status) fails closed with ValueError.
+    """
+    import re as _re
+    subjects = list(expected_subjects or [])
+    if not subjects or len(set(subjects)) != len(subjects) or \
+            not all(isinstance(s, str) and
+                    _re.fullmatch(
+                        r"(SHFE|CZCE|INE|GFEX|DCE):[A-Z]{1,3}", s)
+                    for s in subjects):
+        raise ValueError("expected_subjects must be distinct "
+                         "SHFE:/CZCE:/INE:/GFEX:/DCE: variety "
+                         "subject ids")
+    if not isinstance(subject_pairs, dict):
+        raise ValueError("subject_pairs must be a dict "
+                         "subject -> pair result or None")
+    unexpected = sorted(set(subject_pairs) - set(subjects))
+    if unexpected:
+        raise ValueError(f"unexpected subjects {unexpected}")
+    seen = {}
+    for subject in subjects:
+        pair = subject_pairs.get(subject)
+        if pair is None:
+            continue
+        if not isinstance(pair, dict):
+            raise ValueError("pair results must be dicts or None")
+        if pair.get("data_domain") != "COMMODITY":
+            raise ValueError("pair result data_domain must be "
+                             "COMMODITY")
+        official = COMMODITY_OFFICIAL_BY_PREFIX[
+            subject.split(":", 1)[0]]
+        if frozenset((pair.get("left_source"),
+                      pair.get("right_source"))) != frozenset(
+                          (COMMODITY_AGGREGATOR_SOURCE,
+                           official)):
+            raise ValueError(
+                f"pair sources for {subject} must be exactly "
+                f"akshare_sina_futures_main vs {official}")
+        if frozenset((pair.get("left_basis"),
+                      pair.get("right_basis"))) != frozenset(
+                          ("MAIN_CONTRACT_SPLICED",
+                           "SINGLE_CONTRACT")):
+            raise ValueError(
+                f"pair bases for {subject} must be exactly "
+                "MAIN_CONTRACT_SPLICED vs SINGLE_CONTRACT; "
+                "adjusted/unknown bases are not this batch")
+        tol = _finite(pair.get("price_tolerance"))
+        if tol is None or tol <= 0:
+            raise ValueError(
+                f"pair price_tolerance for {subject} must be "
+                "a positive per-product tick basis")
+        status = pair.get("result_status")
+        if status not in ("PENDING_VERIFICATION", "CONFLICTED",
+                          "UNRESOLVED"):
+            raise ValueError(f"unknown result_status {status!r}; "
+                             "pure comparisons never emit VERIFIED")
+        if pair.get("verified_count") != 0 or \
+                pair.get("formal_use_allowed") is not False:
+            raise ValueError("pair result claims verified/formal; "
+                             "refusing to aggregate")
+        seen[subject] = pair
+    missing_subjects = [s for s in subjects if s not in seen]
+    # Standing blockers of the commodity domain (C20/C21): they
+    # hold for every pair in the batch, compared or not. Pair
+    # blockers (basis mismatch, rollover evidence, independence,
+    # volume/amount/open-interest units) are aggregated below.
+    blockers = ["AUTHORIZATION_UNVERIFIED",
+                "REVISION_POLICY_UNKNOWN"]
+    for pair in seen.values():
+        for b in pair.get("blockers") or []:
+            if b not in blockers:
+                blockers.append(b)
+    if missing_subjects:
+        blockers.append("SUBJECT_PAIR_MISSING")
+    statuses = [p["result_status"] for p in seen.values()]
+    if "CONFLICTED" in statuses:
+        result = "CONFLICTED"
+    elif missing_subjects or "UNRESOLVED" in statuses or \
+            not statuses:
+        result = "UNRESOLVED"
+    else:
+        result = "PENDING_VERIFICATION"
+    totals = {k: 0 for k in ("EXACT", "WITHIN_TOLERANCE",
+                             "CONFLICT", "MISSING")}
+    for pair in seen.values():
+        for f in COMMODITY_OHLC_FIELDS:
+            counts = (pair.get("fields") or {}).get(f, {}) \
+                .get("counts") or {}
+            for k in totals:
+                totals[k] += int(counts.get(k) or 0)
+    return {"data_domain": "COMMODITY",
+            "subjects": subjects,
+            "subjects_compared": len(seen),
+            "missing_subjects": missing_subjects,
+            "subject_statuses": {
+                s: (seen[s]["result_status"] if s in seen
+                    else "MISSING_PAIR") for s in subjects},
+            "ohlc_cell_totals": totals,
+            "blockers": blockers,
+            "result_status": result,
+            "verified_count": 0, "formal_use_allowed": False}
+
+
 # --- C22 stock-daily small-sample comparison (pure, no DB) ------------------
 STOCK_OHLC_FIELDS = INDEX_OHLC_FIELDS
 STOCK_PRICE_TOLERANCE = Decimal("0.01")
