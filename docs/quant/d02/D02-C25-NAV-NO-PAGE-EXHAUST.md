@@ -1,9 +1,14 @@
 # C25 — NAV no-NAV-page failures exhaust after one attempt
 
-Status: candidate implemented on `feature/d02-b-c02-authoritative-calendar`
-(base `5ca5ff1`). **NOT deployed.** Deployment needs owner approval
-(steps below). Gates unchanged: cross-source VERIFIED 0, formal false,
-23 switches off (read-only check only; no business-DB write in C25).
+Status: candidate `43ee71e57eba3aff517853c0371c93dbd3b4a4c1` on
+`feature/d02-b-c02-authoritative-calendar` (base `5ca5ff1`), pushed and
+ls-remote verified. **NOT deployed.** Deployment needs owner approval
+(steps below). Gates unchanged by this change: cross-source VERIFIED
+0, formal false; no business-DB write in C25. Switch state was last
+read-only verified 23×false in the C24 execution record; this round's
+background session could not reach the PC (egress denied,
+read_only_preparation), so switches/queue counts were NOT re-verified
+live in C25.
 
 ## Problem (measured, 2026-12-26 batch log)
 
@@ -96,9 +101,18 @@ exhausted fund skipped by default enqueue and re-queued by
 `--include-failed` (this node caught the `_state` shallow-copy bug);
 success path unchanged; classifier single-source identity between
 runner and service. Local run (VM venv, sqlite): C25 + nav_batch +
-stale-lock suites 14 passed. PC W1 + Docker full acceptance:
-see execution record appended after the run (candidate SHA, JUnit
-counts). Unrun = NOT_RUN, never claimed as pass.
+stale-lock suites 14 passed (first run 1 failed — the
+`--include-failed` node exposed the `_state` shallow-copy bug above;
+failure retained here, fixed, rerun green). **PC W1 + Docker full
+acceptance: NOT_RUN** — this background session's egress to the PC
+tailnet address was denied (read_only_preparation), so no independent
+clone/W1/Docker run happened in C25 and none is claimed. Required
+before deployment: independent clone at candidate SHA (never checkout
+in the business Compose directory), W1 entry (LF script hashes), then
+Docker acceptance expecting JUnit 402/0/0/0 and
+`D02BC02_DOCKER_POSTGRESQL_ACCEPTANCE_PASS`; append the execution
+record with log paths/hashes, and only then update the matrices'
+PASS line (current PASS remains 396 @ `3b9f415`).
 
 ## Deployment (owner approval required — NOT executed in C25)
 
