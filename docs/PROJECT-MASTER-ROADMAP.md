@@ -279,4 +279,4 @@ summarize_nav_multi_fund_sample 纯函数（对源锁定东财 vs
 Referer）、南方 160119 单次重试仍 4096 字节截断
 BLOCKED 无成功观察不 seed；批次六主体三缺对
 UNRESOLVED。业务库未写，Docker 必测集 417→424
-候选待 PC 验收。见 D02-C29。
+候选 29b8f00 PC W1+Docker 424 PASS。见 D02-C29。

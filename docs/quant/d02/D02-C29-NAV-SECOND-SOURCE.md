@@ -110,5 +110,22 @@ VERIFIED 维持 BLOCKED，AUTHORITATIVE_CALENDAR=UNKNOWN、
 
 ## 6. PC Docker 验收
 
-候选待 PC 独立 clone 验收后归档补记（W1 entry +
-Docker 全量 424 节点）；验收前不宣称 PASS。
+候选 29b8f0026226bdf044b7557f5d795ab38f37f51d，PC 独立
+clone C:\\Users\\Public\\lianghua-c29-20261227（业务 Compose
+目录未 checkout、运行 api 未重启、业务库未写）：W1 entry
+PASS（selftest 34/34、static 52、preflight PASS，w1_rc=0），
+Docker 全量 **424 passed**（259.85s，JUnit tests=424
+failures=0 errors=0 skipped=0，expected 424 seen 424
+problems []），D02BC02_DOCKER_POSTGRESQL_ACCEPTANCE_PASS，
+exit 0。manifest_sha256=
+0e5cc2ef31a99a049bfe4ed5b60f375a92ba4d211b784e1f7c4c691b2ff726e1，
+junit_sha256=
+7294ab2191a730d8c7a317d23d18c2ea420669b1abfd4e0a3dc17f6b7845e945，
+验收日志在 PC AppData\\Local\\lianghua-d02bc02\\
+20261227201941-374992\\acceptance.log。验收后只读核验：
+运行 api health 200、quant2 404、容器未重启（Up 4 hours）、
+23 个 *_ENABLED 全 false、4 白名单全空，21:10 NAV 批次
+未并发。保留失败：睿远来源校验 BLOCKED、南方 4096
+截断 BLOCKED（§3）、探针结果 scp 下载用户名解析失败
+改 base64、白名单核查一次 PowerShell 引号语法失败后
+改 cmd findstr 复核。
