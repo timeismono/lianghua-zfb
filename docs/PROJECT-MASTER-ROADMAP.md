@@ -256,3 +256,13 @@ summarize_stock_three_source_sample，冲突不被多数压、
 300750 B04 偏差保留，业务库未写（无新 seed 批准），
 Docker 必测集 403→410，候选 92d6ec4 PC W1+Docker
 410 PASS。见 D02-C27。
+
+## 12. C28 ETF 扩样（2026-12-27）
+
+510500（C19 限流未完成）+511010 债券层+513100 跨境层：
+新浪 3/3 OK（窗口各 78 行、末日 2026-12-25），东财 push2
+首调限流 BLOCKED、余两只未调用、无对账，批次汇总新纯函数
+summarize_etf_multi_subject_sample 三主体 MISSING_PAIR→
+UNRESOLVED（冲突不被掩盖、缺主体不丢弃、伪造 VERIFIED
+拒绝）；业务库未写，Docker 必测集 410→417 候选待 PC 验收，
+东财补探待限流冷却。见 D02-C28。

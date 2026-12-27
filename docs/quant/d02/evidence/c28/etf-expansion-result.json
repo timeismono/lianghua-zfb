@@ -1,0 +1,183 @@
+{
+  "stage": "C28",
+  "egress": "PC",
+  "akshare_version": "1.20.81",
+  "started_at": "2026-12-27T10:52:57.619402+00:00",
+  "finished_at": "2026-12-27T10:53:09.898424+00:00",
+  "protocol": "AKShare low-frequency interval>=4s, failure stops that source, rate-limit stops all, no retry, no bypass; available_at=observation FIRST_OBSERVED",
+  "calls": [
+    {
+      "name": "sina_etf_510500",
+      "observed_at": "2026-12-27T10:52:57.619429+00:00",
+      "status": "OK",
+      "rows": 3348,
+      "columns": [
+        "date",
+        "open",
+        "high",
+        "low",
+        "close",
+        "volume",
+        "amount",
+        "postVol",
+        "postAmt"
+      ],
+      "csv_sha256": "5e5905e4bf8f5d4c8b0e68414bac022cab59d88f4579a269a803bb29de0c8755"
+    },
+    {
+      "name": "sina_etf_511010",
+      "observed_at": "2026-12-27T10:53:01.619645+00:00",
+      "status": "OK",
+      "rows": 3335,
+      "columns": [
+        "date",
+        "open",
+        "high",
+        "low",
+        "close",
+        "volume",
+        "amount",
+        "postVol",
+        "postAmt"
+      ],
+      "csv_sha256": "b8c9c90ef69a64a350a1e73e7a720e9286993bc6003952b2b7472d273b1371d6"
+    },
+    {
+      "name": "sina_etf_513100",
+      "observed_at": "2026-12-27T10:53:05.619819+00:00",
+      "status": "OK",
+      "rows": 3259,
+      "columns": [
+        "date",
+        "open",
+        "high",
+        "low",
+        "close",
+        "volume",
+        "amount",
+        "postVol",
+        "postAmt"
+      ],
+      "csv_sha256": "f565d9fd50c4e5d7731bccd7a30367ac9cee982f029a840cde5bf09718c0b35e"
+    },
+    {
+      "name": "em_etf_510500",
+      "observed_at": "2026-12-27T10:53:09.620052+00:00",
+      "status": "BLOCKED",
+      "error": "Push2RateLimitError: 东方财富 push2 行情服务器断开了连接，通常是短时间内请求过多，当前 IP 被临时限流。首次限流一般约 5 分钟后恢复，反复触发后可能需要 40 分钟以上；等待期间不要重复调用东方财富的行情接口，否则会延长限流。",
+      "rate_limit_stop_all": true
+    },
+    {
+      "name": "em_etf_511010",
+      "status": "SKIPPED_SOURCE_STOPPED"
+    },
+    {
+      "name": "em_etf_513100",
+      "status": "SKIPPED_SOURCE_STOPPED"
+    }
+  ],
+  "sina_window": {
+    "CN_SH:510500": {
+      "full_rows": 3348,
+      "full_first": "2013-03-15",
+      "full_last": "2026-12-25",
+      "window_rows": 78,
+      "window_first": "2026-09-01",
+      "window_last": "2026-12-25",
+      "window_duplicate_dates": 0,
+      "window_ohlc_sanity_violations": 0,
+      "columns": [
+        "date",
+        "open",
+        "high",
+        "low",
+        "close",
+        "volume",
+        "amount",
+        "postVol",
+        "postAmt"
+      ]
+    },
+    "CN_SH:511010": {
+      "full_rows": 3335,
+      "full_first": "2013-04-09",
+      "full_last": "2026-12-25",
+      "window_rows": 78,
+      "window_first": "2026-09-01",
+      "window_last": "2026-12-25",
+      "window_duplicate_dates": 0,
+      "window_ohlc_sanity_violations": 0,
+      "columns": [
+        "date",
+        "open",
+        "high",
+        "low",
+        "close",
+        "volume",
+        "amount",
+        "postVol",
+        "postAmt"
+      ]
+    },
+    "CN_SH:513100": {
+      "full_rows": 3259,
+      "full_first": "2013-07-31",
+      "full_last": "2026-12-25",
+      "window_rows": 78,
+      "window_first": "2026-09-01",
+      "window_last": "2026-12-25",
+      "window_duplicate_dates": 0,
+      "window_ohlc_sanity_violations": 0,
+      "columns": [
+        "date",
+        "open",
+        "high",
+        "low",
+        "close",
+        "volume",
+        "amount",
+        "postVol",
+        "postAmt"
+      ]
+    }
+  },
+  "eastmoney_status": "BLOCKED_RATE_LIMIT_ALL_SUBJECTS",
+  "batch_summary": {
+    "data_domain": "ETF_DAILY",
+    "subjects": [
+      "CN_SH:510500",
+      "CN_SH:511010",
+      "CN_SH:513100"
+    ],
+    "subjects_compared": 0,
+    "missing_subjects": [
+      "CN_SH:510500",
+      "CN_SH:511010",
+      "CN_SH:513100"
+    ],
+    "subject_statuses": {
+      "CN_SH:510500": "MISSING_PAIR",
+      "CN_SH:511010": "MISSING_PAIR",
+      "CN_SH:513100": "MISSING_PAIR"
+    },
+    "ohlc_cell_totals": {
+      "EXACT": 0,
+      "WITHIN_TOLERANCE": 0,
+      "CONFLICT": 0,
+      "MISSING": 0
+    },
+    "blockers": [
+      "SUBJECT_PAIR_MISSING"
+    ],
+    "result_status": "UNRESOLVED",
+    "verified_count": 0,
+    "formal_use_allowed": false
+  },
+  "verified_count": 0,
+  "formal_use_allowed": false,
+  "notes": [
+    "eastmoney push2 rate limit on first call; remaining eastmoney calls skipped, no retry, no alternate-egress bypass",
+    "sina single-source observation only; no pair comparison possible this round; batch summary UNRESOLVED with all subjects MISSING_PAIR",
+    "available_at=observation FIRST_OBSERVED, never backfilled; raw rows not committed"
+  ]
+}

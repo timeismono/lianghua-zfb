@@ -1854,6 +1854,105 @@ def summarize_stock_three_source_sample(subject, pair_results,
             "verified_count": 0, "formal_use_allowed": False}
 
 
+# --- C28 ETF multi-subject sample summary (pure, no DB) --------------------
+ETF_PAIR_SOURCES = frozenset(("akshare_em_etf", "akshare_sina_etf"))
+
+
+def summarize_etf_multi_subject_sample(expected_subjects,
+                                       subject_pairs) -> dict:
+    """Aggregate per-subject ETF pair comparisons of one batch (C28).
+
+    ``subject_pairs`` maps each expected subject (``CN_SH:510500``
+    form) to its compare_etf_daily_sample output for the registered
+    akshare_em_etf vs akshare_sina_etf pair, or None / absent when a
+    source was BLOCKED for that subject (e.g. eastmoney push2 rate
+    limit). The batch summary is deliberately weaker than its
+    inputs: any subject CONFLICTED -> CONFLICTED; any subject
+    missing/unresolved -> UNRESOLVED (a BLOCKED subject is never
+    silently dropped so the survivors can claim batch agreement);
+    all subjects PENDING_VERIFICATION -> PENDING_VERIFICATION.
+    No input state -- including a forged VERIFIED pair result --
+    can raise the summary above PENDING_VERIFICATION:
+    verified_count is always 0 and formal_use_allowed always
+    False. Malformed input (empty/duplicate/malformed expected
+    subjects, unexpected subject, wrong pair sources, non-ETF
+    domain, unknown result_status) fails closed with ValueError.
+    """
+    import re as _re
+    subjects = list(expected_subjects or [])
+    if not subjects or len(set(subjects)) != len(subjects) or \
+            not all(isinstance(s, str) and
+                    _re.fullmatch(r"CN_(SH|SZ):\d{6}", s)
+                    for s in subjects):
+        raise ValueError("expected_subjects must be distinct "
+                         "CN_SH:/CN_SZ: 6-digit subject ids")
+    if not isinstance(subject_pairs, dict):
+        raise ValueError("subject_pairs must be a dict "
+                         "subject -> pair result or None")
+    unexpected = sorted(set(subject_pairs) - set(subjects))
+    if unexpected:
+        raise ValueError(f"unexpected subjects {unexpected}")
+    seen = {}
+    for subject in subjects:
+        pair = subject_pairs.get(subject)
+        if pair is None:
+            continue
+        if not isinstance(pair, dict):
+            raise ValueError("pair results must be dicts or None")
+        if pair.get("data_domain") != "ETF_DAILY":
+            raise ValueError("pair result data_domain must be "
+                             "ETF_DAILY")
+        if frozenset((pair.get("left_source"),
+                      pair.get("right_source"))) != ETF_PAIR_SOURCES:
+            raise ValueError("pair sources must be exactly "
+                             "akshare_em_etf vs akshare_sina_etf")
+        status = pair.get("result_status")
+        if status not in ("PENDING_VERIFICATION", "CONFLICTED",
+                          "UNRESOLVED"):
+            raise ValueError(f"unknown result_status {status!r}; "
+                             "pure comparisons never emit VERIFIED")
+        if pair.get("verified_count") != 0 or \
+                pair.get("formal_use_allowed") is not False:
+            raise ValueError("pair result claims verified/formal; "
+                             "refusing to aggregate")
+        seen[subject] = pair
+    missing_subjects = [s for s in subjects if s not in seen]
+    blockers = []
+    for pair in seen.values():
+        for b in pair.get("blockers") or []:
+            if b not in blockers:
+                blockers.append(b)
+    if missing_subjects:
+        blockers.append("SUBJECT_PAIR_MISSING")
+    statuses = [p["result_status"] for p in seen.values()]
+    if "CONFLICTED" in statuses:
+        result = "CONFLICTED"
+    elif missing_subjects or "UNRESOLVED" in statuses or \
+            not statuses:
+        result = "UNRESOLVED"
+    else:
+        result = "PENDING_VERIFICATION"
+    totals = {k: 0 for k in ("EXACT", "WITHIN_TOLERANCE",
+                             "CONFLICT", "MISSING")}
+    for pair in seen.values():
+        for f in ETF_OHLC_FIELDS:
+            counts = (pair.get("fields") or {}).get(f, {}) \
+                .get("counts") or {}
+            for k in totals:
+                totals[k] += int(counts.get(k) or 0)
+    return {"data_domain": "ETF_DAILY",
+            "subjects": subjects,
+            "subjects_compared": len(seen),
+            "missing_subjects": missing_subjects,
+            "subject_statuses": {
+                s: (seen[s]["result_status"] if s in seen
+                    else "MISSING_PAIR") for s in subjects},
+            "ohlc_cell_totals": totals,
+            "blockers": blockers,
+            "result_status": result,
+            "verified_count": 0, "formal_use_allowed": False}
+
+
 # --- 3. complete bound-record manifest (D02-B05-R2) ---------------------------
 #
 # Every record that participated in a comparison is bound explicitly:
