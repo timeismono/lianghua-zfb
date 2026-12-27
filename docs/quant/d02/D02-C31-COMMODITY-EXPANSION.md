@@ -108,6 +108,28 @@ formal 恒 false、权重 0。谱系目录 26 不变、业务库 23
 
 ## 6. PC Docker 验收
 
-待候选推送后 PC 独立 clone 验收（业务 Compose 目录
-未 checkout、运行 api 未重启、业务库未写、避让
-21:10 NAV 批次并发写）；结果归档提交补记。
+候选 8961029f97aa267db349b0b226376c2f4b659500，PC 独立
+clone C:\\Users\\Public\\lianghua-c31-20261227（业务 Compose
+目录未 checkout、运行 api 未重启、业务库验收未写）。
+先等今晚 21:10 NAV 批次（C25 新代码首跑）结束：
+one-off 容器约 21:16–21:51 运行，21:52 status 只读核
+day_count=200、done 262→376（今日成功 114、失败 86）、
+NAV 262 只/773175 行→376 只/1095875 行（+322700 行）、
+queue=39、failed 记录 124（exhausted 85）、paused=false
+（停闩未触发），available_at 未倒填。
+批次后验收 21:53–22:13 HKT：W1 entry PASS（selftest
+34/34、static 52、preflight PASS，w1_rc=0），Docker 全量
+**438 passed**（440.21s，JUnit tests=438 failures=0
+errors=0 skipped=0，expected 438 seen 438 problems []），
+D02BC02_DOCKER_POSTGRESQL_ACCEPTANCE_PASS，exit 0。
+manifest_sha256=
+2985d99009473f7d3b4ea0f095e21fd7cc16cb123068cf1c8ac3f8ca49547b4d，
+junit_sha256=
+431a601a2eb6359993f1a497f3a6ea87225a7c6d15d3e4aba082dd90243e7b28，
+验收日志在 PC AppData\\Local\\lianghua-d02bc02\\
+20261227220010-651051\\acceptance.log。验收后只读核验：
+运行 api health 200、quant2 404、23 开关全 false、
+api/db 容器未重启（restart=0）、业务库计数与批次后
+一致（funds 30915、nav 376 只/1095875 行、holdings
+268、queue 39/done 376/paused false）。VERIFIED 仍 0、
+formal false、门禁不变。既存 300750 FAIL 保留。
