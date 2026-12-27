@@ -7,6 +7,7 @@ suspected-deterministic, not proven -- it never excludes a fund or
 upgrades any status. CI-safe fake provider, no network."""
 import argparse
 import importlib.util
+import os
 from pathlib import Path
 
 from app.config import settings
@@ -162,6 +163,21 @@ def test_c25_classification_single_source_of_truth():
     assert batch.classify_nav_failure("connect timeout") == "other"
     assert batch.classify_nav_failure(None) == "other"
     assert batch.classify_nav_failure("") == "other"
+    # Docker-layout regression (2026-12-27 acceptance FAIL 400/403):
+    # the runner file must be whitelisted into the candidate manifest
+    # and build context, or _runner() dies FileNotFound in the image.
+    env_path = os.environ.get("D02BC02_ACCEPTANCE_SCRIPT")
+    if env_path:
+        script = Path(env_path).read_text(encoding="utf-8", errors="ignore")
+    elif os.environ.get("D02BC02_DOCKER_ACCEPTANCE") == "1":
+        raise AssertionError("D02BC02_ACCEPTANCE_SCRIPT required in "
+                             "Docker acceptance; fallback forbidden")
+    else:
+        script = (Path(__file__).resolve().parents[2] / "docs" / "quant"
+                  / "d02" / "D02-B-C02-Docker-PG-Acceptance.ps1").read_text(
+                      encoding="utf-8", errors="ignore")
+    assert '"backend/scripts/nav_batch_controlled.py"' in script
+    assert 'StartsWith("backend/scripts/")' in script
 
 
 def test_c25_no_page_spike_zero_success_trips_pause_latch(db_session_factory, monkeypatch):

@@ -901,6 +901,7 @@ function Test-CandidatePath($Rel) {
   if ($Rel -match '^backend/alembic/.+\.py$') { return $true }
   if ($Rel -eq "backend/alembic/script.py.mako") { return $true }
   if ($Rel -match '^backend/tests/.+\.py$') { return $true }
+  if ($Rel -eq "backend/scripts/nav_batch_controlled.py") { return $true }
   if ($Rel -match '^docs/quant/d02/evidence/.+\.txt$') { return $true }
   if ($Rel -eq "docs/quant/d02/D02-B-C02-R1-EVIDENCE-INDEX.md") { return $true }
   foreach ($entry in $script:FrozenSpec) {
@@ -1442,8 +1443,9 @@ try {
 
   # ---- candidate image (whitelist context, never the project dir) ----
   # The context is built ONLY from manifest entries: Dockerfile,
-  # requirements.txt, alembic.ini, backend/app/**/*.py and
-  # backend/alembic/** (py + script.py.mako). Unregistered files,
+  # requirements.txt, alembic.ini, backend/app/**/*.py,
+  # backend/alembic/** (py + script.py.mako) and the whitelisted
+  # backend/scripts/nav_batch_controlled.py (C25 runner tests). Unregistered files,
   # .bak/.dump/.env/database/evidence/credential files in the project
   # tree therefore cannot enter the image; owner backups are untouched.
   $ctx = Join-Path $ControlDir "buildctx"
@@ -1457,7 +1459,7 @@ try {
     if ($rel -eq "backend/Dockerfile") { $ctxRel = "Dockerfile" }
     elseif ($rel -eq "backend/requirements.txt") { $ctxRel = "requirements.txt" }
     elseif ($rel -eq "backend/alembic.ini") { $ctxRel = "alembic.ini" }
-    elseif ($rel.StartsWith("backend/app/") -or $rel.StartsWith("backend/alembic/")) {
+    elseif ($rel.StartsWith("backend/app/") -or $rel.StartsWith("backend/alembic/") -or $rel.StartsWith("backend/scripts/")) {
       $ctxRel = $rel.Substring("backend/".Length)
     }
     if ($null -eq $ctxRel) { continue }

@@ -161,3 +161,24 @@ Docker required set 402 -> 403. Local: C25 + nav_batch suites
 11 passed. PC W1 + Docker 403 acceptance still NOT_RUN; deployment
 still requires owner approval, and the candidate to deploy is this
 addendum commit, not `43ee71e` alone.
+
+## Acceptance failure + layout fix (2026-12-27 afternoon)
+
+Owner approved PC W1 + Docker 403 acceptance then switches-off
+deployment before the 21:10 batch. W1 entry PASS (selftest 34/34,
+static 52/52, preflight manifest
+`37482cf1268492f37b4cc9d3def3cb636d8b80c305cd38fb1eda9e2eb5b833f5`).
+Docker full acceptance at `c0b042c` FAILED honestly: 400 passed,
+3 failed — the three C25 nodes that load the runner died
+`FileNotFoundError: /app/scripts/nav_batch_controlled.py`. Root
+cause: the acceptance candidate whitelist (`Test-CandidatePath`)
+excluded `backend/scripts/`, the build-context mapping copied only
+`backend/app|alembic`, and `backend/Dockerfile` never copied
+`scripts/`, so the runner existed on the host/VM (local tests
+green) but not in the candidate image. Fix: whitelist the exact
+runner path, map `backend/scripts/` into the build context,
+`COPY scripts ./scripts` in the Dockerfile (deployed image then
+also carries the runner), and a regression assertion inside the
+existing classification node (node count stays 403). Deployment
+did NOT proceed on the failed candidate; rerun entry -> Docker on
+the fix commit is required before any deploy.
