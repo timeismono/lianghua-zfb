@@ -47,7 +47,7 @@ snapshot 均 UNKNOWN/PENDING/WARNING、formal 全 false，
   1 次耗尽+停闩 403 节点 @d6e7482，PC W1+Docker 403 PASS
   （首候选 400/403 失败保留），开关全关已部署、runner 已同步
   （见 D02-C25 与 evidence/c25-deploy）；C27 股票三源汇总
-  410 节点候选待 PC Docker 验收（NOT_RUN，见 D02-C27）。
+  410 节点 @92d6ec4，PC W1+Docker 410 PASS（见 D02-C27）。
   工程链基本闭环。
 - **数据**：未闭环。NAV 覆盖 262/30,915 只、日历 SSE+SZSE+BSE+HKEX
   准入齐（formal false）、跨源 VERIFIED=0、多域

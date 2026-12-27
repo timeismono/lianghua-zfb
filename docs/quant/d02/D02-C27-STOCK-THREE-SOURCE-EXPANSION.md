@@ -99,6 +99,20 @@ Baostock 量额单位未声明。CROSS_SOURCE_VERIFIED
 
 ## 6. PC Docker 验收
 
-待候选推送后 PC 独立 clone 执行（NOT_RUN 直至实机
-结果；业务 Compose 目录不 checkout、运行 api 不
-重启、避让 21:10 批次不并发写业务库）。
+候选 92d6ec4331518e050d3b0fbc1c1b82d87dc71d1e，PC 独立
+clone C:\Users\Public\lianghua-c27-20261227（业务 Compose
+目录未 checkout、运行 api 未重启、业务库未写）：
+W1 entry PASS（w1_rc=0），Docker 全量 **410 passed**
+（445.65s，JUnit tests=410 failures=0 errors=0 skipped=0，
+expected 410 seen 410 problems []），
+D02BC02_DOCKER_POSTGRESQL_ACCEPTANCE_PASS，exit 0。
+manifest_sha256=
+d2326b430bfcb7771c93bdbcc3298c4e79235073a71bead9d5467238da441afd，
+junit_sha256=
+98ef53e8641337b8f0f24f7f05b3e788abf05fd7d826d94efb5d85bef0dc061f，
+验收日志在 PC AppData\Local\lianghua-d02bc02\
+20261227182828-510097\acceptance.log。验收后只读核验：
+运行 api health 200、容器未重启（Up 2 hours），
+21:10 NAV 批次未并发。保留失败：VM 探针腾讯超时/
+Baostock 登录重置、PC 探针文件首传命令行过长、
+SSH 两次 Connection closed（PC 恢复后继续）。

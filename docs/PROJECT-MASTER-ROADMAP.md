@@ -254,4 +254,5 @@ OHLC 1440/1440 EXACT、0 冲突，汇总 PENDING（新纯函数
 summarize_stock_three_source_sample，冲突不被多数压、
 缺源不降级两源、伪造 VERIFIED 拒绝）；量额 UNRESOLVED，
 300750 B04 偏差保留，业务库未写（无新 seed 批准），
-Docker 必测集 403→410 候选待 PC 验收。见 D02-C27。
+Docker 必测集 403→410，候选 92d6ec4 PC W1+Docker
+410 PASS。见 D02-C27。
