@@ -246,3 +246,12 @@ CT/075/25-ZH-ORIGINAL-SUPPLEMENT（pk 18e8af6e…），owner 审核
 VERIFIED（MANUAL_ORIGINAL_DOCUMENT_REVIEW），不重复入库、
 calendar 1460 不变、formal false、门禁不变。转录 04-06/04-07
 标签互换已审计注明。证据：evidence/c26-hkex-original。
+
+## 11. C27 股票第二样本扩样（2026-12-27）
+
+sz000001/sz300750×60 日新浪/腾讯/Baostock 三源六对
+OHLC 1440/1440 EXACT、0 冲突，汇总 PENDING（新纯函数
+summarize_stock_three_source_sample，冲突不被多数压、
+缺源不降级两源、伪造 VERIFIED 拒绝）；量额 UNRESOLVED，
+300750 B04 偏差保留，业务库未写（无新 seed 批准），
+Docker 必测集 403→410 候选待 PC 验收。见 D02-C27。

@@ -1765,6 +1765,95 @@ def compare_stock_daily_sample(left_rows, right_rows, *,
     return out
 
 
+# --- C27 stock three-source sample summary (pure, no DB) --------------------
+def summarize_stock_three_source_sample(subject, pair_results,
+                                        *, expected_sources) -> dict:
+    """Aggregate the 3 pairwise stock comparisons of one subject (C27).
+
+    ``pair_results`` are compare_stock_daily_sample outputs for the
+    three unordered pairs of ``expected_sources`` (exactly 3 distinct
+    sources). The summary is deliberately weaker than its inputs:
+    any pair CONFLICTED -> CONFLICTED; any pair missing/unresolved
+    or a pair absent (source BLOCKED) -> UNRESOLVED; all three
+    pairs PENDING_VERIFICATION -> PENDING_VERIFICATION. Majority
+    agreement never outvotes a conflict, a missing source is never
+    silently dropped to a two-source claim, and no input state --
+    including a forged VERIFIED pair result -- can raise the
+    summary above PENDING_VERIFICATION: verified_count is always
+    0 and formal_use_allowed always False. Malformed input
+    (wrong pair set, duplicate pair, non-stock domain, unknown
+    result_status) fails closed with ValueError.
+    """
+    sources = list(expected_sources or [])
+    if len(sources) != 3 or len(set(sources)) != 3 or \
+            not all(isinstance(s, str) and s for s in sources):
+        raise ValueError("expected_sources must be 3 distinct "
+                         "non-empty source ids")
+    if not isinstance(subject, str) or not subject:
+        raise ValueError("subject must be a non-empty string")
+    expected_pairs = {frozenset((sources[i], sources[j]))
+                      for i in range(3) for j in range(i + 1, 3)}
+    seen = {}
+    for pair in pair_results or []:
+        if not isinstance(pair, dict):
+            raise ValueError("pair_results entries must be dicts")
+        if pair.get("data_domain") != "STOCK_DAILY":
+            raise ValueError("pair result data_domain must be "
+                             "STOCK_DAILY")
+        key = frozenset((pair.get("left_source"),
+                         pair.get("right_source")))
+        if key not in expected_pairs:
+            raise ValueError(f"unexpected pair {sorted(map(str, key))}")
+        if key in seen:
+            raise ValueError(f"duplicate pair {sorted(key)}")
+        status = pair.get("result_status")
+        if status not in ("PENDING_VERIFICATION", "CONFLICTED",
+                          "UNRESOLVED"):
+            raise ValueError(f"unknown result_status {status!r}; "
+                             "pure comparisons never emit VERIFIED")
+        if pair.get("verified_count") != 0 or \
+                pair.get("formal_use_allowed") is not False:
+            raise ValueError("pair result claims verified/formal; "
+                             "refusing to aggregate")
+        seen[key] = pair
+    missing_pairs = sorted(sorted(p) for p in expected_pairs
+                           if p not in seen)
+    blockers = []
+    for pair in seen.values():
+        for b in pair.get("blockers") or []:
+            if b not in blockers:
+                blockers.append(b)
+    if missing_pairs:
+        blockers.append("SOURCE_PAIR_MISSING")
+    statuses = [p["result_status"] for p in seen.values()]
+    if "CONFLICTED" in statuses:
+        result = "CONFLICTED"
+    elif missing_pairs or "UNRESOLVED" in statuses or not statuses:
+        result = "UNRESOLVED"
+    else:
+        result = "PENDING_VERIFICATION"
+    totals = {k: 0 for k in ("EXACT", "WITHIN_TOLERANCE",
+                             "CONFLICT", "MISSING")}
+    for pair in seen.values():
+        for f in STOCK_OHLC_FIELDS:
+            counts = (pair.get("fields") or {}).get(f, {}) \
+                .get("counts") or {}
+            for k in totals:
+                totals[k] += int(counts.get(k) or 0)
+    return {"subject": subject, "data_domain": "STOCK_DAILY",
+            "sources": sources,
+            "pairs_compared": len(seen),
+            "missing_pairs": missing_pairs,
+            "pair_statuses": {
+                "+".join(sorted(k)): v["result_status"]
+                for k, v in sorted(seen.items(),
+                                   key=lambda kv: sorted(kv[0]))},
+            "ohlc_cell_totals": totals,
+            "blockers": blockers,
+            "result_status": result,
+            "verified_count": 0, "formal_use_allowed": False}
+
+
 # --- 3. complete bound-record manifest (D02-B05-R2) ---------------------------
 #
 # Every record that participated in a comparison is bound explicitly:
