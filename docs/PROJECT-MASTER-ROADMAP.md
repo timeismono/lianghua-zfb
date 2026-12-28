@@ -332,4 +332,6 @@ Docker 必测集 445→452，候选 6548f44 PC W1+Docker 452 PASS 并开关全�
 股票域批次汇总缺口。探针 sh688981 科创板三源 720/720 EXACT
 PENDING、bj920819 北交所新浪-腾讯 240/240 EXACT 但 Baostock
 0 行空覆盖，主体/批次 UNRESOLVED（960 格全等不升级）。
-业务库未写，Docker 必测集 452→459。见 D02-C34。
+业务库未写，Docker 必测集 452→459，候选 39814fc PC
+W1+Docker 459 PASS（843.03s，JUnit 459/0/0/0），开关全关
+计数不变，未部署。见 D02-C34。

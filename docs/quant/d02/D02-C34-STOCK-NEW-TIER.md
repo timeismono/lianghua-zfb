@@ -62,11 +62,21 @@ UNRESOLVED。available_at=观察时间 FIRST_OBSERVED，不
 UNRESOLVED，第三源缺口已定位 Baostock 空覆盖）、量额
 单位/独立性 UNKNOWN、formal false。
 
-## 4. PC 验收
+## 4. PC 验收（2026-12-28 上午完成）
 
-待候选推送后独立 clone W1+Docker 459 执行，结果归档
-补记（避业务 Compose 目录，不写业务库，避让 21:10
-批次）。
+候选 39814fcd181c37ba24dd2c9fc5c2cffb24bf3660，PC 独立
+clone C:\Users\Public\lianghua-c34-20261228（业务 Compose
+目录未 checkout、业务库未写）。W1 entry PASS（10:18–10:23
+HKT，selftest 34/34、static 52、preflight manifest
+6bf27215…），Docker 全量 **459 passed**（843.03s，JUnit
+459/0/0/0，junit_sha256 d9a603c3…，manifest 同
+6bf27215…，run dir 20261228102303-486519），
+D02BC02_DOCKER_POSTGRESQL_ACCEPTANCE_PASS，cleanup 已核。
+验收后运行 api 23 开关全 false、4 白名单空、health 200、
+quant2 404；业务计数不变 funds 30915 / NAV 376 只
+1,095,875 行 / holdings 268 / calendar 1460 / lineage 23，
+alembic 0032_quant2_c09_cov。未部署（纯扩样+纯函数，
+运行代码无需同步），未手动跑 21:10 批次。
 
 ## 5. 门禁与下一步决策
 
