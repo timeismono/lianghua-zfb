@@ -315,3 +315,12 @@ summarize_etf_tx_sina_multi_subject_sample（源对绑定、
 与东财批次互斥拒绝、SOURCE_LINEAGE_UNREGISTERED 恒含、
 伪造 VERIFIED 拒绝）。业务库未写，Docker 必测集
 438→445。见 D02-C32。
+
+## 17. C33 净值续填顺序变更（2026-12-28）
+
+所有者批准：enqueue 续填货币型（fund_type 含货币）+ 后端收费
+（name 含后端）排队尾、组内代码序，普通基金代码序居中，持仓
+P1 最前不变；不排除，已耗尽/停闩/200 上限/开关不变。纯函数
+is_deferred_enqueue/order_enqueue_candidates，cmd_enqueue 返回
+selected_deferred 等构成字段，remaining_unqueued 口径不变。
+Docker 必测集 445→452（C32 的 445 一并验收）。见 D02-C33。

@@ -27,10 +27,15 @@ Semantics preserved from the existing services (no new collection logic):
 Queue refill is chunked (default 500 codes) instead of enqueueing all
 ~30,915 funds at once: params JSON is rewritten at every checkpoint, so
 a full-market queue would rewrite megabytes per fund. Selection is
-deterministic (code order), skips funds that already have NAV rows,
-funds already queued/done in any nav_batch run, and funds whose failed
-attempts are exhausted (re-queue those explicitly with --include-failed
-after a cooldown). P1 = funds with portfolio holdings rows, else P3.
+deterministic, skips funds that already have NAV rows, funds already
+queued/done in any nav_batch run, and funds whose failed attempts are
+exhausted (re-queue those explicitly with --include-failed after a
+cooldown). Order (owner-approved 2026-12-28): P1 = funds with portfolio
+holdings rows first; then ordinary funds in code order; money-market
+funds (fund_type contains 货币) and back-end-load funds (name contains
+后端) go last, code order within the deferred group. Deferred is NOT
+exclusion: when the refill limit reaches them they enqueue normally
+(their no-NAV-page failures still exhaust after one attempt, C25).
 
 Usage (one-off container; see docs/quant/d02/D02-NAV-BATCH-FIRST-RUN-*.md):
   python scripts/nav_batch_controlled.py status
@@ -129,6 +134,39 @@ def cmd_status(db, _args) -> dict:
             "max_retries_setting": settings.quant2_max_retries}
 
 
+def is_deferred_enqueue(name, fund_type) -> bool:
+    """Money-market / back-end-load funds refill last (never excluded).
+
+    Classification is exactly the owner-approved substring rule on the
+    profile fields as stored: fund_type contains 货币, or name contains
+    后端. NULL/empty fields are ordinary (not deferred)."""
+    return "货币" in (fund_type or "") or "后端" in (name or "")
+
+
+def order_enqueue_candidates(rows, p1_codes) -> list:
+    """Pure refill ordering over (code, name, fund_type) rows.
+
+    Groups: P1 (holdings) first -- even if deferred, P1 priority is
+    unchanged -- then ordinary funds, then deferred funds; code order
+    inside every group. Returns the FULL ordered item list; the caller
+    slices the refill limit, so a tight limit prefers ordinary funds
+    while a sufficient limit still selects deferred funds (no
+    exclusion)."""
+    def rank(row):
+        code, name, fund_type = row
+        if code in p1_codes:
+            group = 0
+        elif is_deferred_enqueue(name, fund_type):
+            group = 2
+        else:
+            group = 1
+        return (group, code)
+    return [{"code": code,
+             "priority": "P1" if code in p1_codes else "P3",
+             "deferred": is_deferred_enqueue(name, fund_type)}
+            for code, name, fund_type in sorted(rows, key=rank)]
+
+
 def cmd_enqueue(db, args) -> dict:
     _guard_collect()
     queued_done, exhausted, _ = _known_codes(db)
@@ -137,18 +175,25 @@ def cmd_enqueue(db, args) -> dict:
     skip = queued_done | has_nav
     if not args.include_failed:
         skip |= exhausted
-    codes = [c for c in db.scalars(select(Quant2Fund.code)
-                                   .order_by(Quant2Fund.code)).all()
-             if c not in skip]
-    items = [{"code": c, "priority": "P1" if c in p1 else "P3"}
-             for c in codes[:args.limit]]
-    # P1 first even if its code sorts late: enqueue P1 chunk separately
-    # only when it falls outside the first chunk.
-    if not any(i["priority"] == "P1" for i in items):
-        extra = [{"code": c, "priority": "P1"} for c in sorted(p1 - skip)]
-        items = extra + items[:max(0, args.limit - len(extra))]
+    rows = [tuple(r) for r in db.execute(
+        select(Quant2Fund.code, Quant2Fund.name, Quant2Fund.fund_type)
+        .order_by(Quant2Fund.code)).all()
+        if r[0] not in skip]
+    ordered = order_enqueue_candidates(rows, p1)
+    selected = ordered[:args.limit]
+    items = [{"code": i["code"], "priority": i["priority"]}
+             for i in selected]
     res = batch.enqueue(db, items)
-    return {"selected": len(items), "remaining_unqueued": len(codes) - len(items),
+    # remaining_unqueued keeps its pre-C33 meaning: candidates not
+    # selected by this refill (all groups), i.e. still awaiting a
+    # future refill. Deferred counts are reported separately so the
+    # composition change is visible, never hidden in the total.
+    return {"selected": len(items),
+            "selected_p1": sum(1 for i in selected
+                               if i["priority"] == "P1"),
+            "selected_deferred": sum(1 for i in selected if i["deferred"]),
+            "deferred_candidates": sum(1 for i in ordered if i["deferred"]),
+            "remaining_unqueued": len(ordered) - len(items),
             "p1_codes": sorted(p1), **{k: res[k] for k in
             ("run_id", "added", "queue", "done", "day", "day_count")},
             "rejected": res["rejected"]}
