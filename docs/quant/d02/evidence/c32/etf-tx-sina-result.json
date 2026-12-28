@@ -1,0 +1,353 @@
+{
+  "stage": "C32",
+  "date": "2026-12-28",
+  "egress": "PC one-off container lianghua-s023-api:latest, no DB, business DB unwritten",
+  "protocol": "AKShare 1.20.81 personal-research authorized; interval>=5s; failure stops source, rate-limit stops all; no retry, no bypass, no egress switch; available_at=observation FIRST_OBSERVED never backfilled",
+  "attempts": [
+    {
+      "label": "eastmoney ETF retry (C28 next-day)",
+      "started_at": "2026-12-28T00:50:37.079778+00:00",
+      "finished_at": "2026-12-28T00:50:37.378539+00:00",
+      "akshare_version": "1.20.81",
+      "calls": [
+        {
+          "name": "em_etf_510500",
+          "status": "BLOCKED",
+          "observed_at": "2026-12-28T00:50:37.079844+00:00",
+          "error": "Push2RateLimitError: 东方财富 push2 行情服务器断开了连接，通常是短时间内请求过多，当前 IP 被临时限流。首次限流一般约 5 分钟后恢复，反复触发后可能需要 40 分钟以上；等待期间不要重复调用东方财富的行情接口，否则会延长限流。",
+          "rate_limit_stop_all": true
+        },
+        {
+          "name": "em_etf_511010",
+          "status": "SKIPPED_SOURCE_STOPPED"
+        },
+        {
+          "name": "em_etf_513100",
+          "status": "SKIPPED_SOURCE_STOPPED"
+        },
+        {
+          "name": "sina_etf_510500",
+          "status": "SKIPPED_RATE_LIMIT_STOP"
+        },
+        {
+          "name": "sina_etf_511010",
+          "status": "SKIPPED_SOURCE_STOPPED"
+        },
+        {
+          "name": "sina_etf_513100",
+          "status": "SKIPPED_SOURCE_STOPPED"
+        }
+      ]
+    },
+    {
+      "label": "fundf10 holdings/fee fallback",
+      "started_at": "2026-12-28T00:51:59.414986+00:00",
+      "finished_at": "2026-12-28T00:52:09.547261+00:00",
+      "akshare_version": "1.20.81",
+      "calls": [
+        {
+          "name": "em_hold_110011",
+          "status": "BLOCKED",
+          "observed_at": "2026-12-28T00:51:59.415018+00:00",
+          "error": "APIError: API Error: FundArchivesDatas request failed: HTTPSConnectionPool(host='fundf10.eastmoney.com', port=443): Max retries exceeded with url: /FundArchivesDatas.aspx?type=jjcc&code=110011&rt=0.0233143590324150&topline=100&year=2026&month= (Caused by SSLError(SSLEOFError(8, '[SSL: UNEXPECTED_EOF_WHILE_REA"
+        },
+        {
+          "name": "em_hold_012650",
+          "status": "SKIPPED_SOURCE_STOPPED"
+        },
+        {
+          "name": "em_hold_110005",
+          "status": "SKIPPED_SOURCE_STOPPED"
+        },
+        {
+          "name": "em_fee_110011_sub",
+          "status": "BLOCKED",
+          "observed_at": "2026-12-28T00:52:04.504828+00:00",
+          "error": "SSLError: HTTPSConnectionPool(host='fundf10.eastmoney.com', port=443): Max retries exceeded with url: /jjfl_110011.html (Caused by SSLError(SSLEOFError(8, '[SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1011)')))"
+        },
+        {
+          "name": "em_fee_110011_red",
+          "status": "SKIPPED_SOURCE_STOPPED"
+        }
+      ]
+    },
+    {
+      "label": "sina vs tencent ETF completion",
+      "started_at": "2026-12-28T00:53:19.682476+00:00",
+      "finished_at": "2026-12-28T00:53:45.121922+00:00",
+      "akshare_version": "1.20.81",
+      "calls": [
+        {
+          "name": "sina_etf_510500",
+          "status": "OK",
+          "observed_at": "2026-12-28T00:53:19.682543+00:00",
+          "rows": 3348,
+          "columns": [
+            "date",
+            "open",
+            "high",
+            "low",
+            "close",
+            "volume",
+            "amount",
+            "postVol",
+            "postAmt"
+          ],
+          "csv_sha256": "5e5905e4bf8f5d4c8b0e68414bac022cab59d88f4579a269a803bb29de0c8755"
+        },
+        {
+          "name": "sina_etf_511010",
+          "status": "OK",
+          "observed_at": "2026-12-28T00:53:24.682677+00:00",
+          "rows": 3335,
+          "columns": [
+            "date",
+            "open",
+            "high",
+            "low",
+            "close",
+            "volume",
+            "amount",
+            "postVol",
+            "postAmt"
+          ],
+          "csv_sha256": "b8c9c90ef69a64a350a1e73e7a720e9286993bc6003952b2b7472d273b1371d6"
+        },
+        {
+          "name": "sina_etf_513100",
+          "status": "OK",
+          "observed_at": "2026-12-28T00:53:29.682851+00:00",
+          "rows": 3259,
+          "columns": [
+            "date",
+            "open",
+            "high",
+            "low",
+            "close",
+            "volume",
+            "amount",
+            "postVol",
+            "postAmt"
+          ],
+          "csv_sha256": "f565d9fd50c4e5d7731bccd7a30367ac9cee982f029a840cde5bf09718c0b35e"
+        },
+        {
+          "name": "tx_etf_510500",
+          "status": "OK",
+          "observed_at": "2026-12-28T00:53:34.683137+00:00",
+          "rows": 78,
+          "columns": [
+            "date",
+            "open",
+            "close",
+            "high",
+            "low",
+            "volume",
+            "turnover",
+            "amount"
+          ],
+          "csv_sha256": "d529d734f6e19cada9cfe1fe971ed4aa5fa3a94e693059ca5846c16d756ac2b2"
+        },
+        {
+          "name": "tx_etf_511010",
+          "status": "OK",
+          "observed_at": "2026-12-28T00:53:39.683359+00:00",
+          "rows": 78,
+          "columns": [
+            "date",
+            "open",
+            "close",
+            "high",
+            "low",
+            "volume",
+            "turnover",
+            "amount"
+          ],
+          "csv_sha256": "9cf5026b8016b799c4499aba87733e5b12dc80de628a66032ca06f75176ba0bf"
+        },
+        {
+          "name": "tx_etf_513100",
+          "status": "OK",
+          "observed_at": "2026-12-28T00:53:44.683658+00:00",
+          "rows": 78,
+          "columns": [
+            "date",
+            "open",
+            "close",
+            "high",
+            "low",
+            "volume",
+            "turnover",
+            "amount"
+          ],
+          "csv_sha256": "366bffc9cf1ec82af583df0b01eb05afec6bd7939326d209902078f2a5e2e28d"
+        }
+      ]
+    }
+  ],
+  "etf_tx_sina_reconciliation": {
+    "pair": [
+      "akshare_tx_etf",
+      "akshare_sina_etf"
+    ],
+    "tx_adjustment": "NONE (adjust='')",
+    "sina_adjustment": "UNKNOWN",
+    "volume_amount": "UNRESOLVED (units undeclared both sides; magnitudes near-identical, tencent rounded to 100; not compared)",
+    "subjects": {
+      "CN_SH:510500": {
+        "sina_rows": 3348,
+        "tx_rows": 78,
+        "common_dates": 78,
+        "window": [
+          "2026-09-01",
+          "2026-12-25"
+        ],
+        "compared_last60": [
+          "2026-09-28",
+          "2026-12-25"
+        ],
+        "tx_only_dates": [],
+        "sina_window_only_dates": [],
+        "ohlc_fields": {
+          "open": {
+            "EXACT": 60,
+            "WITHIN_TOLERANCE": 0,
+            "CONFLICT": 0,
+            "MISSING": 0
+          },
+          "high": {
+            "EXACT": 60,
+            "WITHIN_TOLERANCE": 0,
+            "CONFLICT": 0,
+            "MISSING": 0
+          },
+          "low": {
+            "EXACT": 60,
+            "WITHIN_TOLERANCE": 0,
+            "CONFLICT": 0,
+            "MISSING": 0
+          },
+          "close": {
+            "EXACT": 60,
+            "WITHIN_TOLERANCE": 0,
+            "CONFLICT": 0,
+            "MISSING": 0
+          }
+        },
+        "result_status": "PENDING_VERIFICATION"
+      },
+      "CN_SH:511010": {
+        "sina_rows": 3335,
+        "tx_rows": 78,
+        "common_dates": 78,
+        "window": [
+          "2026-09-01",
+          "2026-12-25"
+        ],
+        "compared_last60": [
+          "2026-09-28",
+          "2026-12-25"
+        ],
+        "tx_only_dates": [],
+        "sina_window_only_dates": [],
+        "ohlc_fields": {
+          "open": {
+            "EXACT": 60,
+            "WITHIN_TOLERANCE": 0,
+            "CONFLICT": 0,
+            "MISSING": 0
+          },
+          "high": {
+            "EXACT": 60,
+            "WITHIN_TOLERANCE": 0,
+            "CONFLICT": 0,
+            "MISSING": 0
+          },
+          "low": {
+            "EXACT": 60,
+            "WITHIN_TOLERANCE": 0,
+            "CONFLICT": 0,
+            "MISSING": 0
+          },
+          "close": {
+            "EXACT": 60,
+            "WITHIN_TOLERANCE": 0,
+            "CONFLICT": 0,
+            "MISSING": 0
+          }
+        },
+        "result_status": "PENDING_VERIFICATION"
+      },
+      "CN_SH:513100": {
+        "sina_rows": 3259,
+        "tx_rows": 78,
+        "common_dates": 78,
+        "window": [
+          "2026-09-01",
+          "2026-12-25"
+        ],
+        "compared_last60": [
+          "2026-09-28",
+          "2026-12-25"
+        ],
+        "tx_only_dates": [],
+        "sina_window_only_dates": [],
+        "ohlc_fields": {
+          "open": {
+            "EXACT": 60,
+            "WITHIN_TOLERANCE": 0,
+            "CONFLICT": 0,
+            "MISSING": 0
+          },
+          "high": {
+            "EXACT": 60,
+            "WITHIN_TOLERANCE": 0,
+            "CONFLICT": 0,
+            "MISSING": 0
+          },
+          "low": {
+            "EXACT": 60,
+            "WITHIN_TOLERANCE": 0,
+            "CONFLICT": 0,
+            "MISSING": 0
+          },
+          "close": {
+            "EXACT": 60,
+            "WITHIN_TOLERANCE": 0,
+            "CONFLICT": 0,
+            "MISSING": 0
+          }
+        },
+        "result_status": "PENDING_VERIFICATION"
+      }
+    },
+    "ohlc_cell_totals": {
+      "EXACT": 720,
+      "WITHIN_TOLERANCE": 0,
+      "CONFLICT": 0,
+      "MISSING": 0
+    },
+    "batch_result_status": "PENDING_VERIFICATION",
+    "blockers": [
+      "ADJUSTMENT_BASIS_UNVERIFIED",
+      "INDEPENDENCE_UNKNOWN",
+      "VOLUME_UNIT_UNVERIFIED",
+      "AMOUNT_UNIT_UNVERIFIED",
+      "SOURCE_LINEAGE_UNREGISTERED"
+    ],
+    "verified_count": 0,
+    "formal_use_allowed": false
+  },
+  "eastmoney_etf_batch": {
+    "pair": [
+      "akshare_em_etf",
+      "akshare_sina_etf"
+    ],
+    "result_status": "UNRESOLVED",
+    "note": "C28 batch unchanged; C32 first-call push2 rate limit again; tencent agreement does not relabel it"
+  },
+  "holdings_fee_fallback": {
+    "result_status": "BLOCKED",
+    "note": "fundf10.eastmoney.com SSL EOF on holdings and fee calls; no sample obtained"
+  }
+}

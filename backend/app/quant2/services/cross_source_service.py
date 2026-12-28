@@ -2125,10 +2125,46 @@ def summarize_stock_three_source_sample(subject, pair_results,
 
 # --- C28 ETF multi-subject sample summary (pure, no DB) --------------------
 ETF_PAIR_SOURCES = frozenset(("akshare_em_etf", "akshare_sina_etf"))
+# C32: tencent ETF daily (stock_zh_a_hist_tx) vs sina. The
+# tencent ETF source has no lineage catalog record yet (probe
+# only; formal admission needs owner approval), so its batch
+# summary always carries SOURCE_LINEAGE_UNREGISTERED.
+ETF_TX_SINA_PAIR_SOURCES = frozenset(
+    ("akshare_tx_etf", "akshare_sina_etf"))
 
 
 def summarize_etf_multi_subject_sample(expected_subjects,
                                        subject_pairs) -> dict:
+    return _summarize_etf_multi_subject_sample(
+        expected_subjects, subject_pairs, ETF_PAIR_SOURCES)
+
+
+def summarize_etf_tx_sina_multi_subject_sample(
+        expected_subjects, subject_pairs) -> dict:
+    """C32 batch summary for the tencent-vs-sina ETF pair.
+
+    Same aggregation contract as the eastmoney-vs-sina summary
+    (conflict never masked, BLOCKED subject never dropped,
+    PENDING_VERIFICATION cap, verified_count 0, formal False),
+    bound to exactly akshare_tx_etf vs akshare_sina_etf pair
+    results -- an eastmoney pair result is rejected, so the
+    still-UNRESOLVED eastmoney batch (C28/C32 push2 rate limit)
+    can never be silently relabelled as completed by tencent
+    agreement. SOURCE_LINEAGE_UNREGISTERED is always recorded:
+    akshare_tx_etf has no lineage catalog record and no owner
+    admission; agreement is probe evidence only.
+    """
+    out = _summarize_etf_multi_subject_sample(
+        expected_subjects, subject_pairs,
+        ETF_TX_SINA_PAIR_SOURCES)
+    if "SOURCE_LINEAGE_UNREGISTERED" not in out["blockers"]:
+        out["blockers"].append("SOURCE_LINEAGE_UNREGISTERED")
+    return out
+
+
+def _summarize_etf_multi_subject_sample(expected_subjects,
+                                        subject_pairs,
+                                        pair_sources) -> dict:
     """Aggregate per-subject ETF pair comparisons of one batch (C28).
 
     ``subject_pairs`` maps each expected subject (``CN_SH:510500``
@@ -2172,9 +2208,9 @@ def summarize_etf_multi_subject_sample(expected_subjects,
             raise ValueError("pair result data_domain must be "
                              "ETF_DAILY")
         if frozenset((pair.get("left_source"),
-                      pair.get("right_source"))) != ETF_PAIR_SOURCES:
+                      pair.get("right_source"))) != pair_sources:
             raise ValueError("pair sources must be exactly "
-                             "akshare_em_etf vs akshare_sina_etf")
+                             f"{sorted(pair_sources)}")
         status = pair.get("result_status")
         if status not in ("PENDING_VERIFICATION", "CONFLICTED",
                           "UNRESOLVED"):

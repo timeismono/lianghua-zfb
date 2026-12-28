@@ -304,3 +304,14 @@ SHFE:AG 白银/CZCE:MA 甲醇/INE:NR 20号胶/GFEX:LC 碳酸锂
 等保留（未调用东财避让 21:10 批次、DCE 未调用）；与
 C20/C21 合计商品域 10 品种对 OHLC 96 格全 EXACT。
 业务库未写，Docker 必测集 431→438 候选 8961029 PC W1+Docker 438 PASS（批次后验收）。见 D02-C31。
+
+## 16. C32 ETF 跨源补完（2026-12-28）
+
+东财 ETF 隔日重试首调仍 push2 限流（东财对批次维持
+UNRESOLVED），fundf10 持仓/费率备选 SSL EOF BLOCKED；
+腾讯 ETF 日线 vs 新浪同三主体 510500/511010/513100
+×60 日 OHLC 720/720 EXACT PENDING，批次汇总纯函数
+summarize_etf_tx_sina_multi_subject_sample（源对绑定、
+与东财批次互斥拒绝、SOURCE_LINEAGE_UNREGISTERED 恒含、
+伪造 VERIFIED 拒绝）。业务库未写，Docker 必测集
+438→445。见 D02-C32。
