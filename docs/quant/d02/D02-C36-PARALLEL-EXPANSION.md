@@ -83,9 +83,15 @@ formal 恒 false、权重 0。谱系目录 26 不变、业务库
 
 ## 5. PC Docker 验收
 
-待执行：先单次 SSH 探活，通则独立 clone W1+Docker
-473 并核验开关全关；不通则 NOT_RUN 如实记录、不连环
-重试。结果归档后补记本节。
+候选 5be8b7d19754a2cff46bf5df24df0188a1fed94a 已推送
+（ls-remote 核对一致，main a0da1a2 未动）。2026-12-28
+单次 SSH 探活（100.102.77.119 经 ts-proxy，key auth，
+ConnectTimeout 20s）：连接被关闭，ssh_rc=255，与商品/
+股票探针中途断开同一状态。按口径不连环重试：PC W1+
+Docker 473 验收 **NOT_RUN**，开关全关核验亦未执行
+（未触碰运行 api/业务库，无变更可核）。SSH 恢复后
+独立 clone 补跑 W1+Docker 473 并核验开关全关，本地
+stub 冒烟 7/7 不替代 Docker 证据。
 
 ## 6. 待所有者裁决 / 后续
 
