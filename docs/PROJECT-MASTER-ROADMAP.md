@@ -314,7 +314,7 @@ UNRESOLVED），fundf10 持仓/费率备选 SSL EOF BLOCKED；
 summarize_etf_tx_sina_multi_subject_sample（源对绑定、
 与东财批次互斥拒绝、SOURCE_LINEAGE_UNREGISTERED 恒含、
 伪造 VERIFIED 拒绝）。业务库未写，Docker 必测集
-438→445。见 D02-C32。
+438→445 候选 622cd4d PC W1+Docker 445 PASS。见 D02-C32。
 
 ## 17. C33 净值续填顺序变更（2026-12-28）
 

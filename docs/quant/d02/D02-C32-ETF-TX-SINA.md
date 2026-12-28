@@ -70,11 +70,19 @@ docs/quant/d02/evidence/c32/（计数/哈希/分类+三探针脚本）。
 后以分离方式启动，引擎恢复、业务栈容器自动拉起、
 health 200。今晚 21:10 批次依赖 Docker 在线，已恢复。
 
-## 4. PC 验收
+## 4. PC 验收（PASS）
 
-见归档提交（候选 SHA / W1 / Docker 445 节点结果 / JUnit
-哈希）。验收在独立 clone 进行，避业务 Compose 目录，
-不写业务库。
+候选 622cd4dc89835d80d67c464d8a52be96d60576ec，独立 clone
+C:\Users\Public\lianghua-c32-20261228（避业务 Compose
+目录，不写业务库）：W1_ENTRY_PASS（w1_rc=0），Docker
+D02BC02_DOCKER_POSTGRESQL_ACCEPTANCE_PASS（docker_rc=0），
+JUnit tests=445 failures=0 errors=0 skipped=0（445 passed
+in 405.78s），junit_sha256=74498666c6b7a571f67563ea0b31ad
+a6e2b986a54bbb19ed1a34b96cdbe24777，manifest_sha256=
+7ac0950ef59d3df508887beffa01a4bfa4d0c5bd924a45e1caef1515
+c47ea850，隔离容器/卷/网络/镜像清理验证 absent。验收后
+业务栈 health 200。注：验收期间另有一组 d02bc02 验收
+容器（20261228090603）并行运行，非本轮启动，未干预。
 
 ## 5. 门禁与下一步决策
 
