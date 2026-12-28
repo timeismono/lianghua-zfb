@@ -179,3 +179,49 @@ vue-tsc+vite build PASS、quant-gate runtime PASS。
 **未部署**：运行中仍为 5f9f2b6 C 档 6 开关；部署本轮需
 所有者批准（仅 api+frontend 三文件 compose 重启、无迁移、
 开关不变、避让批次运行期）。
+
+## 可用性轮部署记录（2026-12-28 晚，所有者批准）
+
+净值批次（400/天首跑）：21:10 前队列 39/done 376；21:15–21:16
+首个子批次处理 20 只、成功 0、全部上游失败（Eastmoney 返回
+HTML/WAF 页，Data_netWorthTrend 未定义/SyntaxError '<'），
+no-page 零成功熔断置 paused，覆盖不变 376 只/1,095,875 行；
+队列经 refill 1,000 后为 1,020、failed 记录 124。随后
+paused 被清除（C37 队列头重排，见 fc3254d），但至 22:47
+无 one-off 容器、sync_running=0、day_count 仍 20，批次
+未再运行；部署在批次非运行期执行，未并发写库。批次未完成
+400 额度，如实保留，不冒充成功。
+
+2026-12-28 22:50–22:52 HKT 部署完成：三文件 compose
+（业务目录 docker-compose.yml + compose.s023.local.yml +
+C:\Users\Public\pfm-deploy-20261225\compose.deploy.yml）以
+`up -d --no-deps --build api frontend` 重启；override 由
+lianghua-product-nav-20261228（5f9f2b6）更新为独立 clone
+C:\Users\Public\lianghua-usability-20261228（HEAD
+c0df86f7e398eed4040cd09d937f33fc1edaab99，工作区干净），
+旧 override 备份为同目录
+compose.deploy.yml.bak-20261228-preUsability（回滚即恢复
+该文件后同口径重启）；业务 Compose 目录未 checkout/reset。
+
+开关不变（24 个 *_ENABLED 逐个核，容器 env 与 compose
+config 双核）：开 6 —— QUANT2_ENABLED、
+QUANT2_PRODUCT_NAV_ENABLED、QUANT2_ALLOCATION_ENABLED、
+QUANT2_SIMULATION_ENABLED、QUANT2_RECOMMENDATION_ENABLED、
+QUANT2_SIM_ENABLED；其余 18 个 false；4 白名单全空。
+
+验证：db 容器未重建（ID cb447144c6b2…、StartedAt
+2026-12-28T00:49:33Z 前后不变）；计数前后不变 ——
+quant2_funds 30,915、净值 376 只/1,095,875 行、
+quant2_fund_holdings 268、holding_entries 0、
+trading_calendar 1,460、lineage 23、sim_accounts/orders
+0/0、alembic 0032_quant2_c09_cov、sync_running=0。
+health/ready 200、前端 http://127.0.0.1:15173/ 200
+（PC 本机访问，登录后用）；未登录 GET
+/api/v1/quant2/product/nav/coverage 返回 401。容器内
+只读事务普查：coverage 376/30,915（1.2162%）、
+1,095,875 行、2001-12-18 至 2026-12-25、available_at
+unknown 1,095,875/known 0、来源 akshare；类别 facets
+债券179/混合138/指数31/股票19/QDII9（均 ≥252 样本）；
+screening（min_samples=60）status OK、pool/total 376、
+no_nav 30,539 明示、label EXPERIMENTAL_UNVERIFIED。
+正式研究门禁仍 BLOCKED、操作计划恒 NO_ACTION 不变。
