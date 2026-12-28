@@ -8,7 +8,7 @@ import { classifyError, fmtMoney, nowLocalInput, parseJsonArray, todayInput, toI
 import ProductMeta from './ProductMeta.vue'
 import '../product.css'
 
-const { state, status, error, switchOn, load } = useProductStatus('sim_ledger')
+const { state, status, error, switchOn, productNavOn, load } = useProductStatus('sim_ledger')
 const accountId = ref(localStorage.getItem('pfm_sim_account_id') ?? '')
 const accountName = ref('')
 const initialCash = ref('')
@@ -72,6 +72,15 @@ const confirm = () => run('confirm', async () => {
     method: 'POST', body: JSON.stringify({ as_of: confirmAsOf.value, navs }),
   })
   message.value = `已确认 ${r.confirmed?.length ?? 0} 笔到期订单（净值为调用方提供的真实净值）。`
+  await refresh()
+})
+const confirmFromNav = () => run('confirm-nav', async () => {
+  const r = await api<any>(`/quant2/sim/accounts/${encodeURIComponent(accountId.value.trim())}/confirm-from-nav`, {
+    method: 'POST', body: JSON.stringify({ as_of: confirmAsOf.value }),
+  })
+  const missing = (r.missing_nav || []).map((m: any) => `${m.fund_code}@${m.nav_date}`).join('；')
+  message.value = `已用真实入库净值确认 ${r.confirmed?.length ?? 0} 笔到期订单` +
+    (missing ? `；无真实净值行保持待确认：${missing}（不以其他日期净值冒充）。` : '。')
   await refresh()
 })
 const settle = () => run('settle', async () => {
@@ -166,8 +175,15 @@ onMounted(async () => { await load(); if (state.value === 'ready' && switchOn.va
         <label>确认净值 JSON 数组（真实净值：fund_code / nav_date / nav）
           <textarea v-model="navsText" style="min-height:64px" placeholder='[{"fund_code":"110011","nav_date":"2026-12-24","nav":"1.2345"}]'></textarea>
         </label>
+        <div v-if="!productNavOn" class="banner disabled">
+          <b>DISABLED</b>：quant2_product_nav_enabled=false（默认关），「用真实净值确认」将由服务端返回 403 DISABLED。
+        </div>
         <div class="row">
-          <button :disabled="!!busy || !accountId" @click="confirm">确认到期订单</button>
+          <button :disabled="!!busy || !accountId" @click="confirmFromNav">用真实入库净值确认到期订单</button>
+          <span class="note">按订单净值日查 quant2_fund_nav 单位净值；无净值行保持待确认并明示，不冒充。</span>
+        </div>
+        <div class="row">
+          <button :disabled="!!busy || !accountId" @click="confirm">以调用方净值确认到期订单</button>
           <button :disabled="!!busy || !accountId" @click="settle">结算赎回现金</button>
         </div>
       </section>

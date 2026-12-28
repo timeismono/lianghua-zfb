@@ -32,6 +32,11 @@ FEATURE_SWITCHES = (
     "quant2_allocation_enabled", "quant2_simulation_enabled",
     "quant2_recommendation_enabled", "quant2_etf_tracking_enabled",
     "quant2_industry_enabled", "quant2_commodity_enabled",
+    "quant2_system_acceptance_enabled",
+    "quant2_corp_action_evidence_enabled",
+    "quant2_coverage_expansion_enabled",
+    "quant2_calendar_evidence_intake_enabled",
+    "quant2_product_nav_enabled",
 )
 
 # Code-versioned evidence registry: sealed-stage engineering evidence and

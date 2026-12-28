@@ -8,7 +8,7 @@ import { classifyError, fmtMoney, nowLocalInput, parseJsonArray, toIso, useProdu
 import ProductMeta from './ProductMeta.vue'
 import '../product.css'
 
-const { state, status, error, switchOn, load } = useProductStatus('recommendation')
+const { state, status, error, switchOn, productNavOn, load } = useProductStatus('recommendation')
 const cutoff = ref(nowLocalInput())
 const totalAmount = ref('')
 const allocationStatus = ref('')
@@ -48,6 +48,27 @@ async function compute() {
   }
   busy.value = false
 }
+const navBusy = ref(false)
+const navMessage = ref('')
+const navResult = ref<any>(null)
+const navRisk = ref('balanced')
+async function computeFromNav() {
+  navMessage.value = ''; navResult.value = null
+  if (!totalAmount.value || !Number.isFinite(Number(totalAmount.value)) || Number(totalAmount.value) <= 0) {
+    navMessage.value = '总金额必须为正数。'; return
+  }
+  navBusy.value = true
+  try {
+    navResult.value = await api<any>('/quant2/product/nav/recommendation', {
+      method: 'POST',
+      body: JSON.stringify({ total_amount: totalAmount.value, risk_profile: navRisk.value }),
+    })
+  } catch (e: any) {
+    const c = classifyError(e); navMessage.value = c.message
+    if (c.kind === 'disabled') await load()
+  }
+  navBusy.value = false
+}
 onMounted(load)
 </script>
 
@@ -64,7 +85,45 @@ onMounted(load)
         <b>DISABLED</b>：quant2_recommendation_enabled=false（默认关）。提交将由服务端返回 403 DISABLED，不产生建议。
       </div>
       <section class="panel">
-        <h3>操作计划（S07）</h3>
+        <h3>真实净值操作计划（产品层 · EXPERIMENTAL_UNVERIFIED）</h3>
+        <p class="note">
+          实验评分未验证 + available_at=UNKNOWN（非 PIT）+ 正式研究 BLOCKED，
+          本入口恒为 <b>NO_ACTION</b>，不产生买卖建议；附带描述性配置仅作假设参考，非操作建议。
+        </p>
+        <div v-if="!productNavOn" class="banner disabled">
+          <b>DISABLED</b>：quant2_product_nav_enabled=false（默认关）。提交将由服务端返回 403 DISABLED。
+        </div>
+        <div class="form-grid">
+          <label>总金额（元）<input v-model="totalAmount" type="number" min="0" step="0.01" /></label>
+          <label>风险偏好
+            <select v-model="navRisk">
+              <option value="conservative">保守</option>
+              <option value="balanced">均衡</option>
+              <option value="aggressive">进取</option>
+            </select>
+          </label>
+        </div>
+        <div class="row">
+          <button :disabled="navBusy" @click="computeFromNav">{{ navBusy ? '评估中…' : '基于真实净值评估（默认 NO_ACTION）' }}</button>
+        </div>
+        <p v-if="navMessage" class="msg">{{ navMessage }}</p>
+        <template v-if="navResult">
+          <div class="banner noaction">
+            NO_ACTION：当前无已验证信号，不产生操作建议。原因：{{ (navResult.reasons || []).join('；') }}
+          </div>
+          <ProductMeta :meta="navResult" :status="navResult.status" />
+          <p class="note">
+            假设性描述配置（非操作建议）：{{ navResult.hypothetical_allocation?.status }}
+            <template v-if="navResult.hypothetical_allocation?.positions?.length">
+              · {{ navResult.hypothetical_allocation.positions.map((pos: any) => `${pos.fund_code} ${pos.name} ${(pos.weight * 100).toFixed(1)}%`).join('；') }}
+            </template>
+          </p>
+          <p class="note">{{ navResult.note }}</p>
+        </template>
+      </section>
+
+      <section class="panel">
+        <h3>操作计划（S07 · 调用方提供数据）</h3>
         <div class="form-grid">
           <label>数据截止 cutoff<input v-model="cutoff" type="datetime-local" /></label>
           <label>总金额（元）<input v-model="totalAmount" type="number" min="0" step="0.01" /></label>

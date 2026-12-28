@@ -4,6 +4,7 @@
 // descriptive scores, never presented as prediction or trade signal.
 import { computed, onMounted, ref } from 'vue'
 import { api } from '../../../api'
+import NavScreeningPanel from './NavScreeningPanel.vue'
 
 const state = ref<'checking' | 'disabled' | 'ready' | 'error'>('checking')
 const tab = ref<'scan' | 'rankings' | 'analysis' | 'compare' | 'runs' | 'coverage' | 'stability' | 'validation'>('scan')
@@ -151,6 +152,8 @@ onMounted(load)
       </div>
       <p class="msg"><b>FORMAL_RESEARCH BLOCKED（D02-B-C01）</b>：正式筛选/排名/因子/回测已在服务端硬阻断；历史结果为 LEGACY_UNVERIFIED 档案元数据，不作正式排名或研究结果。原始净值与覆盖诊断仍可浏览。</p>
       <p v-if="message" class="msg">{{ message }}</p>
+
+      <NavScreeningPanel />
 
       <section v-if="tab === 'scan'" class="panel">
         <h3>全市场基金扫描</h3>

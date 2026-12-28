@@ -13,15 +13,17 @@ from __future__ import annotations
 from datetime import date, datetime
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, require_csrf
 from app.config import settings
 from app.database import get_db
-from app.models import User
+from app.models import Quant2FundNav, User
 from ..services import allocation_service as alloc
+from ..services import nav_product_service as navprod
 from ..services import recommendation_service as rec
 from ..services import research_gate_service as gate
 from ..services import sim_ledger_service as sim
@@ -54,6 +56,37 @@ def _require_switch(enabled: bool, name: str):
             "reason": f"{name}_is_off", **_meta()})
 
 
+def _nav_meta(db: Session):
+    """Provenance for real-NAV product payloads: EXPERIMENTAL,
+    available_at UNKNOWN, formal gate BLOCKED, weights 0."""
+    cov = navprod.coverage(db)
+    return {
+        "data_time": cov["latest_nav_date"],
+        "source": "quant2_fund_nav_real_rows",
+        "label": navprod.LABEL,
+        "score_version": navprod.SCORE_VERSION,
+        "available_at": "UNKNOWN",
+        "pit_qualified": False,
+        "formal_research_eligible": False,
+        "not_investment_advice": True,
+        "model_weights": {"qlib": 0, "chronos": 0},
+        "gate": gate.gate_payload(gate.FORMAL_SCREENING_RANKING_FACTOR),
+    }
+
+
+def _require_nav_switches(db: Session, *switches: tuple[bool, str]):
+    for enabled, name in switches:
+        if not enabled:
+            raise HTTPException(status_code=403, detail={
+                "status": "DISABLED", "switch": name,
+                "reason": f"{name}_is_off", **_nav_meta(db)})
+
+
+def _product_nav_switch():
+    return (settings.quant2_product_nav_enabled,
+            "quant2_product_nav_enabled")
+
+
 @router.get("/quant2/system/acceptance")
 def system_acceptance(user: User = Depends(get_current_user)):
     _require_switch(settings.quant2_system_acceptance_enabled,
@@ -70,12 +103,17 @@ def product_status(user: User = Depends(get_current_user)):
             "simulation": settings.quant2_simulation_enabled,
             "recommendation": settings.quant2_recommendation_enabled,
             "sim_ledger": settings.quant2_sim_enabled,
+            "product_nav": settings.quant2_product_nav_enabled,
         },
         "pages": {
             "allocation": "IMPLEMENTED", "simulation": "IMPLEMENTED",
             "recommendation": "IMPLEMENTED", "sim_ledger": "IMPLEMENTED",
+            "product_nav_screening": "IMPLEMENTED_EXPERIMENTAL",
             "minute_monitor": "BLOCKED_NO_COMPLIANT_SOURCE",
         },
+        "label": navprod.LABEL,
+        "formal_research_eligible": False,
+        "not_investment_advice": True,
         **_meta(),
     }
 
@@ -438,3 +476,188 @@ def sim_settle(account_id: str, body: SimSettleIn,
     db.commit()
     return {"settled_cash_cny": str(total),
             **_meta(str(body.as_of), "sim_ledger")}
+
+
+# --- Product-layer real-NAV descriptive analytics ---------------------
+# Reads stored quant2_fund_nav rows (never caller-pasted numbers,
+# never demo data). EXPERIMENTAL_UNVERIFIED, available_at UNKNOWN,
+# FORMAL_RESEARCH BLOCKED, recommendation always NO_ACTION.
+# Screening/detail/coverage need quant2_product_nav_enabled;
+# allocation/simulation/recommendation additionally need their
+# S03/S04/S07 feature switch. All default off.
+
+@router.get("/quant2/product/nav/coverage")
+def product_nav_coverage(db: Session = Depends(get_db),
+                         user: User = Depends(get_current_user)):
+    _require_nav_switches(db, _product_nav_switch())
+    return {"status": "OK", "coverage": navprod.coverage(db),
+            "note": navprod.NOTE, **_nav_meta(db)}
+
+
+@router.get("/quant2/product/nav/funds")
+def product_nav_funds(category: str = "", q: str = "",
+                      min_samples: int = Query(60, ge=0, le=10000),
+                      sort: str = Query(
+                          "score",
+                          pattern="^(score|return_1y|annualized_return|"
+                                  "volatility|max_drawdown|samples)$"),
+                      limit: int = Query(50, ge=1, le=500),
+                      offset: int = Query(0, ge=0),
+                      db: Session = Depends(get_db),
+                      user: User = Depends(get_current_user)):
+    _require_nav_switches(db, _product_nav_switch())
+    try:
+        out = navprod.screening(db, category=category, q=q,
+                                min_samples=min_samples, sort=sort,
+                                limit=limit, offset=offset)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    return {**out, **_nav_meta(db)}
+
+
+@router.get("/quant2/product/nav/funds/{code}")
+def product_nav_fund_detail(
+        code: str, series_limit: int = Query(500, ge=0, le=5000),
+        db: Session = Depends(get_db),
+        user: User = Depends(get_current_user)):
+    _require_nav_switches(db, _product_nav_switch())
+    out = navprod.fund_detail(db, code, series_limit=series_limit)
+    if out is None:
+        raise HTTPException(status_code=404,
+                            detail="fund not in data center")
+    return {**out, **_nav_meta(db)}
+
+
+class NavAllocIn(BaseModel):
+    amount: Decimal = Field(gt=0)
+    horizon_days: int = Field(default=90, gt=0, le=3650)
+    risk_profile: str = "balanced"
+    max_funds: int = Field(default=10, ge=1, le=100)
+    cash_reserve_ratio: float = Field(default=0.05, ge=0, le=0.99)
+    category: str = ""
+    fund_codes: list[str] | None = Field(default=None, max_length=500)
+    min_samples: int = Field(default=252, ge=0, le=10000)
+    max_stale_days: int = Field(default=30, ge=0, le=3650)
+    category_cap: float = Field(default=0.60, gt=0, le=1)
+
+
+@router.post("/quant2/product/nav/allocation")
+def product_nav_allocation(body: NavAllocIn,
+                           db: Session = Depends(get_db),
+                           session=Depends(require_csrf)):
+    _require_nav_switches(
+        db, _product_nav_switch(),
+        (settings.quant2_allocation_enabled,
+         "quant2_allocation_enabled"))
+    try:
+        out = navprod.allocation(
+            db, amount=body.amount, horizon_days=body.horizon_days,
+            risk_profile=body.risk_profile, max_funds=body.max_funds,
+            cash_reserve_ratio=body.cash_reserve_ratio,
+            category=body.category, fund_codes=body.fund_codes,
+            min_samples=body.min_samples,
+            max_stale_days=body.max_stale_days,
+            category_cap=body.category_cap)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    return {**out, **_nav_meta(db)}
+
+
+class NavPositionIn(BaseModel):
+    fund_code: str = Field(min_length=6, max_length=6)
+    weight: float
+
+
+class NavSimulIn(BaseModel):
+    positions: list[NavPositionIn] = Field(min_length=1, max_length=100)
+    cash_weight: float = Field(default=0.0, ge=0, lt=1)
+    horizons: list[int] = Field(default=[7, 30, 90, 180, 365],
+                                min_length=1, max_length=10)
+    n_paths: int = Field(default=2000, ge=100, le=20000)
+    seed: int = 20261228
+    amount: Decimal | None = Field(default=None, gt=0)
+
+
+@router.post("/quant2/product/nav/simulation")
+def product_nav_simulation(body: NavSimulIn,
+                           db: Session = Depends(get_db),
+                           session=Depends(require_csrf)):
+    _require_nav_switches(
+        db, _product_nav_switch(),
+        (settings.quant2_simulation_enabled,
+         "quant2_simulation_enabled"))
+    out = navprod.simulation(
+        db, positions=[p.model_dump() for p in body.positions],
+        cash_weight=body.cash_weight, horizons=tuple(body.horizons),
+        n_paths=body.n_paths, seed=body.seed, amount=body.amount)
+    return {**out, **_nav_meta(db)}
+
+
+class NavRecIn(BaseModel):
+    total_amount: Decimal = Field(gt=0)
+    risk_profile: str = "balanced"
+    horizon_days: int = Field(default=90, gt=0, le=3650)
+    max_funds: int = Field(default=10, ge=1, le=100)
+    cash_reserve_ratio: float = Field(default=0.05, ge=0, le=0.99)
+    category: str = ""
+
+
+@router.post("/quant2/product/nav/recommendation")
+def product_nav_recommendation(body: NavRecIn,
+                               db: Session = Depends(get_db),
+                               session=Depends(require_csrf)):
+    _require_nav_switches(
+        db, _product_nav_switch(),
+        (settings.quant2_recommendation_enabled,
+         "quant2_recommendation_enabled"))
+    try:
+        out = navprod.recommendation(
+            db, total_amount=body.total_amount,
+            risk_profile=body.risk_profile,
+            horizon_days=body.horizon_days, max_funds=body.max_funds,
+            cash_reserve_ratio=body.cash_reserve_ratio,
+            category=body.category)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    return {**out, **_nav_meta(db)}
+
+
+@router.post("/quant2/sim/accounts/{account_id}/confirm-from-nav")
+def sim_confirm_from_nav(account_id: str, body: SimSettleIn,
+                         db: Session = Depends(get_db),
+                         session=Depends(require_csrf)):
+    """Confirm due sim orders at REAL stored unit NAV.
+
+    Orders whose (fund_code, nav_date) has no stored NAV row stay
+    pending and are reported as missing -- never repriced at a
+    later NAV, never fabricated. Needs sim + product_nav switches.
+    """
+    _require_nav_switches(
+        db, (settings.quant2_sim_enabled, "quant2_sim_enabled"),
+        _product_nav_switch())
+    hist = _sim_guard(lambda: sim.history(
+        db, account_id, owner_user_id=session.user.id))
+    due = [h for h in hist if h["status"] == "pending"
+           and h["confirm_date"] <= body.as_of]
+    nav_map: dict[tuple[str, date], Decimal] = {}
+    missing = []
+    for h in due:
+        nav = db.scalar(select(Quant2FundNav.unit_nav).where(
+            Quant2FundNav.fund_code == h["fund_code"],
+            Quant2FundNav.nav_date == h["nav_date"])
+            .order_by(Quant2FundNav.source).limit(1))
+        if nav is None:
+            missing.append({"fund_code": h["fund_code"],
+                            "nav_date": str(h["nav_date"]),
+                            "reason": "no_real_nav_row_stays_pending"})
+        else:
+            nav_map[(h["fund_code"], h["nav_date"])] = Decimal(nav)
+    orders = _sim_guard(lambda: sim.confirm_due(
+        db, account_id, owner_user_id=session.user.id,
+        as_of=body.as_of, nav_by_fund_date=nav_map))
+    db.commit()
+    return {"confirmed": [_order_out(o) for o in orders],
+            "missing_nav": missing,
+            "due_pending": len(due),
+            "ledger": "simulated_isolated_from_real_holdings",
+            **_nav_meta(db)}

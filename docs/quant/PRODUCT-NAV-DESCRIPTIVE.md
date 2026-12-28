@@ -1,0 +1,89 @@
+# 产品层真实净值描述分析（2026-12-28，产品先行轮）
+
+停止多域扩样后的一轮：把筛选 / 评分 / 配置 / 模拟 / 操作计划 /
+模拟账本确认从「调用方粘贴 JSON」打通到已入库真实净值
+（`quant2_fund_nav`，业务库当时 376 只 / 1,095,875 行，今晚
+21:10 起 400 只/天批次继续扩）。未部署；开关默认全关；
+部署需所有者批准（见文末决策表）。
+
+## 边界（不变）
+
+- `FORMAL_RESEARCH` 保持 BLOCKED（D02-B-C01）：本层不是正式
+  筛选 / 排名 / 因子 / 回测，历史 LEGACY_UNVERIFIED 档案不
+  重新服务为排名。
+- 真实净值行 `available_at=NULL` / basis unknown：本层永不
+  伪造数据等级或 `available_at`、不回填、不升级；所有响应
+  明示 `available_at=UNKNOWN`、`pit_qualified=false`。因此
+  本层不进入 S03/S04/S07 既有准入路径（A/B/C 级 + PIT
+  `available_at<cutoff`，对调用方数据保持 fail-closed）。
+- 实验评分 `EXPERIMENTAL_UNVERIFIED`：同类百分位透明加权
+  （Sharpe 描述值 30 / 最大回撤 20 / 波动 15 / 正收益月比
+  15 / 近一年收益 10 / 年费率 10，缺失因子权重重归一、永不
+  零填充；同类 <5 只时用全池百分位并明示 peer scope/count；
+  评分随入池过滤变化）。S02.2 无 FDR 显著因子：评分未验证、
+  非收益预测、非投资建议；Qlib/Chronos 决策权重恒 0。
+- 操作计划恒 `NO_ACTION`：未验证评分 + 非 PIT 数据不能
+  产生买卖建议；附带描述配置仅假设参考
+  （`is_action_suggestion=false`），无执行路径。
+- 空 / 样本不足诚实空状态：`EMPTY` / `NO_NAV_DATA` /
+  `INFEASIBLE` / `INSUFFICIENT_SAMPLE` / `INVALID_INPUT`，
+  永不填充演示数据。只读：不写业务库、不下单、不碰真实
+  持仓；模拟账本仍与真实账本物理隔离。
+
+## 后端 API（`/api/v1/quant2/product/nav/*`，登录；POST 需 CSRF）
+
+| 接口 | 开关 | 说明 |
+|---|---|---|
+| `GET nav/coverage` | product_nav | 真实覆盖普查：档案/有净值/行数/日期范围/available_at 未知行/来源 |
+| `GET nav/funds` | product_nav | 筛选：类别/搜索/最少样本/排序/分页；收益（1m/3m/6m/1y/3y/年化）/波动/最大回撤/Sharpe·Sortino·Calmar 描述值/正收益月比/费率/实验评分；无净值与样本不足计数明示 |
+| `GET nav/funds/{code}` | product_nav | 单基金描述指标 + 真实净值序列尾部（累计净值口径优先，缺失明示 WARNING 单位净值） |
+| `POST nav/allocation` | product_nav + allocation | 真实净值候选配置：风险档回撤上限（历史回撤描述统计，非预期预测）/单基金与类别上限/现金预留；不可行 INFEASIBLE 不强行产出 |
+| `POST nav/simulation` | product_nav + simulation | 代码+权重读真实日收益联合 Bootstrap（整行重采样保相关性）；净值已含管理/托管费不重复扣，申赎费未计并明示；共同样本不足不产出 |
+| `POST nav/recommendation` | product_nav + recommendation | 恒 NO_ACTION + 原因 + 假设性描述配置 |
+| `POST sim/accounts/{id}/confirm-from-nav` | sim + product_nav | 按订单净值日查真实单位净值确认模拟订单；无净值行保持待确认并逐笔明示，永不用其他日期净值冒充 |
+
+新开关 `quant2_product_nav_enabled` 默认关；主开关
+`QUANT2_ENABLED=false` 时全部 404，功能开关关时 403
+`DISABLED`（含门禁元数据）。计算池上限 2000 只（超限 422
+明示收窄过滤），避免全市场扩容后单请求无界计算；376 只
+规模下全池描述指标为秒级只读计算。重复净值日（多来源）
+确定性取累计净值完整行并计数明示，不平均不合并。
+
+既有调用方 JSON 接口（S03/S04/S07 compute、S09 confirm）
+保留不变，准入规则不放松。
+
+## 前端（Quant Lab）
+
+- 基金筛选 2.0 页新增「真实净值筛选」面板：覆盖 KPI +
+  类别/搜索/样本/排序 + 描述指标与实验评分表，空状态诚实。
+- 智能组合配置 / 收益模拟 / 操作计划页新增真实净值主流程
+  （配置按金额/期限/风险/类别；模拟按代码+权重行；操作
+  计划恒 NO_ACTION 横幅），原 JSON 区降为「调用方提供数据」。
+- 模拟持仓页新增「用真实入库净值确认到期订单」，无净值
+  明细回显；各页 provenance 条显示 EXPERIMENTAL 标注 /
+  available_at UNKNOWN / 正式研究 BLOCKED。
+- 开关关时各真实净值区明示 DISABLED 及开关名，不展示
+  演示组合/模拟/持仓。
+
+## 测试
+
+新增 `backend/tests/test_quant2_product_nav.py` 10 节点
+（开关关 403/状态、空库诚实、覆盖计数、筛选指标与评分、
+详情与缺失、真实净值配置、真实净值模拟、恒 NO_ACTION +
+正式排名档案仍空、模拟真实净值确认、验收脚本节点计数），
+Docker 必测集 473→483。S10 开关清单补齐后加开关
+（含 product_nav），开关全关结论不变。
+
+## 部署决策（待所有者批准，本轮未部署）
+
+部署范围建议：仅后端 api + 前端静态（无迁移、无新表、
+业务库只读），三文件 compose 重启口径不变；开关分档：
+
+| 档 | 开关 | 可用功能 | 风险 |
+|---|---|---|---|
+| A 只读筛选（推荐先行） | `QUANT2_ENABLED` + `QUANT2_PRODUCT_NAV_ENABLED` | 覆盖/筛选/详情 | 只读描述；注意主开关同时放行其他 quant2 只读接口（各自功能开关仍关） |
+| B + 配置/模拟 | A + `QUANT2_ALLOCATION_ENABLED` + `QUANT2_SIMULATION_ENABLED` | 真实净值配置/模拟（及调用方 JSON 版） | 计算只读不落库；实验标注在页内明示 |
+| C + 操作计划/模拟账本 | B + `QUANT2_RECOMMENDATION_ENABLED` + `QUANT2_SIM_ENABLED` | NO_ACTION 评估；模拟账户写 sim_* 隔离表 + 真实净值确认 | 唯一写路径为模拟账本隔离表；真实持仓/账本不碰 |
+
+任何档都不解除正式研究门禁、不开采集/调度/交易开关；
+21:10 净值批次与部署重启需避让（批次运行中不重启 api）。

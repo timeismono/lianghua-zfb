@@ -7,7 +7,7 @@ import { ref } from 'vue'
 import { api } from '../../api'
 
 export type ProductState = 'checking' | 'master-disabled' | 'ready' | 'error'
-export type SwitchKey = 'allocation' | 'simulation' | 'recommendation' | 'sim_ledger'
+export type SwitchKey = 'allocation' | 'simulation' | 'recommendation' | 'sim_ledger' | 'product_nav'
 
 export interface ProductMeta {
   data_time?: string | null
@@ -16,6 +16,12 @@ export interface ProductMeta {
   d_grade_policy?: string
   model_weights?: Record<string, number>
   gate?: { gate_status?: string; category?: string; reason_codes?: string[] }
+  // Real-NAV product layer (EXPERIMENTAL_UNVERIFIED, non-PIT).
+  label?: string
+  available_at?: string
+  pit_qualified?: boolean
+  formal_research_eligible?: boolean
+  not_investment_advice?: boolean
 }
 
 export function useProductStatus(switchKey: SwitchKey) {
@@ -23,18 +29,20 @@ export function useProductStatus(switchKey: SwitchKey) {
   const status = ref<any>(null)
   const error = ref('')
   const switchOn = ref(false)
+  const productNavOn = ref(false)
   async function load() {
     state.value = 'checking'; error.value = ''
     try {
       status.value = await api<any>('/quant2/product/status')
       switchOn.value = status.value?.switches?.[switchKey] === true
+      productNavOn.value = status.value?.switches?.product_nav === true
       state.value = 'ready'
     } catch (e: any) {
       if (e?.status === 404) state.value = 'master-disabled'
       else { state.value = 'error'; error.value = String(e?.message || e) }
     }
   }
-  return { state, status, error, switchOn, load }
+  return { state, status, error, switchOn, productNavOn, load }
 }
 
 /** Classify a compute/write failure; DISABLED carries server meta. */

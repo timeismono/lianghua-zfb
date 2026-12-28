@@ -363,3 +363,22 @@ JUnit 466/0/0/0），开关全关计数不变，未部署。见 D02-C35。
 5be8b7d PC 独立 clone W1 PASS+Docker 473 PASS
 （514.30s，JUnit 473/0/0/0），开关全关计数不变，
 未部署。见 D02-C36。
+
+## 21. 产品先行：真实净值描述分析打通（2026-12-28）
+
+所有者方向转产品先行、停止多域扩样。新增产品层
+nav_product_service 读真实 quant2_fund_nav（业务库
+376 只/1,095,875 行）计算描述指标（收益/波动/回撤/
+Sharpe 等）与透明同类百分位实验评分
+（EXPERIMENTAL_UNVERIFIED，非预测非投资建议），
+API /quant2/product/nav/*（覆盖/筛选/详情/配置/
+模拟/恒 NO_ACTION 操作计划）+ 模拟账本真实净值
+确认；新开关 quant2_product_nav_enabled 默认关，
+配置/模拟/建议/模拟确认另需各自 S03/S04/S07/S09
+开关。available_at 永不伪造（UNKNOWN、非 PIT），
+FORMAL_RESEARCH 保持 BLOCKED，正式排名档案仍空，
+既有调用方准入不放松。前端筛选页真实净值面板 +
+配置/模拟/操作计划真实净值主流程 + 模拟持仓真实
+净值确认，空状态诚实无演示数据。Docker 必测集
+473→483，未部署（部署开关分档决策见
+docs/quant/PRODUCT-NAV-DESCRIPTIVE.md）。

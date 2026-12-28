@@ -116,6 +116,13 @@ class Settings(BaseSettings):
     # Intake is read-only census of pending-admission transcriptions;
     # it never admits, verifies, or upgrades evidence regardless.
     quant2_calendar_evidence_intake_enabled: bool = False
+    # Product-layer real-NAV descriptive analytics (screening /
+    # experimental score / allocation / simulation over stored
+    # quant2_fund_nav rows): default off. EXPERIMENTAL_UNVERIFIED
+    # only -- available_at stays UNKNOWN, never PIT-qualified,
+    # FORMAL_RESEARCH stays BLOCKED, recommendation is always
+    # NO_ACTION regardless of this switch.
+    quant2_product_nav_enabled: bool = False
 
 
 settings = Settings()

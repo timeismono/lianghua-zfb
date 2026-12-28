@@ -1,0 +1,725 @@
+"""Product-layer descriptive analytics over REAL quant2_fund_nav rows.
+
+Product-first round (owner direction 2026-12-28): screening /
+experimental scoring / allocation / simulation read the real NAV
+table instead of caller-pasted JSON. Hard boundaries, unchanged:
+
+- FORMAL_RESEARCH stays BLOCKED (D02-B-C01). Nothing here is a
+  formal screening/ranking/factor/backtest result, and no output
+  may be presented as one.
+- Real NAV rows carry available_at=NULL / basis unknown (AKShare
+  disclosure time is not known). This layer NEVER fabricates a
+  data grade or an available_at, never backfills, and never
+  upgrades a row: every payload states available_at=UNKNOWN and
+  pit_qualified=false. That is exactly why these descriptive
+  results do not enter the S03/S04/S07 admission path (which
+  requires grade A/B/C + PIT available_at and stays fail-closed
+  for caller-supplied inputs).
+- The experimental score is a transparent peer-percentile blend
+  of historical descriptive metrics. S02.2 found no
+  FDR-significant factor: the score is UNVERIFIED, is not a
+  return prediction, and is not investment advice. Model
+  decision weights (Qlib/Chronos) stay 0.
+- Recommendation output is always NO_ACTION: an unverified
+  score over non-PIT data can never justify a BUY/SELL here.
+- Empty / insufficient real data yields honest empty states and
+  INFEASIBLE / INSUFFICIENT_SAMPLE, never demo numbers.
+- Read-only: this service writes nothing, places no orders and
+  touches no holdings or sim ledger rows.
+"""
+from __future__ import annotations
+
+import math
+import random
+import statistics
+from collections import defaultdict
+from datetime import date
+from decimal import Decimal, ROUND_HALF_UP
+
+from sqlalchemy import case, func, select
+from sqlalchemy.orm import Session
+
+from app.models import Quant2Fund, Quant2FundNav
+from . import screener_service as screener
+from .allocation_service import PROFILE_CAPS
+
+LABEL = "EXPERIMENTAL_UNVERIFIED"
+SCORE_VERSION = "product-nav-experimental-score-v1"
+NOTE = ("Descriptive statistics over real stored NAV rows. "
+        "EXPERIMENTAL / UNVERIFIED: not a formal research result, "
+        "not a return prediction, not investment advice. "
+        "available_at is UNKNOWN (disclosure time not stored); "
+        "results are not PIT-qualified and FORMAL_RESEARCH "
+        "remains BLOCKED.")
+MAX_COMPUTE_POOL = 2000
+MIN_SIM_COMMON_DAYS = 60
+# Transparent experimental-score blend (peer percentiles 0..100).
+# Missing factor -> its weight is renormalised away, never
+# zero-filled. Direction: +1 higher is better, -1 lower is better.
+SCORE_FACTORS = (
+    ("sharpe", 30.0, 1),
+    ("max_drawdown", 20.0, 1),          # closer to 0 is better
+    ("annualized_volatility", 15.0, -1),
+    ("positive_month_ratio", 15.0, 1),
+    ("return_1y", 10.0, 1),
+    ("annual_fee_pct", 10.0, -1),
+)
+
+
+def _round(v, digits=6):
+    return round(v, digits) if isinstance(v, float) and math.isfinite(v) else v
+
+
+def coverage(db: Session) -> dict:
+    """Real NAV coverage census. Zeros are honest empty states."""
+    total_funds = db.scalar(select(func.count()).select_from(Quant2Fund)) or 0
+    row = db.execute(select(
+        func.count(), func.count(func.distinct(Quant2FundNav.fund_code)),
+        func.min(Quant2FundNav.nav_date), func.max(Quant2FundNav.nav_date),
+        func.sum(case((Quant2FundNav.available_at.is_(None), 1), else_=0)),
+        func.sum(case((Quant2FundNav.accumulated_nav.is_(None), 1), else_=0)),
+    )).one()
+    sources = [r[0] for r in db.execute(
+        select(Quant2FundNav.source).distinct()).all()]
+    return {
+        "total_funds": int(total_funds),
+        "funds_with_nav": int(row[1] or 0),
+        "funds_without_nav": int(total_funds) - int(row[1] or 0),
+        "nav_rows": int(row[0] or 0),
+        "first_nav_date": str(row[2]) if row[2] else None,
+        "latest_nav_date": str(row[3]) if row[3] else None,
+        "available_at_unknown_rows": int(row[4] or 0),
+        "available_at_known_rows": int(row[0] or 0) - int(row[4] or 0),
+        "accumulated_nav_missing_rows": int(row[5] or 0),
+        "sources": sorted(sources),
+    }
+
+
+def _aggregates(db: Session) -> dict[str, dict]:
+    stmt = select(
+        Quant2FundNav.fund_code, func.count(),
+        func.min(Quant2FundNav.nav_date), func.max(Quant2FundNav.nav_date),
+        func.sum(case((Quant2FundNav.accumulated_nav.is_(None), 1), else_=0)),
+        func.sum(case((Quant2FundNav.available_at.is_(None), 1), else_=0)),
+    ).group_by(Quant2FundNav.fund_code)
+    return {r[0]: {"count": int(r[1]), "first": r[2], "last": r[3],
+                   "acc_missing": int(r[4] or 0),
+                   "available_unknown": int(r[5] or 0)}
+            for r in db.execute(stmt).all()}
+
+
+def _load_series(db: Session, codes: list[str]):
+    """Real NAV rows for codes, one row per (fund, date).
+
+    Rows are compact tuples (date, unit_nav, accumulated_nav,
+    source): the full pool can exceed a million rows, so per-row
+    dicts are avoided. Duplicate dates across sources are
+    resolved deterministically (accumulated NAV present first,
+    then source name) and counted, never averaged or merged.
+    Returns (series_by_code, duplicate_dates_dropped_by_code).
+    """
+    if not codes:
+        return {}, {}
+    stmt = (select(Quant2FundNav.fund_code, Quant2FundNav.nav_date,
+                   Quant2FundNav.unit_nav, Quant2FundNav.accumulated_nav,
+                   Quant2FundNav.source)
+            .where(Quant2FundNav.fund_code.in_(codes))
+            .order_by(Quant2FundNav.fund_code, Quant2FundNav.nav_date,
+                      Quant2FundNav.source))
+    by_code: dict[str, dict[date, tuple]] = defaultdict(dict)
+    dup: dict[str, int] = defaultdict(int)
+    for code, nav_date, unit, acc, source in db.execute(stmt).all():
+        entry = (nav_date, float(unit),
+                 float(acc) if acc is not None else None, source)
+        prev = by_code[code].get(nav_date)
+        if prev is None:
+            by_code[code][nav_date] = entry
+        else:
+            dup[code] += 1
+            if prev[2] is None and acc is not None:
+                by_code[code][nav_date] = entry
+    series = {code: [by_date[d] for d in sorted(by_date)]
+              for code, by_date in by_code.items()}
+    return series, dict(dup)
+
+
+def _basis_values(rows: list[tuple]) -> tuple[list[date], list[float], str]:
+    dates = [r[0] for r in rows]
+    if rows and all(r[2] is not None and r[2] > 0 for r in rows):
+        return dates, [r[2] for r in rows], \
+            "accumulated_nav_total_return"
+    return dates, [r[1] for r in rows], \
+        "WARNING_unit_nav_unadjusted"
+
+
+def _metrics(fund: Quant2Fund, rows: list[tuple], agg: dict,
+             as_of: date, duplicate_dates_dropped: int = 0) -> dict:
+    dates, values, basis = _basis_values(rows)
+    factors = screener.compute_factors(dates, values, fund)
+    category, reliability = screener.classify(fund)
+    latest = rows[-1] if rows else None
+    return {
+        "fund_code": fund.code,
+        "name": fund.name,
+        "category": category,
+        "category_reliability": reliability,
+        "fund_type": fund.fund_type,
+        "company": fund.company,
+        "share_class": fund.share_class,
+        "nav_basis": basis,
+        "nav_records": agg["count"],
+        "samples": max(0, len(rows) - 1),
+        "first_nav_date": str(dates[0]) if dates else None,
+        "latest_nav_date": str(dates[-1]) if dates else None,
+        "latest_unit_nav": latest[1] if latest else None,
+        "latest_accumulated_nav": latest[2] if latest else None,
+        "stale_days": (as_of - dates[-1]).days if dates else None,
+        "available_at": "UNKNOWN",
+        "available_at_unknown_rows": agg["available_unknown"],
+        "pit_qualified": False,
+        "duplicate_dates_dropped": duplicate_dates_dropped,
+        "return_1m": factors.get("return_1m"),
+        "return_3m": factors.get("return_3m"),
+        "return_6m": factors.get("return_6m"),
+        "return_1y": factors.get("return_1y"),
+        "return_3y": factors.get("return_3y"),
+        "annualized_return": factors.get("annualized_return"),
+        "annualized_volatility": factors.get("annualized_volatility"),
+        "max_drawdown": factors.get("max_drawdown"),
+        "sharpe_descriptive": factors.get("sharpe"),
+        "sortino_descriptive": factors.get("sortino"),
+        "calmar_descriptive": factors.get("calmar"),
+        "positive_month_ratio": factors.get("positive_month_ratio"),
+        "annual_fee_pct": factors.get("annual_fee_pct"),
+        "_factors": factors,
+    }
+
+
+def _percentile(sorted_vals: list[float], v: float) -> float:
+    if len(sorted_vals) == 1:
+        return 50.0
+    below = sum(1 for x in sorted_vals if x < v)
+    equal = sum(1 for x in sorted_vals if x == v)
+    return 100.0 * (below + 0.5 * equal) / len(sorted_vals)
+
+
+def _score_pool(items: list[dict]) -> None:
+    """Experimental peer-percentile score, in place.
+
+    Peer scope is the fund's category when it has >=5 members in
+    the pool, otherwise the whole pool; scope and peer count are
+    reported per fund so a thin category never looks precise.
+    """
+    by_cat: dict[str, list[dict]] = defaultdict(list)
+    for it in items:
+        by_cat[it["category"]].append(it)
+    for it in items:
+        peers = by_cat[it["category"]]
+        scope = "category"
+        if len(peers) < 5:
+            peers, scope = items, "all_pool"
+        it["score_peer_scope"] = scope
+        it["score_peer_count"] = len(peers)
+        parts, used = [], []
+        for key, weight, direction in SCORE_FACTORS:
+            factor_key = "sharpe" if key == "sharpe" else key
+            vals = sorted(p["_factors"][factor_key] * direction
+                          for p in peers
+                          if p["_factors"].get(factor_key) is not None)
+            v = it["_factors"].get(factor_key)
+            if not vals or v is None:
+                continue
+            parts.append((_percentile(vals, v * direction), weight))
+            used.append(key)
+        total_w = sum(w for _, w in parts)
+        it["experimental_score"] = (
+            round(sum(s * w for s, w in parts) / total_w, 2)
+            if total_w else None)
+        it["score_factors_used"] = used
+        it["score_label"] = LABEL
+        it["score_version"] = SCORE_VERSION
+
+
+def _pool(db: Session, *, category: str = "", q: str = "",
+          min_samples: int = 60, as_of: date | None = None,
+          fund_codes: list[str] | None = None) -> tuple[list[dict], dict]:
+    """Descriptive metrics for every fund passing the filters.
+
+    Returns (items, accounting). Funds without NAV / below the
+    sample floor are counted in accounting, never scored.
+    """
+    as_of = as_of or date.today()
+    agg = _aggregates(db)
+    funds = db.scalars(select(Quant2Fund)).all()
+    accounting = {"total_funds": len(funds), "no_nav": 0,
+                  "below_min_samples": 0, "filtered_out": 0,
+                  "missing_requested_codes": []}
+    wanted = set(fund_codes) if fund_codes else None
+    selected: list[Quant2Fund] = []
+    for fund in funds:
+        a = agg.get(fund.code)
+        if wanted is not None and fund.code not in wanted:
+            continue
+        if a is None or a["count"] == 0:
+            accounting["no_nav"] += 1
+            continue
+        if a["count"] - 1 < min_samples:
+            accounting["below_min_samples"] += 1
+            continue
+        cat, _ = screener.classify(fund)
+        if category and cat != category:
+            accounting["filtered_out"] += 1
+            continue
+        if q and q not in fund.code and q not in (fund.name or ""):
+            accounting["filtered_out"] += 1
+            continue
+        selected.append(fund)
+    if wanted is not None:
+        known = {f.code for f in funds}
+        accounting["missing_requested_codes"] = sorted(wanted - known)
+    if len(selected) > MAX_COMPUTE_POOL:
+        raise ValueError(
+            f"compute_pool_too_large:{len(selected)}>{MAX_COMPUTE_POOL}; "
+            "narrow category/q/min_samples")
+    series, dup = _load_series(db, [f.code for f in selected])
+    items = [_metrics(f, series.get(f.code, []), agg[f.code], as_of,
+                      dup.get(f.code, 0))
+             for f in selected if series.get(f.code)]
+    _score_pool(items)
+    accounting["pool_size"] = len(items)
+    return items, accounting
+
+
+def _public(item: dict) -> dict:
+    return {k: _round(v) if isinstance(v, float) else v
+            for k, v in item.items() if not k.startswith("_")}
+
+
+_SORT_KEYS = {
+    "score": ("experimental_score", True),
+    "return_1y": ("return_1y", True),
+    "annualized_return": ("annualized_return", True),
+    "volatility": ("annualized_volatility", False),
+    "max_drawdown": ("max_drawdown", True),
+    "samples": ("samples", True),
+}
+
+
+def screening(db: Session, *, category: str = "", q: str = "",
+              min_samples: int = 60, sort: str = "score",
+              limit: int = 50, offset: int = 0,
+              as_of: date | None = None) -> dict:
+    items, accounting = _pool(db, category=category, q=q,
+                              min_samples=min_samples, as_of=as_of)
+    key, desc = _SORT_KEYS.get(sort, _SORT_KEYS["score"])
+    items.sort(key=lambda it: (it.get(key) is None,
+                               -(it.get(key) or 0) if desc
+                               else (it.get(key) or 0),
+                               it["fund_code"]))
+    page = items[offset:offset + limit]
+    return {
+        "status": "OK" if items else "EMPTY",
+        "label": LABEL, "score_version": SCORE_VERSION,
+        "total": len(items), "limit": limit, "offset": offset,
+        "items": [_public(it) for it in page],
+        "accounting": accounting,
+        "coverage": coverage(db),
+        "note": NOTE,
+    }
+
+
+def fund_detail(db: Session, code: str, *, series_limit: int = 500,
+                as_of: date | None = None) -> dict | None:
+    fund = db.get(Quant2Fund, code)
+    if fund is None:
+        return None
+    agg = _aggregates(db).get(code)
+    if agg is None or agg["count"] == 0:
+        cat, reliability = screener.classify(fund)
+        return {"status": "NO_NAV_DATA", "fund_code": code,
+                "name": fund.name, "category": cat,
+                "category_reliability": reliability,
+                "nav_records": 0, "series": [], "label": LABEL,
+                "available_at": "UNKNOWN", "pit_qualified": False,
+                "note": NOTE}
+    series, dup = _load_series(db, [code])
+    rows = series.get(code, [])
+    item = _metrics(fund, rows, agg, as_of or date.today(),
+                    dup.get(code, 0))
+    item.pop("_factors", None)
+    tail = rows[-series_limit:] if series_limit > 0 else []
+    return {
+        "status": "OK", "label": LABEL, **_public(item),
+        "series": [{"date": str(r[0]), "unit_nav": r[1],
+                    "accumulated_nav": r[2],
+                    "source": r[3]} for r in tail],
+        "series_total": len(rows), "series_returned": len(tail),
+        "note": NOTE,
+    }
+
+
+def _distribute(selected: list[dict], investable: float, min_w: float,
+                max_w: float, category_cap: float) -> dict | None:
+    """Score-appetite water-filling with per-fund/category caps."""
+    weights = {it["fund_code"]: min_w for it in selected}
+    cat_used: dict[str, float] = defaultdict(float)
+    for it in selected:
+        cat_used[it["category"]] += min_w
+        if cat_used[it["category"]] > category_cap + 1e-9:
+            return None
+    remaining = investable - min_w * len(selected)
+    if remaining < -1e-9:
+        return None
+    base = min(it["experimental_score"] for it in selected)
+    appetite = {it["fund_code"]: (it["experimental_score"] - base) + 1.0
+                for it in selected}
+    active = list(selected)
+    while remaining > 1e-12 and active:
+        total_app = sum(appetite[it["fund_code"]] for it in active)
+        progressed = False
+        for it in list(active):
+            share = remaining * appetite[it["fund_code"]] / total_app
+            room = min(max_w - weights[it["fund_code"]],
+                       category_cap - cat_used[it["category"]])
+            add = min(share, max(room, 0.0))
+            if add > 1e-15:
+                weights[it["fund_code"]] += add
+                cat_used[it["category"]] += add
+                remaining -= add
+                progressed = True
+            if room <= 1e-12:
+                active.remove(it)
+        if not progressed:
+            break
+    return weights if remaining <= 1e-9 else None
+
+
+def allocation(db: Session, *, amount: Decimal, horizon_days: int,
+               risk_profile: str, max_funds: int = 10,
+               cash_reserve_ratio: float = 0.05, category: str = "",
+               fund_codes: list[str] | None = None,
+               min_samples: int = 252,
+               max_stale_days: int = 30,
+               category_cap: float = 0.60,
+               as_of: date | None = None) -> dict:
+    """Descriptive allocation from real NAV metrics (EXPERIMENTAL).
+
+    Constraints are never relaxed to force a portfolio:
+    INFEASIBLE carries reasons. Historical max drawdown is a
+    descriptive statistic, not an expected-drawdown forecast.
+    """
+    base = {"label": LABEL, "score_version": SCORE_VERSION,
+            "note": NOTE, "positions": []}
+    if risk_profile not in PROFILE_CAPS:
+        return {**base, "status": "INFEASIBLE",
+                "reasons": ["unknown_risk_profile"]}
+    if not isinstance(amount, Decimal) or amount <= 0:
+        return {**base, "status": "INFEASIBLE",
+                "reasons": ["amount_must_be_positive"]}
+    if not (0 <= cash_reserve_ratio < 1) or max_funds < 1 \
+            or not (0 < category_cap <= 1):
+        return {**base, "status": "INFEASIBLE",
+                "reasons": ["constraint_out_of_range"]}
+    items, accounting = _pool(db, category=category,
+                              min_samples=min_samples, as_of=as_of,
+                              fund_codes=fund_codes)
+    dd_limit, max_w = PROFILE_CAPS[risk_profile]
+    effective_category_cap = 1.0 if category else category_cap
+    min_w = 0.03
+    investable = 1.0 - cash_reserve_ratio
+    rejected = []
+    candidates = []
+    for it in items:
+        if it["experimental_score"] is None:
+            rejected.append({"fund_code": it["fund_code"],
+                             "reason": "experimental_score_unavailable"})
+        elif it["max_drawdown"] is None:
+            rejected.append({"fund_code": it["fund_code"],
+                             "reason": "max_drawdown_unavailable"})
+        elif it["stale_days"] is not None \
+                and it["stale_days"] > max_stale_days:
+            rejected.append({"fund_code": it["fund_code"],
+                             "reason": "latest_nav_stale",
+                             "stale_days": it["stale_days"]})
+        else:
+            candidates.append(it)
+    candidates.sort(key=lambda it: (-it["experimental_score"],
+                                    it["fund_code"]))
+    base["accounting"] = accounting
+    base["rejected"] = rejected
+    base["candidate_count"] = len(candidates)
+    if not candidates:
+        return {**base, "status": "INFEASIBLE",
+                "reasons": ["no_candidates_with_real_nav_metrics"]}
+    selected = candidates[:max_funds]
+    rest = candidates[max_funds:]
+    weights = None
+    swaps = 0
+    while selected:
+        if len(selected) * min_w > investable + 1e-9:
+            selected = selected[:-1]
+            continue
+        weights = _distribute(selected, investable, min_w, max_w,
+                              effective_category_cap)
+        if weights is None:
+            # Caps cannot absorb: try swapping in a different
+            # category, else shrink honestly.
+            cats = {it["category"] for it in selected}
+            swap = next((c for c in rest if c["category"] not in cats),
+                        None)
+            swaps += 1
+            if swap is not None and len(selected) > 1 and swaps <= 100:
+                rest.remove(swap)
+                rest.append(selected[-1])
+                selected = selected[:-1] + [swap]
+                continue
+            return {**base, "status": "INFEASIBLE",
+                    "reasons": ["caps_cannot_absorb_investable_weight"]}
+        wdd = sum(weights[it["fund_code"]] * abs(it["max_drawdown"])
+                  for it in selected)
+        if wdd <= dd_limit + 1e-9:
+            break
+        worst = max(selected, key=lambda it: abs(it["max_drawdown"]))
+        replacement = next(
+            (c for c in rest
+             if abs(c["max_drawdown"]) < abs(worst["max_drawdown"])),
+            None)
+        selected = [it for it in selected if it is not worst]
+        if replacement is not None:
+            rest.remove(replacement)
+            selected.append(replacement)
+        elif len(selected) < 3:
+            return {**base, "status": "INFEASIBLE",
+                    "reasons": ["historical_drawdown_limit_unachievable"],
+                    "weighted_historical_drawdown": round(wdd, 6),
+                    "drawdown_limit": dd_limit}
+        weights = None
+    if not selected or weights is None:
+        return {**base, "status": "INFEASIBLE",
+                "reasons": ["historical_drawdown_limit_unachievable"]}
+    wdd = sum(weights[it["fund_code"]] * abs(it["max_drawdown"])
+              for it in selected)
+    q = Decimal("0.000001")
+    cash_w = Decimal(str(cash_reserve_ratio)).quantize(q)
+    dec_w = {c: Decimal(str(w)).quantize(q) for c, w in weights.items()}
+    dec_w[max(dec_w, key=lambda k: dec_w[k])] += \
+        Decimal(1) - cash_w - sum(dec_w.values())
+    cent = Decimal("0.01")
+    positions, spent = [], Decimal("0")
+    for it in sorted(selected, key=lambda x: -weights[x["fund_code"]]):
+        amt = (amount * dec_w[it["fund_code"]]).quantize(
+            cent, rounding=ROUND_HALF_UP)
+        spent += amt
+        positions.append({
+            "fund_code": it["fund_code"], "name": it["name"],
+            "category": it["category"],
+            "weight": float(dec_w[it["fund_code"]]),
+            "amount": str(amt),
+            "experimental_score": it["experimental_score"],
+            "score_label": LABEL,
+            "historical_max_drawdown": it["max_drawdown"],
+            "annualized_volatility": it["annualized_volatility"],
+            "return_1y": it["return_1y"],
+            "latest_nav_date": it["latest_nav_date"],
+            "latest_unit_nav": it["latest_unit_nav"],
+            "nav_basis": it["nav_basis"],
+            "available_at": "UNKNOWN", "pit_qualified": False,
+        })
+    fees = [it["annual_fee_pct"] for it in selected]
+    weighted_fee = (sum(weights[it["fund_code"]] * it["annual_fee_pct"]
+                        for it in selected) / 100.0
+                    if all(f is not None for f in fees) else None)
+    cat_weights: dict[str, float] = defaultdict(float)
+    for p in positions:
+        cat_weights[p["category"]] += p["weight"]
+    return {
+        **base, "status": "FEASIBLE_EXPERIMENTAL", "reasons": [],
+        "risk_profile": risk_profile, "horizon_days": horizon_days,
+        "positions": positions,
+        "cash_weight": float(cash_w), "cash_amount": str(amount - spent),
+        "weighted_historical_drawdown": round(wdd, 6),
+        "drawdown_limit": dd_limit,
+        "weighted_annual_fee_rate": (round(weighted_fee, 6)
+                                     if weighted_fee is not None else None),
+        "category_weights": {k: round(v, 6)
+                             for k, v in cat_weights.items()},
+        "category_cap_effective": effective_category_cap,
+    }
+
+
+def _quantile(sorted_vals, q):
+    if len(sorted_vals) == 1:
+        return sorted_vals[0]
+    pos = q * (len(sorted_vals) - 1)
+    lo, hi = math.floor(pos), math.ceil(pos)
+    if lo == hi:
+        return sorted_vals[int(pos)]
+    return sorted_vals[lo] + (sorted_vals[hi] - sorted_vals[lo]) * (pos - lo)
+
+
+def simulation(db: Session, *, positions: list[dict],
+               cash_weight: float = 0.0,
+               horizons: tuple[int, ...] = (7, 30, 90, 180, 365),
+               n_paths: int = 2000, seed: int = 20261228,
+               amount: Decimal | None = None) -> dict:
+    """Joint-bootstrap scenarios over real NAV daily returns.
+
+    Whole-date-row resampling preserves cross-fund correlation.
+    Management/custody fees are already reflected in NAV and are
+    NOT deducted again; subscription/redemption fees and taxes
+    are excluded and stated. Scenario distribution only.
+    """
+    base = {"label": LABEL, "note": NOTE +
+            " Historical joint-bootstrap scenario distribution only; "
+            "not a return promise. NAV already reflects "
+            "management/custody fees; subscription/redemption fees "
+            "excluded."}
+    rejected, seen, total_w = [], set(), 0.0
+    for p in positions:
+        code, weight = p.get("fund_code"), p.get("weight")
+        if code in seen:
+            rejected.append({"fund_code": code, "reason": "duplicate_fund"})
+        elif not isinstance(weight, (int, float)) \
+                or isinstance(weight, bool) \
+                or not math.isfinite(weight) or weight <= 0:
+            rejected.append({"fund_code": code,
+                             "reason": "weight_must_be_positive"})
+        else:
+            total_w += weight
+        seen.add(code)
+    if not positions:
+        rejected.append({"fund_code": None, "reason": "no_positions"})
+    if rejected:
+        return {**base, "status": "INVALID_INPUT", "rejected": rejected,
+                "reasons": ["position_rejected"]}
+    if not (0 <= cash_weight < 1) \
+            or abs(total_w + cash_weight - 1.0) > 1e-6:
+        return {**base, "status": "INVALID_INPUT", "rejected": [],
+                "reasons": ["weights_plus_cash_must_sum_to_one"]}
+    if not (100 <= n_paths <= 20000) or not horizons \
+            or any(h <= 0 for h in horizons):
+        return {**base, "status": "INVALID_INPUT", "rejected": [],
+                "reasons": ["simulation_parameters_out_of_range"]}
+    codes = [p["fund_code"] for p in positions]
+    series, _dup = _load_series(db, codes)
+    missing = [c for c in codes if not series.get(c)]
+    if missing:
+        return {**base, "status": "INVALID_INPUT",
+                "rejected": [{"fund_code": c,
+                              "reason": "no_real_nav_rows"}
+                             for c in missing],
+                "reasons": ["fund_without_real_nav"]}
+    per_fund, bases = [], {}
+    for p in positions:
+        dates, values, basis = _basis_values(series[p["fund_code"]])
+        bases[p["fund_code"]] = basis
+        per_fund.append({dates[i]: values[i] / values[i - 1] - 1
+                         for i in range(1, len(values))
+                         if values[i - 1] > 0})
+    common = sorted(set.intersection(*(set(d) for d in per_fund)))
+    weights = [p["weight"] for p in positions]
+    rows = [sum(weights[i] * per_fund[i][d] for i in range(len(weights)))
+            for d in common]
+    feasible = [h for h in sorted(set(horizons))
+                if len(common) >= MIN_SIM_COMMON_DAYS
+                and len(common) >= h]
+    out_h: dict[str, dict] = {}
+    for h in sorted(set(horizons)):
+        if h not in feasible:
+            out_h[str(h)] = {"status": "INSUFFICIENT_SAMPLE",
+                             "common_days": len(common),
+                             "required_days": max(MIN_SIM_COMMON_DAYS, h)}
+    result = {**base, "common_days": len(common),
+              "sample_start": str(common[0]) if common else None,
+              "sample_end": str(common[-1]) if common else None,
+              "nav_bases": bases, "horizons": out_h, "rejected": []}
+    if not feasible:
+        return {**result, "status": "INSUFFICIENT_SAMPLE",
+                "reasons": ["common_sample_below_required_days"]}
+    result["status"] = "OK" if len(feasible) == len(set(horizons)) \
+        else "PARTIAL"
+    result["reasons"] = []
+    if len(rows) >= 2:
+        result["annualised_volatility"] = round(
+            statistics.stdev(rows) * math.sqrt(252), 6)
+    rng = random.Random(seed)
+    n = len(common)
+    snapshots = {h: {"ret": [], "maxdd": []} for h in feasible}
+    for _ in range(n_paths):
+        wealth = peak = 1.0
+        maxdd = 0.0
+        for step in range(1, max(feasible) + 1):
+            wealth *= 1.0 + rows[rng.randrange(n)]
+            peak = max(peak, wealth)
+            maxdd = min(maxdd, wealth / peak - 1.0)
+            snap = snapshots.get(step)
+            if snap is not None:
+                snap["ret"].append(wealth - 1.0)
+                snap["maxdd"].append(maxdd)
+    for h in feasible:
+        snap = snapshots[h]
+        rets = sorted(snap["ret"])
+        quantiles = {f"p{int(q * 100)}": round(_quantile(rets, q), 6)
+                     for q in (0.05, 0.25, 0.5, 0.75, 0.95)}
+        entry = {
+            "status": "OK", "horizon_days": h, "n_paths": n_paths,
+            "seed": seed, "return_quantiles": quantiles,
+            "mean_return": round(statistics.fmean(snap["ret"]), 6),
+            "prob_loss": round(
+                sum(1 for v in snap["ret"] if v < 0) / len(snap["ret"]), 6),
+            "max_drawdown_quantiles": {
+                f"p{int(q * 100)}": round(
+                    _quantile(sorted(snap["maxdd"]), q), 6)
+                for q in (0.5, 0.9)},
+        }
+        if amount is not None:
+            entry["terminal_amounts"] = {
+                k: str((amount * Decimal(str(1.0 + v))).quantize(
+                    Decimal("0.01")))
+                for k, v in quantiles.items()}
+        out_h[str(h)] = entry
+    return result
+
+
+def recommendation(db: Session, *, total_amount: Decimal,
+                   risk_profile: str = "balanced",
+                   horizon_days: int = 90, max_funds: int = 10,
+                   cash_reserve_ratio: float = 0.05,
+                   category: str = "") -> dict:
+    """Always NO_ACTION (unverified score + non-PIT data).
+
+    The descriptive allocation is attached as a hypothetical
+    reference only; it is not a buy/sell suggestion and carries
+    no execution path.
+    """
+    alloc = allocation(db, amount=total_amount,
+                       horizon_days=horizon_days,
+                       risk_profile=risk_profile, max_funds=max_funds,
+                       cash_reserve_ratio=cash_reserve_ratio,
+                       category=category)
+    reasons = ["experimental_score_unverified",
+               "available_at_unknown_not_pit",
+               "formal_research_blocked",
+               "default_no_action"]
+    if alloc["status"] != "FEASIBLE_EXPERIMENTAL":
+        reasons.append("descriptive_allocation_infeasible")
+    return {
+        "status": "NO_ACTION", "label": LABEL, "note": NOTE,
+        "reasons": reasons,
+        "recommendations": [{
+            "fund_code": None, "action": "NO_ACTION",
+            "amount": "0",
+            "trigger_condition":
+                "no_verified_signal_product_layer_descriptive_only",
+            "risk_warning": NOTE,
+            "requires_confirmation": True,
+            "basis": {"reasons": reasons},
+        }],
+        "hypothetical_allocation": {
+            "status": alloc["status"],
+            "positions": alloc.get("positions", []),
+            "cash_weight": alloc.get("cash_weight"),
+            "label": LABEL,
+            "is_action_suggestion": False,
+        },
+    }
