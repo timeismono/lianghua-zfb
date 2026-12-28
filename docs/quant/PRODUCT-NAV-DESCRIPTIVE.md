@@ -100,3 +100,43 @@ vue-tsc+vite build PASS、quant-gate runtime PASS。
 
 任何档都不解除正式研究门禁、不开采集/调度/交易开关；
 21:10 净值批次与部署重启需避让（批次运行中不重启 api）。
+
+## 部署记录（2026-12-28 C 档全套，所有者批准）
+
+2026-12-28 20:17–20:19 HKT 部署完成（21:10 净值 400 批次前，
+未并发触碰批次；批次代码不在本候选 diff 内）。三文件 compose
+（业务目录 docker-compose.yml + compose.s023.local.yml +
+C:\Users\Public\pfm-deploy-20261225\compose.deploy.yml）以
+`up -d --no-deps --build api frontend` 重启；override 由旧
+c33 clone 更新为独立 clone
+C:\Users\Public\lianghua-product-nav-20261228（HEAD
+5f9f2b6af5388553c4f7f0ee2470ef05319d8f19，工作区干净），
+旧 override 备份为同目录 compose.deploy.yml.bak-20261228-preC
+（回滚即恢复该文件后同口径重启，开关全关）。
+
+开关（config.py 共 24 个 *_ENABLED，逐个核）：开 6 ——
+QUANT2_ENABLED、QUANT2_PRODUCT_NAV_ENABLED、
+QUANT2_ALLOCATION_ENABLED、QUANT2_SIMULATION_ENABLED、
+QUANT2_RECOMMENDATION_ENABLED、QUANT2_SIM_ENABLED；
+其余 18 个 false（含 QUANT/AKSHARE/TUSHARE/NEWS 系/调度/
+采集/跨源/质量/观察/ETF/行业/商品/系统验收/公司行为证据/
+覆盖扩展/日历 intake）；4 白名单（calendar reviewer /
+cross-source operator / quality operator / corp-action
+reviewer）全空。容器 env 与 settings 双核一致。
+
+验证：db 容器未重建（ID cb447144c6b2…、StartedAt
+2026-12-28T00:49:33Z 前后不变）；计数前后不变 ——
+quant2_funds 30,915、净值 376 只 / 1,095,875 行、
+quant2_fund_holdings 268、holding_entries 0、
+trading_calendar 1,460、lineage 23、sim_accounts/orders 0/0、
+alembic 0032_quant2_c09_cov。health/ready 200、前端
+http://127.0.0.1:15173/ 200（PC 本机访问，登录后用）；
+未登录 GET /api/v1/quant2/product/nav/coverage 返回 401。
+容器内只读事务普查（未索取凭证、未写库）：coverage
+376/30,915 只、1,095,875 行、2001-12-18 至 2026-12-25、
+available_at unknown 1,095,875 / known 0、来源 akshare；
+screening status OK、pool 376、no_nav 30,539 明示、
+label EXPERIMENTAL_UNVERIFIED；7 条 product/nav +
+confirm-from-nav 路由存在；前端源码含真实净值四视图。
+模拟写路径未实际建账户（隔离测试已覆盖，sim 计数仍 0）。
+正式研究门禁仍 BLOCKED、操作计划恒 NO_ACTION 不变。
