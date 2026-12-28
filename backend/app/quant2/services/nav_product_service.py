@@ -81,6 +81,23 @@ def coverage(db: Session) -> dict:
     )).one()
     sources = [r[0] for r in db.execute(
         select(Quant2FundNav.source).distinct()).all()]
+    # Category facets over funds that actually have NAV, so the UI
+    # dropdown never offers a category with zero usable funds.
+    agg = _aggregates(db)
+    cat_counts: dict[str, int] = defaultdict(int)
+    cat_252: dict[str, int] = defaultdict(int)
+    if agg:
+        for fund in db.scalars(select(Quant2Fund).where(
+                Quant2Fund.code.in_(list(agg)))).all():
+            cat, _ = screener.classify(fund)
+            cat_counts[cat] += 1
+            if agg[fund.code]["count"] - 1 >= 252:
+                cat_252[cat] += 1
+    categories = [{"category": c, "funds_with_nav": n,
+                   "funds_with_252_samples": cat_252.get(c, 0)}
+                  for c, n in sorted(cat_counts.items(),
+                                     key=lambda kv: (-kv[1], kv[0]))]
+    funds_with_nav = int(row[1] or 0)
     return {
         "total_funds": int(total_funds),
         "funds_with_nav": int(row[1] or 0),
@@ -92,6 +109,10 @@ def coverage(db: Session) -> dict:
         "available_at_known_rows": int(row[0] or 0) - int(row[4] or 0),
         "accumulated_nav_missing_rows": int(row[5] or 0),
         "sources": sorted(sources),
+        "categories": categories,
+        "coverage_pct": (round(funds_with_nav / total_funds, 6)
+                         if total_funds else None),
+        "funds_with_252_samples": sum(cat_252.values()),
     }
 
 
@@ -298,19 +319,75 @@ def _public(item: dict) -> dict:
 _SORT_KEYS = {
     "score": ("experimental_score", True),
     "return_1y": ("return_1y", True),
+    "return_3m": ("return_3m", True),
     "annualized_return": ("annualized_return", True),
     "volatility": ("annualized_volatility", False),
     "max_drawdown": ("max_drawdown", True),
+    "sharpe": ("sharpe_descriptive", True),
+    "fee": ("annual_fee_pct", False),
+    "stale": ("stale_days", False),
     "samples": ("samples", True),
 }
+
+
+def _metric_filter(items: list[dict], *, min_score=None,
+                   max_volatility=None, max_drawdown=None,
+                   min_return_1y=None, max_fee_pct=None,
+                   max_stale_days=None) -> list[dict]:
+    """Descriptive metric filters applied AFTER peer scoring, so
+    narrowing the view never re-bases the experimental score.
+    A missing metric fails its filter (never treated as passing)."""
+    def ok(it):
+        if min_score is not None and not (
+                it["experimental_score"] is not None
+                and it["experimental_score"] >= min_score):
+            return False
+        if max_volatility is not None and not (
+                it["annualized_volatility"] is not None
+                and it["annualized_volatility"] <= max_volatility):
+            return False
+        if max_drawdown is not None and not (
+                it["max_drawdown"] is not None
+                and abs(it["max_drawdown"]) <= max_drawdown):
+            return False
+        if min_return_1y is not None and not (
+                it["return_1y"] is not None
+                and it["return_1y"] >= min_return_1y):
+            return False
+        if max_fee_pct is not None and not (
+                it["annual_fee_pct"] is not None
+                and it["annual_fee_pct"] <= max_fee_pct):
+            return False
+        if max_stale_days is not None and not (
+                it["stale_days"] is not None
+                and it["stale_days"] <= max_stale_days):
+            return False
+        return True
+    return [it for it in items if ok(it)]
 
 
 def screening(db: Session, *, category: str = "", q: str = "",
               min_samples: int = 60, sort: str = "score",
               limit: int = 50, offset: int = 0,
-              as_of: date | None = None) -> dict:
+              as_of: date | None = None, min_score=None,
+              max_volatility=None, max_drawdown=None,
+              min_return_1y=None, max_fee_pct=None,
+              max_stale_days=None) -> dict:
     items, accounting = _pool(db, category=category, q=q,
                               min_samples=min_samples, as_of=as_of)
+    before = len(items)
+    items = _metric_filter(
+        items, min_score=min_score, max_volatility=max_volatility,
+        max_drawdown=max_drawdown, min_return_1y=min_return_1y,
+        max_fee_pct=max_fee_pct, max_stale_days=max_stale_days)
+    accounting["metric_filtered_out"] = before - len(items)
+    accounting["filters_applied"] = {
+        k: v for k, v in {
+            "min_score": min_score, "max_volatility": max_volatility,
+            "max_drawdown": max_drawdown,
+            "min_return_1y": min_return_1y,
+            "max_fee_pct": max_fee_pct,
+            "max_stale_days": max_stale_days}.items() if v is not None}
     key, desc = _SORT_KEYS.get(sort, _SORT_KEYS["score"])
     items.sort(key=lambda it: (it.get(key) is None,
                                -(it.get(key) or 0) if desc
@@ -321,6 +398,9 @@ def screening(db: Session, *, category: str = "", q: str = "",
         "status": "OK" if items else "EMPTY",
         "label": LABEL, "score_version": SCORE_VERSION,
         "total": len(items), "limit": limit, "offset": offset,
+        "has_more": offset + limit < len(items),
+        "page": offset // limit + 1 if limit else 1,
+        "pages": (len(items) + limit - 1) // limit if limit else 0,
         "items": [_public(it) for it in page],
         "accounting": accounting,
         "coverage": coverage(db),
@@ -339,7 +419,8 @@ def fund_detail(db: Session, code: str, *, series_limit: int = 500,
         return {"status": "NO_NAV_DATA", "fund_code": code,
                 "name": fund.name, "category": cat,
                 "category_reliability": reliability,
-                "nav_records": 0, "series": [], "label": LABEL,
+                "nav_records": 0, "series": [], "chart": [],
+                "chart_total_points": 0, "label": LABEL,
                 "available_at": "UNKNOWN", "pit_qualified": False,
                 "note": NOTE}
     series, dup = _load_series(db, [code])
@@ -348,12 +429,29 @@ def fund_detail(db: Session, code: str, *, series_limit: int = 500,
                     dup.get(code, 0))
     item.pop("_factors", None)
     tail = rows[-series_limit:] if series_limit > 0 else []
+    # Chart payload: full-history basis value + running drawdown,
+    # downsampled to <=750 points (last point always kept) so the
+    # UI can draw NAV/drawdown without shipping every row. The
+    # downsampling is disclosed, never hidden.
+    dates, values, _basis = _basis_values(rows)
+    peak, chart_all = None, []
+    for d, v in zip(dates, values):
+        peak = v if peak is None else max(peak, v)
+        chart_all.append({"date": str(d), "value": round(v, 6),
+                          "drawdown": round(v / peak - 1.0, 6)
+                          if peak else None})
+    step = max(1, (len(chart_all) + 749) // 750)
+    chart = chart_all[::step]
+    if chart_all and chart[-1] is not chart_all[-1]:
+        chart.append(chart_all[-1])
     return {
         "status": "OK", "label": LABEL, **_public(item),
         "series": [{"date": str(r[0]), "unit_nav": r[1],
                     "accumulated_nav": r[2],
                     "source": r[3]} for r in tail],
         "series_total": len(rows), "series_returned": len(tail),
+        "chart": chart, "chart_total_points": len(chart_all),
+        "chart_downsample_step": step,
         "note": NOTE,
     }
 
@@ -427,6 +525,15 @@ def allocation(db: Session, *, amount: Decimal, horizon_days: int,
     effective_category_cap = 1.0 if category else category_cap
     min_w = 0.03
     investable = 1.0 - cash_reserve_ratio
+    # Explicit basket (user picked the funds): a 2-3 fund basket
+    # can never absorb the investable weight under the profile
+    # per-fund cap, so allocation was always INFEASIBLE. For an
+    # explicit basket only, widen per-fund/category caps to the
+    # basket size and disclose it; the historical-drawdown limit
+    # is never relaxed. Auto allocation keeps strict caps.
+    explicit_basket = bool(fund_codes)
+    base["explicit_basket"] = explicit_basket
+    base["per_fund_cap_profile"] = max_w
     rejected = []
     candidates = []
     for it in items:
@@ -445,6 +552,12 @@ def allocation(db: Session, *, amount: Decimal, horizon_days: int,
             candidates.append(it)
     candidates.sort(key=lambda it: (-it["experimental_score"],
                                     it["fund_code"]))
+    if explicit_basket and candidates:
+        max_w = max(max_w, investable / len(candidates))
+        effective_category_cap = 1.0
+    base["per_fund_cap_effective"] = round(max_w, 6)
+    base["cap_widened_for_explicit_basket"] = bool(
+        explicit_basket and max_w > PROFILE_CAPS[risk_profile][1])
     base["accounting"] = accounting
     base["rejected"] = rejected
     base["candidate_count"] = len(candidates)

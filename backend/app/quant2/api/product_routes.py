@@ -499,17 +499,34 @@ def product_nav_funds(category: str = "", q: str = "",
                       min_samples: int = Query(60, ge=0, le=10000),
                       sort: str = Query(
                           "score",
-                          pattern="^(score|return_1y|annualized_return|"
-                                  "volatility|max_drawdown|samples)$"),
+                          pattern="^(score|return_1y|return_3m|"
+                                  "annualized_return|volatility|"
+                                  "max_drawdown|sharpe|fee|stale|"
+                                  "samples)$"),
                       limit: int = Query(50, ge=1, le=500),
                       offset: int = Query(0, ge=0),
+                      min_score: float | None = Query(
+                          None, ge=0, le=100),
+                      max_volatility: float | None = Query(
+                          None, ge=0, le=5),
+                      max_drawdown: float | None = Query(
+                          None, ge=0, le=1),
+                      min_return_1y: float | None = Query(
+                          None, ge=-1, le=10),
+                      max_fee_pct: float | None = Query(
+                          None, ge=0, le=20),
+                      max_stale_days: int | None = Query(
+                          None, ge=0, le=3650),
                       db: Session = Depends(get_db),
                       user: User = Depends(get_current_user)):
     _require_nav_switches(db, _product_nav_switch())
     try:
-        out = navprod.screening(db, category=category, q=q,
-                                min_samples=min_samples, sort=sort,
-                                limit=limit, offset=offset)
+        out = navprod.screening(
+            db, category=category, q=q, min_samples=min_samples,
+            sort=sort, limit=limit, offset=offset,
+            min_score=min_score, max_volatility=max_volatility,
+            max_drawdown=max_drawdown, min_return_1y=min_return_1y,
+            max_fee_pct=max_fee_pct, max_stale_days=max_stale_days)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
     return {**out, **_nav_meta(db)}

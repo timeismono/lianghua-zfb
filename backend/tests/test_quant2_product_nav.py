@@ -331,7 +331,7 @@ def test_sim_confirm_from_real_nav(client, on, db_session_factory):
 def test_product_nav_script_nodes_and_count():
     from tests.test_quant2_d02bc02_r1_calendar import _script_text
     script = _script_text()
-    assert "exactly 483 required" in script
+    assert "exactly 486 required" in script
     for node in (
             "test_product_nav_switch_off_403_and_status",
             "test_product_nav_empty_db_honest",
@@ -342,5 +342,109 @@ def test_product_nav_script_nodes_and_count():
             "test_product_nav_simulation_from_real_nav",
             "test_product_nav_recommendation_always_no_action",
             "test_sim_confirm_from_real_nav",
+            "test_product_nav_screening_filters_facets_pagination",
+            "test_product_nav_detail_chart_drawdown_downsample",
+            "test_product_nav_basket_allocation_restricted",
             "test_product_nav_script_nodes_and_count"):
         assert f"tests/test_quant2_product_nav.py::{node}" in script
+
+
+def test_product_nav_screening_filters_facets_pagination(
+        client, on, db_session_factory):
+    _seed_pool(db_session_factory)
+    login(client)
+    cov = client.get("/api/v1/quant2/product/nav/coverage").json()
+    cats = {c["category"]: c for c in cov["coverage"]["categories"]}
+    assert cats["混合型"]["funds_with_nav"] == 3
+    assert cats["混合型"]["funds_with_252_samples"] == 2
+    assert cov["coverage"]["funds_with_252_samples"] == 5
+    assert 0 < cov["coverage"]["coverage_pct"] < 1
+    # Pagination meta + disjoint pages covering the pool.
+    r1 = client.get("/api/v1/quant2/product/nav/funds", params={
+        "min_samples": 252, "limit": 2, "offset": 0}).json()
+    r2 = client.get("/api/v1/quant2/product/nav/funds", params={
+        "min_samples": 252, "limit": 2, "offset": 4}).json()
+    assert r1["total"] == 5 and r1["has_more"] is True
+    assert r1["page"] == 1 and r1["pages"] == 3
+    assert r2["has_more"] is False and len(r2["items"]) == 1
+    codes = [i["fund_code"] for i in r1["items"] + r2["items"]]
+    assert len(set(codes)) == 3
+    # Metric filters: impossible volatility cap -> honest EMPTY,
+    # accounting names the metric filter, score not re-based.
+    r = client.get("/api/v1/quant2/product/nav/funds", params={
+        "min_samples": 252, "max_volatility": 0.0001}).json()
+    assert r["status"] == "EMPTY" and r["items"] == []
+    assert r["accounting"]["metric_filtered_out"] == 5
+    assert r["accounting"]["filters_applied"] == {
+        "max_volatility": 0.0001}
+    # Fee filter uses percent points (seeded fee = 1.40).
+    r = client.get("/api/v1/quant2/product/nav/funds", params={
+        "min_samples": 252, "max_fee_pct": 1.0}).json()
+    assert r["total"] == 0
+    r = client.get("/api/v1/quant2/product/nav/funds", params={
+        "min_samples": 252, "max_fee_pct": 2.0,
+        "sort": "fee"}).json()
+    assert r["total"] == 5
+    # Out-of-range filter rejected by validation, not clamped.
+    r = client.get("/api/v1/quant2/product/nav/funds", params={
+        "min_score": 101})
+    assert r.status_code == 422
+
+
+def test_product_nav_detail_chart_drawdown_downsample(
+        client, on, db_session_factory):
+    with db_session_factory() as db:
+        _seed_fund(db, "110011", "长历史混合A", "混合型", days=2000,
+                   drift=0.0004, amp=0.01)
+    login(client)
+    body = client.get("/api/v1/quant2/product/nav/funds/110011",
+                      params={"series_limit": 5}).json()
+    assert body["status"] == "OK"
+    assert body["chart_total_points"] == 2000
+    assert body["chart_downsample_step"] == 3
+    assert 0 < len(body["chart"]) <= 751
+    assert body["chart"][-1]["date"] == str(END)
+    assert all(p["drawdown"] <= 0 for p in body["chart"])
+    assert min(p["drawdown"] for p in body["chart"]) < 0
+    assert body["label"] == "EXPERIMENTAL_UNVERIFIED"
+    assert body["available_at"] == "UNKNOWN"
+    # NO_NAV detail carries an empty chart contract for the UI.
+    with db_session_factory() as db:
+        db.add(Quant2Fund(code="999999", name="无净值基金",
+                          fund_type="混合型", source="test_fixture"))
+        db.commit()
+    body = client.get("/api/v1/quant2/product/nav/funds/999999").json()
+    assert body["status"] == "NO_NAV_DATA" and body["chart"] == []
+
+
+def test_product_nav_basket_allocation_restricted(
+        client, on, db_session_factory):
+    _seed_pool(db_session_factory)
+    login(client)
+    # Basket flow: allocation restricted to the picked codes only.
+    r = client.post("/api/v1/quant2/product/nav/allocation",
+                    json={"amount": "50000", "horizon_days": 365,
+                          "risk_profile": "aggressive",
+                          "max_funds": 2, "cash_reserve_ratio": 0.05,
+                          "min_samples": 60, "max_stale_days": 3650,
+                          "fund_codes": ["110011", "110020"]},
+                    headers=_csrf(client))
+    body = r.json()
+    assert body["status"] == "FEASIBLE_EXPERIMENTAL", body
+    assert {p["fund_code"] for p in body["positions"]} <= \
+        {"110011", "110020"}
+    assert body["label"] == "EXPERIMENTAL_UNVERIFIED"
+    assert body["explicit_basket"] is True
+    assert body["cap_widened_for_explicit_basket"] is True
+    assert body["per_fund_cap_effective"] > \
+        body["per_fund_cap_profile"]
+    # Unknown basket code is accounted, never silently substituted.
+    r = client.post("/api/v1/quant2/product/nav/allocation",
+                    json={"amount": "50000", "risk_profile": "balanced",
+                          "fund_codes": ["123456"],
+                          "max_stale_days": 3650},
+                    headers=_csrf(client))
+    body = r.json()
+    assert body["status"] == "INFEASIBLE"
+    assert body["positions"] == []
+    assert body["accounting"]["missing_requested_codes"] == ["123456"]

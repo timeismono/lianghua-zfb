@@ -140,3 +140,25 @@ label EXPERIMENTAL_UNVERIFIED；7 条 product/nav +
 confirm-from-nav 路由存在；前端源码含真实净值四视图。
 模拟写路径未实际建账户（隔离测试已覆盖，sim 计数仍 0）。
 正式研究门禁仍 BLOCKED、操作计划恒 NO_ACTION 不变。
+
+## 可用性轮（2026-12-28 晚，未部署）
+
+筛选→详情→自选篮一轮：coverage 增类别 facets（有净值/≥252 样本
+计数）、覆盖率；screening 增指标过滤（评分/波动/回撤/近1年/费率/
+陈旧，过滤在同类评分之后、缺失指标不通过、accounting 明示
+metric_filtered_out 与 filters_applied）、分页元数据
+（has_more/page/pages）、排序增近3月/Sharpe/费率/新鲜度；
+详情增全历史 chart（口径值+运行回撤，≤750 点抽样并披露
+chart_downsample_step，末点必保留）。前端：类别下拉（只列有净值
+类别）、快捷预设（低波动/均衡/长样本/低费率）、高级过滤、分页、
+空状态一键放宽、失败保留上次结果+重试、详情净值/回撤双图
+（3M/6M/1Y/3Y/全部）、自选篮（≤10，只在本页内存）一键篮内配置
+与等权模拟（现金 5%）。
+
+修复真实缺陷：显式自选篮 2–3 只时画像单只上限（20–40%）永远
+凑不满可投资权重，配置恒 INFEASIBLE。现仅显式篮子（fund_codes）
+按篮子规模放宽单只/类别上限并披露
+cap_widened_for_explicit_basket/per_fund_cap_effective，历史回撤
+上限不放宽；自动配置仍严格上限。实验标注/NO_ACTION/formal
+BLOCKED/权重 0 不变。Docker 必测集 483→486。本轮未部署，
+部署需所有者批准（避让 21:10 净值批次）。
