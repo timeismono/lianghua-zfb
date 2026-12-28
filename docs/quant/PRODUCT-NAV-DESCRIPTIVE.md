@@ -74,6 +74,19 @@
 Docker 必测集 473→483。S10 开关清单补齐后加开关
 （含 product_nav），开关全关结论不变。
 
+候选 5f9f2b6af5388553c4f7f0ee2470ef05319d8f19 已推送，
+PC 独立 clone C:\Users\Public\lianghua-product-nav-20261228
+（业务 Compose 目录未 checkout、业务库未连接未写）验收
+2026-12-28 17:28–17:45 HKT：W1 entry PASS（selftest
+34/34、static 52、preflight manifest fd3638bc…），Docker
+全量 **483 passed**（392.47s，JUnit 483/0/0/0，
+junit_sha256 342ba866…，manifest 同 fd3638bc…，run dir
+20261228173426-570856），
+D02BC02_DOCKER_POSTGRESQL_ACCEPTANCE_PASS，cleanup 已核。
+本地：产品+S03/S04/S07/S08/S09/S10 66 passed、前端
+vue-tsc+vite build PASS、quant-gate runtime PASS。
+未部署，运行开关未改，21:10 批次未触碰。
+
 ## 部署决策（待所有者批准，本轮未部署）
 
 部署范围建议：仅后端 api + 前端静态（无迁移、无新表、

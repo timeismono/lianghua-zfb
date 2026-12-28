@@ -380,5 +380,8 @@ FORMAL_RESEARCH 保持 BLOCKED，正式排名档案仍空，
 既有调用方准入不放松。前端筛选页真实净值面板 +
 配置/模拟/操作计划真实净值主流程 + 模拟持仓真实
 净值确认，空状态诚实无演示数据。Docker 必测集
-473→483，未部署（部署开关分档决策见
+473→483，候选 5f9f2b6 PC 独立 clone W1 PASS+
+Docker 483 PASS（392.47s，JUnit 483/0/0/0，
+manifest fd3638bc…），业务库未写、开关全关未部署
+（部署开关分档决策见
 docs/quant/PRODUCT-NAV-DESCRIPTIVE.md）。
