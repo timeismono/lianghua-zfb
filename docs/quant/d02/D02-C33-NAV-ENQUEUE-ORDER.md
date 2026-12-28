@@ -1,8 +1,8 @@
 # C33 净值续填顺序变更（货币型/后端收费排队尾）
 
 日期：2026-12-28。分支 feature/d02-b-c02-authoritative-calendar，
-基线 622cd4d（C32，Docker 节点 445 待验收归档，本轮全量验收
-一并覆盖），main a0da1a2 不合并，formal_use_allowed=false
+基线 622cd4d（C32，Docker 445 已并行验收归档 174d2ff，
+本轮 452 全量一并覆盖），main a0da1a2 不合并，formal_use_allowed=false
 全域不变，VERIFIED 仍 0，门禁不变。
 
 ## 1. 所有者批准与动因
@@ -51,12 +51,31 @@ deferred 不排除（limit 足够全入选/紧时普通优先）、cmd_enqueue
 445→452，验收脚本/计数断言全同步（5 处 exactly 452 +
 rehearsal EXPECTED_NODES 452）。
 
-## 4. PC 验收与部署
+## 4. PC 验收与部署（2026-12-28 上午完成）
 
-见归档提交（候选 SHA / W1 / Docker 452 节点结果 / JUnit
-哈希 / 部署核验）。验收在独立 clone 进行，避业务 Compose
-目录，不写业务库。部署只同步批次运行脚本来源并核开关全关，
-不重启业务 db，不手动跑 21:10 批次（cron 自动）。
+候选 6548f44298f50825aa0e6c48e3c241a6d78ab970，PC 独立
+clone C:\Users\Public\lianghua-c33-20261228（业务 Compose
+目录未 checkout）。W1 entry PASS（selftest 34/34、static
+52、preflight manifest 9e619c8f…），Docker 全量 **452
+passed**（417.83s，JUnit 452/0/0/0，junit_sha256
+34c08d11…），D02BC02_DOCKER_POSTGRESQL_ACCEPTANCE_PASS。本地 C33+C25 14 passed、
+节点计数契约 5 passed、nav_batch 4 passed。
+
+部署（开关全关，详见 evidence/c33-deploy/EXECUTION-RECORD）：
+今晚批次实际代码为挂载 runner（run-navsync.ps1 ro 挂载
+pfm-nav-sync-20261225）+ 三文件 compose one-off api 容器；
+override 改指 C33 clone（备份保留）、api 重建
+5a84e383…、api/frontend 重建、db 容器 id 不变未重启、
+health 200、quant2 404、运行 api 23 开关全 false、4 白名单
+空；挂载 runner 同步至候选 LF 哈希 6bf8e68c…（旧 C25 版
+备份 .bak-20261228-c33），与镜像内 runner 一致。只读 status：
+queue 39、done 376、failed 124、paused false、NAV 376 只/
+1,095,875 行不变。未手动跑今晚批次（21:10 cron 自动）。
+
+今晚续填预估（只读同口径）：候选 30,415 只、deferred
+1,049 只、P1 候选 0；续填 500 头段 000720→001518
+deferred 0；今晚 200 = 旧队列 39 + 新段 161
+（000720→001021，deferred 0）。
 
 ## 5. 门禁与下一步
 

@@ -323,4 +323,4 @@ summarize_etf_tx_sina_multi_subject_sample（源对绑定、
 P1 最前不变；不排除，已耗尽/停闩/200 上限/开关不变。纯函数
 is_deferred_enqueue/order_enqueue_candidates，cmd_enqueue 返回
 selected_deferred 等构成字段，remaining_unqueued 口径不变。
-Docker 必测集 445→452（C32 的 445 一并验收）。见 D02-C33。
+Docker 必测集 445→452，候选 6548f44 PC W1+Docker 452 PASS 并开关全关部署（override 改指 C33 clone、挂载 runner 同步 6bf8e68c、db 未动、今晚 21:10 新序续填预估新段 161 只 deferred 0）。见 D02-C33。
