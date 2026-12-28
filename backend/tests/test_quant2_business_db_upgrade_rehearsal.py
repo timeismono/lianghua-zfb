@@ -40,7 +40,7 @@ BACKEND = Path(__file__).resolve().parents[1]
 VERSIONS = BACKEND / "alembic" / "versions"
 BASE_REV = "0011_quant2_s023e"
 HEAD_REV = "0032_quant2_c09_cov"
-EXPECTED_NODES = 466  # 459 prior + 7 C35 nodes
+EXPECTED_NODES = 473  # 466 prior + 7 C36 nodes
 
 
 def _alembic(url, *args):

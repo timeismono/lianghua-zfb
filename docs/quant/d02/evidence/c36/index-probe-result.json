@@ -1,0 +1,296 @@
+{
+ "stage": "INDEX-NEW-SUBJECT-PROBE-20261228",
+ "egress": "VM",
+ "akshare_version": "1.20.81",
+ "protocol": "known C17 interfaces, interval>=4s, no retry, 429 stops all, available_at=FIRST_OBSERVED, no eastmoney call",
+ "calls": [
+  {
+   "name": "sina sh000010",
+   "observed_at": "2026-12-28T03:28:11.848268+00:00",
+   "status": "OK",
+   "rows": 7396,
+   "csv_sha256": "8c65e71398a2911ccdac1c35e1518d2be7e1498d85169ffcb71a007727137879",
+   "columns": [
+    "date",
+    "open",
+    "high",
+    "low",
+    "close",
+    "volume"
+   ],
+   "date_min": "1996-07-01",
+   "date_max": "2026-12-25"
+  },
+  {
+   "name": "csindex 000010",
+   "observed_at": "2026-12-28T03:28:15.848419+00:00",
+   "status": "OK",
+   "rows": 78,
+   "csv_sha256": "ecac40975379059dd2d6a116911562f39d524e8eb09386da1d9a4138e8040553",
+   "columns": [
+    "日期",
+    "指数代码",
+    "指数中文全称",
+    "指数中文简称",
+    "指数英文全称",
+    "指数英文简称",
+    "开盘",
+    "最高",
+    "最低",
+    "收盘",
+    "涨跌",
+    "涨跌幅",
+    "成交量",
+    "成交金额",
+    "样本数量",
+    "滚动市盈率"
+   ],
+   "date_min": "2026-09-01",
+   "date_max": "2026-12-25"
+  },
+  {
+   "name": "sina sh000903",
+   "observed_at": "2026-12-28T03:28:19.848588+00:00",
+   "status": "OK",
+   "rows": 5823,
+   "csv_sha256": "5ce06def3bd15505de69d76ea694cb18e7b3258dc0d88728790a35da359836f5",
+   "columns": [
+    "date",
+    "open",
+    "high",
+    "low",
+    "close",
+    "volume"
+   ],
+   "date_min": "2003-01-02",
+   "date_max": "2026-12-25"
+  },
+  {
+   "name": "csindex 000903",
+   "observed_at": "2026-12-28T03:28:23.848726+00:00",
+   "status": "OK",
+   "rows": 78,
+   "csv_sha256": "7efcdf6397f2054c2fc1dc90f376ee391aee124e6b368619a294a2ae9a123943",
+   "columns": [
+    "日期",
+    "指数代码",
+    "指数中文全称",
+    "指数中文简称",
+    "指数英文全称",
+    "指数英文简称",
+    "开盘",
+    "最高",
+    "最低",
+    "收盘",
+    "涨跌",
+    "涨跌幅",
+    "成交量",
+    "成交金额",
+    "样本数量",
+    "滚动市盈率"
+   ],
+   "date_min": "2026-09-01",
+   "date_max": "2026-12-25"
+  },
+  {
+   "name": "sina sz399673",
+   "observed_at": "2026-12-28T03:28:27.848881+00:00",
+   "status": "OK",
+   "rows": 3047,
+   "csv_sha256": "a8da3fad63638f2dacbd46d0d6a201f42721f8f694b09690d93750a77316e680",
+   "columns": [
+    "date",
+    "open",
+    "high",
+    "low",
+    "close",
+    "volume"
+   ],
+   "date_min": "2014-06-18",
+   "date_max": "2026-12-25"
+  },
+  {
+   "name": "cni 399673",
+   "observed_at": "2026-12-28T03:28:31.849007+00:00",
+   "status": "OK",
+   "rows": 78,
+   "csv_sha256": "f340eaa25be241f33a0a1b743cb1c5d87404a090c98724c8ee05a1a29f23b633",
+   "columns": [
+    "日期",
+    "开盘价",
+    "最高价",
+    "最低价",
+    "收盘价",
+    "涨跌幅",
+    "成交量",
+    "成交额"
+   ],
+   "date_min": "2026-09-01",
+   "date_max": "2026-12-25"
+  }
+ ],
+ "subjects": {
+  "CSI:000010": {
+   "common_dates": 60,
+   "window": [
+    "2026-09-28",
+    "2026-12-25"
+   ],
+   "union_dates_in_window_range": 60,
+   "fields": {
+    "open": {
+     "counts": {
+      "EXACT": 9,
+      "WITHIN_TOLERANCE": 51,
+      "CONFLICT": 0,
+      "MISSING": 0
+     },
+     "max_abs_diff": "0.005",
+     "conflict_dates": []
+    },
+    "high": {
+     "counts": {
+      "EXACT": 3,
+      "WITHIN_TOLERANCE": 57,
+      "CONFLICT": 0,
+      "MISSING": 0
+     },
+     "max_abs_diff": "0.005",
+     "conflict_dates": []
+    },
+    "low": {
+     "counts": {
+      "EXACT": 4,
+      "WITHIN_TOLERANCE": 56,
+      "CONFLICT": 0,
+      "MISSING": 0
+     },
+     "max_abs_diff": "0.005",
+     "conflict_dates": []
+    },
+    "close": {
+     "counts": {
+      "EXACT": 5,
+      "WITHIN_TOLERANCE": 55,
+      "CONFLICT": 0,
+      "MISSING": 0
+     },
+     "max_abs_diff": "0.005",
+     "conflict_dates": []
+    }
+   },
+   "volume_amount": "UNRESOLVED units undeclared",
+   "result_status": "PENDING_VERIFICATION",
+   "verified_count": 0,
+   "formal_use_allowed": false
+  },
+  "CSI:000903": {
+   "common_dates": 60,
+   "window": [
+    "2026-09-28",
+    "2026-12-25"
+   ],
+   "union_dates_in_window_range": 60,
+   "fields": {
+    "open": {
+     "counts": {
+      "EXACT": 10,
+      "WITHIN_TOLERANCE": 50,
+      "CONFLICT": 0,
+      "MISSING": 0
+     },
+     "max_abs_diff": "0.005",
+     "conflict_dates": []
+    },
+    "high": {
+     "counts": {
+      "EXACT": 9,
+      "WITHIN_TOLERANCE": 51,
+      "CONFLICT": 0,
+      "MISSING": 0
+     },
+     "max_abs_diff": "0.005",
+     "conflict_dates": []
+    },
+    "low": {
+     "counts": {
+      "EXACT": 13,
+      "WITHIN_TOLERANCE": 47,
+      "CONFLICT": 0,
+      "MISSING": 0
+     },
+     "max_abs_diff": "0.005",
+     "conflict_dates": []
+    },
+    "close": {
+     "counts": {
+      "EXACT": 10,
+      "WITHIN_TOLERANCE": 50,
+      "CONFLICT": 0,
+      "MISSING": 0
+     },
+     "max_abs_diff": "0.005",
+     "conflict_dates": []
+    }
+   },
+   "volume_amount": "UNRESOLVED units undeclared",
+   "result_status": "PENDING_VERIFICATION",
+   "verified_count": 0,
+   "formal_use_allowed": false
+  },
+  "SZSE:399673": {
+   "common_dates": 60,
+   "window": [
+    "2026-09-28",
+    "2026-12-25"
+   ],
+   "union_dates_in_window_range": 60,
+   "fields": {
+    "open": {
+     "counts": {
+      "EXACT": 5,
+      "WITHIN_TOLERANCE": 55,
+      "CONFLICT": 0,
+      "MISSING": 0
+     },
+     "max_abs_diff": "0.0006",
+     "conflict_dates": []
+    },
+    "high": {
+     "counts": {
+      "EXACT": 11,
+      "WITHIN_TOLERANCE": 49,
+      "CONFLICT": 0,
+      "MISSING": 0
+     },
+     "max_abs_diff": "0.0005",
+     "conflict_dates": []
+    },
+    "low": {
+     "counts": {
+      "EXACT": 3,
+      "WITHIN_TOLERANCE": 57,
+      "CONFLICT": 0,
+      "MISSING": 0
+     },
+     "max_abs_diff": "0.0005",
+     "conflict_dates": []
+    },
+    "close": {
+     "counts": {
+      "EXACT": 5,
+      "WITHIN_TOLERANCE": 55,
+      "CONFLICT": 0,
+      "MISSING": 0
+     },
+     "max_abs_diff": "0.0006",
+     "conflict_dates": []
+    }
+   },
+   "volume_amount": "UNRESOLVED units undeclared",
+   "result_status": "PENDING_VERIFICATION",
+   "verified_count": 0,
+   "formal_use_allowed": false
+  }
+ }
+}
