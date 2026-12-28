@@ -1,0 +1,671 @@
+{
+  "akshare_version": "1.20.81",
+  "batch": {
+    "blockers": [
+      "INDEPENDENCE_UNKNOWN",
+      "VOLUME_UNIT_UNVERIFIED",
+      "AMOUNT_UNIT_UNVERIFIED"
+    ],
+    "data_domain": "STOCK_DAILY",
+    "formal_use_allowed": false,
+    "missing_subjects": [],
+    "ohlc_cell_totals": {
+      "CONFLICT": 0,
+      "EXACT": 2160,
+      "MISSING": 0,
+      "WITHIN_TOLERANCE": 0
+    },
+    "result_status": "PENDING_VERIFICATION",
+    "sources": [
+      "akshare_sina",
+      "akshare_tx",
+      "baostock"
+    ],
+    "subject_statuses": {
+      "CN_SH:601318": "PENDING_VERIFICATION",
+      "CN_SZ:002594": "PENDING_VERIFICATION",
+      "CN_SZ:300124": "PENDING_VERIFICATION"
+    },
+    "subjects": [
+      "CN_SH:601318",
+      "CN_SZ:002594",
+      "CN_SZ:300124"
+    ],
+    "subjects_compared": 3,
+    "verified_count": 0
+  },
+  "calls": [
+    {
+      "columns": [
+        "date",
+        "open",
+        "high",
+        "low",
+        "close",
+        "volume",
+        "amount",
+        "outstanding_share",
+        "turnover"
+      ],
+      "csv_sha256": "4a64b54eeadd49d7564ae2c8ccf9bb4dcfc405426d474e742210da5c6800aae7",
+      "name": "sina_stock_601318",
+      "observed_at": "2026-12-28T06:41:31.597645+00:00",
+      "rows": 78,
+      "status": "OK"
+    },
+    {
+      "columns": [
+        "date",
+        "open",
+        "high",
+        "low",
+        "close",
+        "volume",
+        "amount",
+        "outstanding_share",
+        "turnover"
+      ],
+      "csv_sha256": "66a26314e735112c3178903daed2be799926700f43cc8bc4ae905c8aa355d626",
+      "name": "sina_stock_002594",
+      "observed_at": "2026-12-28T06:41:35.597844+00:00",
+      "rows": 78,
+      "status": "OK"
+    },
+    {
+      "columns": [
+        "date",
+        "open",
+        "high",
+        "low",
+        "close",
+        "volume",
+        "amount",
+        "outstanding_share",
+        "turnover"
+      ],
+      "csv_sha256": "44125d36fac9b3010b4da2b6830b0efe57a0626b69be0a2bb175e8bac595239e",
+      "name": "sina_stock_300124",
+      "observed_at": "2026-12-28T06:41:39.598216+00:00",
+      "rows": 78,
+      "status": "OK"
+    },
+    {
+      "columns": [
+        "date",
+        "open",
+        "close",
+        "high",
+        "low",
+        "volume",
+        "turnover",
+        "amount"
+      ],
+      "csv_sha256": "f7c3b09bb2933e85998d29571c4516d1fe1a6b71aaf4ea00f69e2a4e7a74bf5d",
+      "name": "tx_stock_601318",
+      "observed_at": "2026-12-28T06:41:43.598543+00:00",
+      "rows": 78,
+      "status": "OK"
+    },
+    {
+      "columns": [
+        "date",
+        "open",
+        "close",
+        "high",
+        "low",
+        "volume",
+        "turnover",
+        "amount"
+      ],
+      "csv_sha256": "45c54fd170128283072e66a82c0266ded12eaf10bd83dcfe781f84b059faeee6",
+      "name": "tx_stock_002594",
+      "observed_at": "2026-12-28T06:41:47.602337+00:00",
+      "rows": 78,
+      "status": "OK"
+    },
+    {
+      "columns": [
+        "date",
+        "open",
+        "close",
+        "high",
+        "low",
+        "volume",
+        "turnover",
+        "amount"
+      ],
+      "csv_sha256": "fa30874e931049185072452b45a5a86245b3136cff736c97f08a8b746c3b41bd",
+      "name": "tx_stock_300124",
+      "observed_at": "2026-12-28T06:41:51.605954+00:00",
+      "rows": 78,
+      "status": "OK"
+    },
+    {
+      "login_error_code": "0",
+      "name": "baostock_login",
+      "observed_at": "2026-12-28T06:41:55.605981+00:00",
+      "status": "OK"
+    },
+    {
+      "columns": [
+        "date",
+        "open",
+        "high",
+        "low",
+        "close",
+        "volume",
+        "amount"
+      ],
+      "csv_sha256": "0b0e3f7c8f6ba2caf5c76cacc0f801ff99e7a9dcbdc3f7de8a8a8338cc77a857",
+      "name": "baostock_stock_601318",
+      "observed_at": "2026-12-28T06:41:59.606667+00:00",
+      "query_error_code": "0",
+      "rows": 78,
+      "status": "OK"
+    },
+    {
+      "columns": [
+        "date",
+        "open",
+        "high",
+        "low",
+        "close",
+        "volume",
+        "amount"
+      ],
+      "csv_sha256": "0352a5e53c13564eda26a2b0a7f8426be4f6f7ff6f672d6e5037104d18273784",
+      "name": "baostock_stock_002594",
+      "observed_at": "2026-12-28T06:42:03.610757+00:00",
+      "query_error_code": "0",
+      "rows": 78,
+      "status": "OK"
+    },
+    {
+      "columns": [
+        "date",
+        "open",
+        "high",
+        "low",
+        "close",
+        "volume",
+        "amount"
+      ],
+      "csv_sha256": "d0daa517a61e8147d7d16cccf11ebebe8844dff2d18565a4e155eec48c5b6d00",
+      "name": "baostock_stock_300124",
+      "observed_at": "2026-12-28T06:42:07.609219+00:00",
+      "query_error_code": "0",
+      "rows": 78,
+      "status": "OK"
+    }
+  ],
+  "comparison": "last 60 common dates per pair, unadjusted, tolerance 0.01",
+  "egress": "PC",
+  "finished_at": "2026-12-28T06:42:07.751753+00:00",
+  "formal_use_allowed": false,
+  "protocol": "AKShare low-frequency interval>=4s, failure stops that source, rate-limit stops all, no retry, no bypass; available_at=observation FIRST_OBSERVED",
+  "stage": "PROBE-STOCK-NEW-20261228",
+  "started_at": "2026-12-28T06:41:31.596406+00:00",
+  "subjects": {
+    "CN_SH:601318": {
+      "pairs": {
+        "akshare_sina+akshare_tx": {
+          "blockers": [
+            "INDEPENDENCE_UNKNOWN",
+            "VOLUME_UNIT_UNVERIFIED",
+            "AMOUNT_UNIT_UNVERIFIED"
+          ],
+          "common_dates": 78,
+          "compared_dates": 60,
+          "fields": {
+            "close": {
+              "CONFLICT": 0,
+              "EXACT": 60,
+              "MISSING": 0,
+              "WITHIN_TOLERANCE": 0
+            },
+            "high": {
+              "CONFLICT": 0,
+              "EXACT": 60,
+              "MISSING": 0,
+              "WITHIN_TOLERANCE": 0
+            },
+            "low": {
+              "CONFLICT": 0,
+              "EXACT": 60,
+              "MISSING": 0,
+              "WITHIN_TOLERANCE": 0
+            },
+            "open": {
+              "CONFLICT": 0,
+              "EXACT": 60,
+              "MISSING": 0,
+              "WITHIN_TOLERANCE": 0
+            }
+          },
+          "first_compared": "2026-09-28",
+          "last_compared": "2026-12-25",
+          "status": "PENDING_VERIFICATION"
+        },
+        "akshare_sina+baostock": {
+          "blockers": [
+            "INDEPENDENCE_UNKNOWN",
+            "VOLUME_UNIT_UNVERIFIED",
+            "AMOUNT_UNIT_UNVERIFIED"
+          ],
+          "common_dates": 78,
+          "compared_dates": 60,
+          "fields": {
+            "close": {
+              "CONFLICT": 0,
+              "EXACT": 60,
+              "MISSING": 0,
+              "WITHIN_TOLERANCE": 0
+            },
+            "high": {
+              "CONFLICT": 0,
+              "EXACT": 60,
+              "MISSING": 0,
+              "WITHIN_TOLERANCE": 0
+            },
+            "low": {
+              "CONFLICT": 0,
+              "EXACT": 60,
+              "MISSING": 0,
+              "WITHIN_TOLERANCE": 0
+            },
+            "open": {
+              "CONFLICT": 0,
+              "EXACT": 60,
+              "MISSING": 0,
+              "WITHIN_TOLERANCE": 0
+            }
+          },
+          "first_compared": "2026-09-28",
+          "last_compared": "2026-12-25",
+          "status": "PENDING_VERIFICATION"
+        },
+        "akshare_tx+baostock": {
+          "blockers": [
+            "INDEPENDENCE_UNKNOWN",
+            "VOLUME_UNIT_UNVERIFIED",
+            "AMOUNT_UNIT_UNVERIFIED"
+          ],
+          "common_dates": 78,
+          "compared_dates": 60,
+          "fields": {
+            "close": {
+              "CONFLICT": 0,
+              "EXACT": 60,
+              "MISSING": 0,
+              "WITHIN_TOLERANCE": 0
+            },
+            "high": {
+              "CONFLICT": 0,
+              "EXACT": 60,
+              "MISSING": 0,
+              "WITHIN_TOLERANCE": 0
+            },
+            "low": {
+              "CONFLICT": 0,
+              "EXACT": 60,
+              "MISSING": 0,
+              "WITHIN_TOLERANCE": 0
+            },
+            "open": {
+              "CONFLICT": 0,
+              "EXACT": 60,
+              "MISSING": 0,
+              "WITHIN_TOLERANCE": 0
+            }
+          },
+          "first_compared": "2026-09-28",
+          "last_compared": "2026-12-25",
+          "status": "PENDING_VERIFICATION"
+        }
+      },
+      "source_rows": {
+        "akshare_sina": 78,
+        "akshare_tx": 78,
+        "baostock": 78
+      },
+      "summary": {
+        "blockers": [
+          "INDEPENDENCE_UNKNOWN",
+          "VOLUME_UNIT_UNVERIFIED",
+          "AMOUNT_UNIT_UNVERIFIED"
+        ],
+        "data_domain": "STOCK_DAILY",
+        "formal_use_allowed": false,
+        "missing_pairs": [],
+        "ohlc_cell_totals": {
+          "CONFLICT": 0,
+          "EXACT": 720,
+          "MISSING": 0,
+          "WITHIN_TOLERANCE": 0
+        },
+        "pair_statuses": {
+          "akshare_sina+akshare_tx": "PENDING_VERIFICATION",
+          "akshare_sina+baostock": "PENDING_VERIFICATION",
+          "akshare_tx+baostock": "PENDING_VERIFICATION"
+        },
+        "pairs_compared": 3,
+        "result_status": "PENDING_VERIFICATION",
+        "sources": [
+          "akshare_sina",
+          "akshare_tx",
+          "baostock"
+        ],
+        "subject": "CN_SH:601318",
+        "verified_count": 0
+      }
+    },
+    "CN_SZ:002594": {
+      "pairs": {
+        "akshare_sina+akshare_tx": {
+          "blockers": [
+            "INDEPENDENCE_UNKNOWN",
+            "VOLUME_UNIT_UNVERIFIED",
+            "AMOUNT_UNIT_UNVERIFIED"
+          ],
+          "common_dates": 78,
+          "compared_dates": 60,
+          "fields": {
+            "close": {
+              "CONFLICT": 0,
+              "EXACT": 60,
+              "MISSING": 0,
+              "WITHIN_TOLERANCE": 0
+            },
+            "high": {
+              "CONFLICT": 0,
+              "EXACT": 60,
+              "MISSING": 0,
+              "WITHIN_TOLERANCE": 0
+            },
+            "low": {
+              "CONFLICT": 0,
+              "EXACT": 60,
+              "MISSING": 0,
+              "WITHIN_TOLERANCE": 0
+            },
+            "open": {
+              "CONFLICT": 0,
+              "EXACT": 60,
+              "MISSING": 0,
+              "WITHIN_TOLERANCE": 0
+            }
+          },
+          "first_compared": "2026-09-28",
+          "last_compared": "2026-12-25",
+          "status": "PENDING_VERIFICATION"
+        },
+        "akshare_sina+baostock": {
+          "blockers": [
+            "INDEPENDENCE_UNKNOWN",
+            "VOLUME_UNIT_UNVERIFIED",
+            "AMOUNT_UNIT_UNVERIFIED"
+          ],
+          "common_dates": 78,
+          "compared_dates": 60,
+          "fields": {
+            "close": {
+              "CONFLICT": 0,
+              "EXACT": 60,
+              "MISSING": 0,
+              "WITHIN_TOLERANCE": 0
+            },
+            "high": {
+              "CONFLICT": 0,
+              "EXACT": 60,
+              "MISSING": 0,
+              "WITHIN_TOLERANCE": 0
+            },
+            "low": {
+              "CONFLICT": 0,
+              "EXACT": 60,
+              "MISSING": 0,
+              "WITHIN_TOLERANCE": 0
+            },
+            "open": {
+              "CONFLICT": 0,
+              "EXACT": 60,
+              "MISSING": 0,
+              "WITHIN_TOLERANCE": 0
+            }
+          },
+          "first_compared": "2026-09-28",
+          "last_compared": "2026-12-25",
+          "status": "PENDING_VERIFICATION"
+        },
+        "akshare_tx+baostock": {
+          "blockers": [
+            "INDEPENDENCE_UNKNOWN",
+            "VOLUME_UNIT_UNVERIFIED",
+            "AMOUNT_UNIT_UNVERIFIED"
+          ],
+          "common_dates": 78,
+          "compared_dates": 60,
+          "fields": {
+            "close": {
+              "CONFLICT": 0,
+              "EXACT": 60,
+              "MISSING": 0,
+              "WITHIN_TOLERANCE": 0
+            },
+            "high": {
+              "CONFLICT": 0,
+              "EXACT": 60,
+              "MISSING": 0,
+              "WITHIN_TOLERANCE": 0
+            },
+            "low": {
+              "CONFLICT": 0,
+              "EXACT": 60,
+              "MISSING": 0,
+              "WITHIN_TOLERANCE": 0
+            },
+            "open": {
+              "CONFLICT": 0,
+              "EXACT": 60,
+              "MISSING": 0,
+              "WITHIN_TOLERANCE": 0
+            }
+          },
+          "first_compared": "2026-09-28",
+          "last_compared": "2026-12-25",
+          "status": "PENDING_VERIFICATION"
+        }
+      },
+      "source_rows": {
+        "akshare_sina": 78,
+        "akshare_tx": 78,
+        "baostock": 78
+      },
+      "summary": {
+        "blockers": [
+          "INDEPENDENCE_UNKNOWN",
+          "VOLUME_UNIT_UNVERIFIED",
+          "AMOUNT_UNIT_UNVERIFIED"
+        ],
+        "data_domain": "STOCK_DAILY",
+        "formal_use_allowed": false,
+        "missing_pairs": [],
+        "ohlc_cell_totals": {
+          "CONFLICT": 0,
+          "EXACT": 720,
+          "MISSING": 0,
+          "WITHIN_TOLERANCE": 0
+        },
+        "pair_statuses": {
+          "akshare_sina+akshare_tx": "PENDING_VERIFICATION",
+          "akshare_sina+baostock": "PENDING_VERIFICATION",
+          "akshare_tx+baostock": "PENDING_VERIFICATION"
+        },
+        "pairs_compared": 3,
+        "result_status": "PENDING_VERIFICATION",
+        "sources": [
+          "akshare_sina",
+          "akshare_tx",
+          "baostock"
+        ],
+        "subject": "CN_SZ:002594",
+        "verified_count": 0
+      }
+    },
+    "CN_SZ:300124": {
+      "pairs": {
+        "akshare_sina+akshare_tx": {
+          "blockers": [
+            "INDEPENDENCE_UNKNOWN",
+            "VOLUME_UNIT_UNVERIFIED",
+            "AMOUNT_UNIT_UNVERIFIED"
+          ],
+          "common_dates": 78,
+          "compared_dates": 60,
+          "fields": {
+            "close": {
+              "CONFLICT": 0,
+              "EXACT": 60,
+              "MISSING": 0,
+              "WITHIN_TOLERANCE": 0
+            },
+            "high": {
+              "CONFLICT": 0,
+              "EXACT": 60,
+              "MISSING": 0,
+              "WITHIN_TOLERANCE": 0
+            },
+            "low": {
+              "CONFLICT": 0,
+              "EXACT": 60,
+              "MISSING": 0,
+              "WITHIN_TOLERANCE": 0
+            },
+            "open": {
+              "CONFLICT": 0,
+              "EXACT": 60,
+              "MISSING": 0,
+              "WITHIN_TOLERANCE": 0
+            }
+          },
+          "first_compared": "2026-09-28",
+          "last_compared": "2026-12-25",
+          "status": "PENDING_VERIFICATION"
+        },
+        "akshare_sina+baostock": {
+          "blockers": [
+            "INDEPENDENCE_UNKNOWN",
+            "VOLUME_UNIT_UNVERIFIED",
+            "AMOUNT_UNIT_UNVERIFIED"
+          ],
+          "common_dates": 78,
+          "compared_dates": 60,
+          "fields": {
+            "close": {
+              "CONFLICT": 0,
+              "EXACT": 60,
+              "MISSING": 0,
+              "WITHIN_TOLERANCE": 0
+            },
+            "high": {
+              "CONFLICT": 0,
+              "EXACT": 60,
+              "MISSING": 0,
+              "WITHIN_TOLERANCE": 0
+            },
+            "low": {
+              "CONFLICT": 0,
+              "EXACT": 60,
+              "MISSING": 0,
+              "WITHIN_TOLERANCE": 0
+            },
+            "open": {
+              "CONFLICT": 0,
+              "EXACT": 60,
+              "MISSING": 0,
+              "WITHIN_TOLERANCE": 0
+            }
+          },
+          "first_compared": "2026-09-28",
+          "last_compared": "2026-12-25",
+          "status": "PENDING_VERIFICATION"
+        },
+        "akshare_tx+baostock": {
+          "blockers": [
+            "INDEPENDENCE_UNKNOWN",
+            "VOLUME_UNIT_UNVERIFIED",
+            "AMOUNT_UNIT_UNVERIFIED"
+          ],
+          "common_dates": 78,
+          "compared_dates": 60,
+          "fields": {
+            "close": {
+              "CONFLICT": 0,
+              "EXACT": 60,
+              "MISSING": 0,
+              "WITHIN_TOLERANCE": 0
+            },
+            "high": {
+              "CONFLICT": 0,
+              "EXACT": 60,
+              "MISSING": 0,
+              "WITHIN_TOLERANCE": 0
+            },
+            "low": {
+              "CONFLICT": 0,
+              "EXACT": 60,
+              "MISSING": 0,
+              "WITHIN_TOLERANCE": 0
+            },
+            "open": {
+              "CONFLICT": 0,
+              "EXACT": 60,
+              "MISSING": 0,
+              "WITHIN_TOLERANCE": 0
+            }
+          },
+          "first_compared": "2026-09-28",
+          "last_compared": "2026-12-25",
+          "status": "PENDING_VERIFICATION"
+        }
+      },
+      "source_rows": {
+        "akshare_sina": 78,
+        "akshare_tx": 78,
+        "baostock": 78
+      },
+      "summary": {
+        "blockers": [
+          "INDEPENDENCE_UNKNOWN",
+          "VOLUME_UNIT_UNVERIFIED",
+          "AMOUNT_UNIT_UNVERIFIED"
+        ],
+        "data_domain": "STOCK_DAILY",
+        "formal_use_allowed": false,
+        "missing_pairs": [],
+        "ohlc_cell_totals": {
+          "CONFLICT": 0,
+          "EXACT": 720,
+          "MISSING": 0,
+          "WITHIN_TOLERANCE": 0
+        },
+        "pair_statuses": {
+          "akshare_sina+akshare_tx": "PENDING_VERIFICATION",
+          "akshare_sina+baostock": "PENDING_VERIFICATION",
+          "akshare_tx+baostock": "PENDING_VERIFICATION"
+        },
+        "pairs_compared": 3,
+        "result_status": "PENDING_VERIFICATION",
+        "sources": [
+          "akshare_sina",
+          "akshare_tx",
+          "baostock"
+        ],
+        "subject": "CN_SZ:300124",
+        "verified_count": 0
+      }
+    }
+  },
+  "verified_count": 0,
+  "window": "2026-09-01..2026-12-25"
+}

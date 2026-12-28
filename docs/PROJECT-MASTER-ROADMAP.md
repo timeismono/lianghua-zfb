@@ -354,9 +354,12 @@ JUnit 466/0/0/0），开关全关计数不变，未部署。见 D02-C35。
 000010 上证180/000903 中证100/399673 创业板50×60 日
 720 格（87 EXACT/633 WITHIN/0 CONFLICT/0 MISSING）
 批次 PENDING 上限，指数域累计 9 对 2160 格 0 冲突；
-商品 AL/TA/BC/PS 与股票 601318/002594/300124 探针因
-PC SSH 中途断开 BLOCKED 无格数，批次 UNRESOLVED
-主体不丢弃，脚本在 PC 独立目录待恢复续跑。复用既有
-纯函数无新函数，业务库未写，Docker 必测集 466→473，
-候选 5be8b7d 已推送；PC SSH 单次探活不通（rc255），
-W1+Docker 473 NOT_RUN 待 SSH 恢复补跑。见 D02-C36。
+商品 AL/TA/BC/PS 与股票 601318/002594/300124 探针
+首跑因 PC 网络/SSH 中断 BLOCKED，同日下午续跑完成：
+商品 48 格 44 EXACT/4 CONFLICT（BC 12-25 换月时点
+差，批次 CONFLICTED，域累计 14 品种 144 格），股票
+三源 2160/2160 EXACT 批次 PENDING。复用既有纯函数
+无新函数，业务库未写，Docker 必测集 466→473，候选
+5be8b7d PC 独立 clone W1 PASS+Docker 473 PASS
+（514.30s，JUnit 473/0/0/0），开关全关计数不变，
+未部署。见 D02-C36。

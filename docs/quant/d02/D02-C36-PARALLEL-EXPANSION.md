@@ -1,4 +1,4 @@
-# C36 并行扩样串行合并报告（指数成功 / 商品·股票 BLOCKED）
+# C36 并行扩样串行合并报告（指数成功 / 商品·股票续跑完成）
 
 日期：2026-12-28。分支 feature/d02-b-c02-authoritative-calendar，
 基线 2d537d0（C35 归档，Docker 466 PASS，lineage 23），
@@ -14,15 +14,18 @@ VERIFIED 仍 0。本轮无新 seed 批准，业务库未写，只备材料。
 - **指数域成功**（VM 出口）：新主体 CSI:000010 上证180 /
   CSI:000903 中证100 / SZSE:399673 创业板50，60 日
   720 格 0 冲突，批次 PENDING 上限（§3）。
-- **商品域 BLOCKED**：主体 AL/TA/BC/PS 探针因 PC SSH
-  中途断开未完成，无格数、无结果文件，批次 UNRESOLVED。
-  脚本已在 PC 独立目录，待 SSH 恢复后续跑。
-- **股票域 BLOCKED**：主体 601318/002594/300124 同因
-  PC SSH 中途断开未完成，无格数、无结果文件，批次
-  UNRESOLVED。脚本已在 PC 独立目录，待恢复续跑。
+- **商品域首跑 BLOCKED、续跑完成**：主体 AL/TA/BC/PS
+  首跑因 PC 网络/SSH 中途断开（03:19Z–03:26Z DNS/SSL
+  EOF，仅首个官方调用成功）无格数；同日下午 PC 恢复
+  后原脚本原窗口续跑：48 格 44 EXACT / 4 CONFLICT
+  （BC 12-25 换月时点差），批次 CONFLICTED（§5）。
+- **股票域首跑 BLOCKED、续跑完成**：主体
+  601318/002594/300124 同因首跑无格数；续跑三源
+  2160/2160 EXACT，批次 PENDING_VERIFICATION（§5）。
 
-BLOCKED 两域不以 C20/C21/C31、C22/C27/C34 旧样本冒充
-本轮结果，主体缺对/缺汇总显式保留不丢弃。
+首跑 BLOCKED 结果保留在 PC 探针目录（blocked 备份
+文件），不以 C20/C21/C31、C22/C27/C34 旧样本冒充
+本轮结果。
 
 ## 2. 工程实现：复用既有纯函数（无新函数）
 
@@ -75,31 +78,60 @@ b6035303…a1907 与探针交付一致，脚本原样存档、头注释
 新浪为发布机构授权转载，一致不证独立生产，独立性
 UNKNOWN；②授权 UNVERIFIED（中证/国证书面许可未
 持有）；③修订政策 UNKNOWN；④量额单位未声明。
-商品/股票两域本轮无样本，状态 UNRESOLVED 不升级。
+商品批次 CONFLICTED（BC 换月冲突保留）、股票批次
+PENDING 上限，均不升级。
 CROSS_SOURCE_VERIFIED 维持 BLOCKED，AUTHORITATIVE_
 CALENDAR=UNKNOWN、正式研究/A03/live BLOCKED 不变，
 formal 恒 false、权重 0。谱系目录 26 不变、业务库
 23 不变，业务库未写。
 
-## 5. PC Docker 验收
+## 5. PC 验收与探针续跑（2026-12-28 下午完成）
 
-候选 5be8b7d19754a2cff46bf5df24df0188a1fed94a 已推送
-（ls-remote 核对一致，main a0da1a2 未动）。2026-12-28
-单次 SSH 探活（100.102.77.119 经 ts-proxy，key auth，
-ConnectTimeout 20s）：连接被关闭，ssh_rc=255，与商品/
-股票探针中途断开同一状态。按口径不连环重试：PC W1+
-Docker 473 验收 **NOT_RUN**，开关全关核验亦未执行
-（未触碰运行 api/业务库，无变更可核）。SSH 恢复后
-独立 clone 补跑 W1+Docker 473 并核验开关全关，本地
-stub 冒烟 7/7 不替代 Docker 证据。
+候选 5be8b7d19754a2cff46bf5df24df0188a1fed94a，PC 独立
+clone C:\Users\Public\lianghua-c36-20261228（业务 Compose
+目录未 checkout、业务库未写）。W1 entry PASS（14:10–
+14:21 HKT，selftest 34/34、static 52、preflight manifest
+12b6f9c1…），Docker 全量 **473 passed**（514.30s，JUnit
+473/0/0/0，junit_sha256 9bc981c4…，manifest 同
+12b6f9c1…，run dir 20261228142142-284514），
+D02BC02_DOCKER_POSTGRESQL_ACCEPTANCE_PASS，cleanup 已核。
+原 NOT_RUN 记录保留于归档提交 597c7b0，不回写。
+
+探针续跑（PC 出口 one-off 容器 lianghua-s023-api:latest，
+无 DB、未调用东财避让 21:10 净值批次 400/天首跑、
+间隔 ≥4s、无重试、限流未触发、available_at=
+FIRST_OBSERVED 不倒填，证据 evidence/c36/）：
+
+- 商品 AL/TA/BC/PS（06:38:38Z–06:39:38Z，16/16 OK）：
+  AL/TA/PS OHLC 各 12/12 EXACT 主体 PENDING；BC
+  12-25 官方最大持仓合约换月 BC2701→BC2702、新浪
+  主连当日旧口径，OHLC 4/4 CONFLICT（差
+  2490–3030）主体 CONFLICTED。合计 48 格 44 EXACT/
+  4 CONFLICT，批次 CONFLICTED（规则推导，见
+  evidence summary）。商品域累计 14 品种 144 格
+  140 EXACT/4 CONFLICT。
+- 股票 601318/002594/300124（06:41:31Z–06:42:07Z，
+  10/10 OK）：三源不复权 60 日，每主体 720 格、
+  合计 **2160/2160 EXACT**，批次
+  PENDING_VERIFICATION 上限，verified_count=0、
+  formal=false。
+
+验收后运行 api health 200、quant2 路由 404、23 开关
+全 false、4 白名单空；业务计数不变 funds 30915 /
+NAV 376 只 1,095,875 行 / holdings 268 / calendar
+1460 / lineage 23，alembic 0032_quant2_c09_cov。
+未部署（纯扩样+纯函数，运行代码无需同步），未手动
+跑 21:10 批次。纯探针结果归档，无新代码/测试，
+不产生新候选。
 
 ## 6. 待所有者裁决 / 后续
 
-1. 商品 AL/TA/BC/PS 与股票 601318/002594/300124
-   探针续跑（脚本在 PC 独立目录，SSH 恢复后低频续跑，
-   避让净值批次东财调用）。
+1. BC 换月口径：接受 CONFLICTED 保留，或后续以
+   合约级（非主连）对账复核 12-25；商品四所官方
+   日数据正式准入仍待裁决。
 2. 中证/国证指数数据正式准入（书面许可路径，C18
    遗留）与指数域扩至业务库逐格对账。
 3. 既有待决不变：公司行为公告原件准入、腾讯 ETF
    谱系 seed、北交所第三源、四市场 formalization、
-   0033、CSI/CNI 许可等。
+   0033、CSI/CNI 许可等。C03–C09 数据补齐继续
+   （剩余 6 大阶段中进行中）。
