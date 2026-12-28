@@ -162,3 +162,20 @@ cap_widened_for_explicit_basket/per_fund_cap_effective，历史回撤
 上限不放宽；自动配置仍严格上限。实验标注/NO_ACTION/formal
 BLOCKED/权重 0 不变。Docker 必测集 483→486。本轮未部署，
 部署需所有者批准（避让 21:10 净值批次）。
+
+验收（2026-12-28 20:43–20:57 HKT，21:10 批次前完成，未触碰
+批次/业务库）：候选 c0df86f7e398eed4040cd09d937f33fc1edaab99
+已推送；PC 全新独立 clone
+C:\Users\Public\lianghua-usability-20261228（已部署 clone
+lianghua-product-nav-20261228 未更新，避免变相部署；业务
+Compose 目录未 checkout）。W1 entry PASS（20:47:49，
+selftest 34/34、static 52、preflight manifest
+729fd8e144a7241601cd72b252a48be10f466e9695d8497370eff9131ee7bace）；
+Docker 全量 **486 passed**（321.94s，JUnit tests=486
+errors/failures/skipped=0/0/0，run dir
+20261228204751-276319，manifest 同 729fd8e1…，cleanup 完成，
+包装脚本 exit 0）。本地：product-nav 13 passed、前端
+vue-tsc+vite build PASS、quant-gate runtime PASS。
+**未部署**：运行中仍为 5f9f2b6 C 档 6 开关；部署本轮需
+所有者批准（仅 api+frontend 三文件 compose 重启、无迁移、
+开关不变、避让批次运行期）。
