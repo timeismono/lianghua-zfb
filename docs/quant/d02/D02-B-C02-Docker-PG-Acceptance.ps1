@@ -1,5 +1,5 @@
 # D02-B-C02 Docker PostgreSQL acceptance (owner PC, PS 5.1)
-# Stage: D02-B-C02 + R1 + R1-P1 + R2a + R2a-R1 + R2a-R1-P1 + R2a-R1-P2 + R2a-R1-P2.1 + R2a-R1-P2.2 + W1 PS5.1 quoting fix + R5 fund policy + C05/C07/C08 audit fix + S10 system acceptance + C06 corp-action evidence + C09 coverage-expansion planning + C10 calendar evidence intake + C11 review separation + C12 SZSE intake/SSE blocked + C13 HKEX intake/stale-lock recovery + C12 SZSE official-URL admission prep + C14 announcement_audit formal-from-snapshot fix + C17 index cross-source lineage/compare + C18 terms check/lineage seed scope + C19 ETF cross-source lineage/compare + C20 commodity cross-source lineage/compare + C21 exchange-official commodity lineage/compare + C22 exchange seed scope/industry-stock probe + C23 shenwan-stock seed scope/L2-corpaction probe + C24 corp-nav-factor seed scope/NAV second-source probe + C25 NAV no-page one-attempt exhaust + C27 stock three-source summary + C28 ETF multi-subject summary + C29 NAV second-source compare/summary + C30 index multi-subject summary + C31 commodity multi-subject summary + C32 ETF tencent-sina summary + C33 NAV enqueue deferred order + C34 stock multi-subject summary (452 prior + 7 C34 nodes = 459 nodes)
+# Stage: D02-B-C02 + R1 + R1-P1 + R2a + R2a-R1 + R2a-R1-P1 + R2a-R1-P2 + R2a-R1-P2.1 + R2a-R1-P2.2 + W1 PS5.1 quoting fix + R5 fund policy + C05/C07/C08 audit fix + S10 system acceptance + C06 corp-action evidence + C09 coverage-expansion planning + C10 calendar evidence intake + C11 review separation + C12 SZSE intake/SSE blocked + C13 HKEX intake/stale-lock recovery + C12 SZSE official-URL admission prep + C14 announcement_audit formal-from-snapshot fix + C17 index cross-source lineage/compare + C18 terms check/lineage seed scope + C19 ETF cross-source lineage/compare + C20 commodity cross-source lineage/compare + C21 exchange-official commodity lineage/compare + C22 exchange seed scope/industry-stock probe + C23 shenwan-stock seed scope/L2-corpaction probe + C24 corp-nav-factor seed scope/NAV second-source probe + C25 NAV no-page one-attempt exhaust + C27 stock three-source summary + C28 ETF multi-subject summary + C29 NAV second-source compare/summary + C30 index multi-subject summary + C31 commodity multi-subject summary + C32 ETF tencent-sina summary + C33 NAV enqueue deferred order + C34 stock multi-subject summary + C35 dividend dual-view compare/summary (459 prior + 7 C35 nodes = 466 nodes)
 # DOCKER_POSTGRESQL_GATE=BLOCKED / NOT_RUN until run on the owner PC
 # and the log is returned. Embedded pgserver does NOT substitute:
 # the test image deliberately does not install pgserver, so an
@@ -382,7 +382,7 @@ sys.exit(1 if problems else 0)
 Set-Content -Path (Join-Path $script:HelperDir "check_junit.py") `
   -Encoding ASCII -Value $checkJunitPy
 
-# Required nodes travel by FILE, never by host argv: at 459 nodes
+# Required nodes travel by FILE, never by host argv: at 466 nodes
 # the docker-run command line exceeded the Windows CreateProcess
 # limit ("filename or extension is too long", 2026-12-26 run
 # 20261226140119-949658, failure retained). The helper reads the
@@ -934,7 +934,14 @@ $script:RequiredNodes = @(
   "tests/test_quant2_c34_stock_multi_subject.py::test_c34_unresolved_subject_propagates",
   "tests/test_quant2_c34_stock_multi_subject.py::test_c34_forged_or_mismatched_summary_rejected",
   "tests/test_quant2_c34_stock_multi_subject.py::test_c34_input_contract_fail_closed",
-  "tests/test_quant2_c34_stock_multi_subject.py::test_c34_catalog_unchanged_stock_sources_seeded_prior"
+  "tests/test_quant2_c34_stock_multi_subject.py::test_c34_catalog_unchanged_stock_sources_seeded_prior",
+  "tests/test_quant2_c35_dividend_dual_view.py::test_c35_all_agree_caps_at_pending",
+  "tests/test_quant2_c35_dividend_dual_view.py::test_c35_rounding_within_tolerance_never_exact",
+  "tests/test_quant2_c35_dividend_dual_view.py::test_c35_conflict_and_record_date_conflict",
+  "tests/test_quant2_c35_dividend_dual_view.py::test_c35_blank_vs_zero_and_missing_event_unresolved",
+  "tests/test_quant2_c35_dividend_dual_view.py::test_c35_batch_missing_subject_not_dropped",
+  "tests/test_quant2_c35_dividend_dual_view.py::test_c35_input_contract_fail_closed",
+  "tests/test_quant2_c35_dividend_dual_view.py::test_c35_catalog_unchanged_dividend_pair_registered"
 )
 $script:NodesFile = Join-Path $script:HelperDir "required_nodes.txt"
 Set-Content -Path $script:NodesFile -Encoding ASCII `
@@ -1481,7 +1488,7 @@ try {
     -SimpleMatch "D02BC01_PG_TEST_URL"
   Assert-True ($null -ne $hitC01) `
     "C01 test file reads D02BC01_PG_TEST_URL"
-  Assert-True (@($script:RequiredNodes).Count -eq 459) "exactly 459 required D02-B-C02 nodes (452 prior + 7 C34 stock multi-subject summary)"
+  Assert-True (@($script:RequiredNodes).Count -eq 466) "exactly 466 required D02-B-C02 nodes (459 prior + 7 C35 dividend dual-view compare/summary)"
   $dockerVer = Invoke-Native "docker version" "docker" @(
     "version", "--format", "{{.Server.Version}}")
   $script:DockerOk = $true

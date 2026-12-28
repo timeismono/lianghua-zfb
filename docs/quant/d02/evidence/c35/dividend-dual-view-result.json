@@ -1,0 +1,466 @@
+{
+ "stage": "C35",
+ "egress": "PC",
+ "protocol": "AKShare low-frequency interval>=4s, no retry, rate-limit stops all, no bypass; available_at FIRST_OBSERVED",
+ "calls": [
+  {
+   "name": "cninfo_000001",
+   "observed_at": "2026-12-28T02:49:23.486965+00:00",
+   "status": "OK",
+   "rows": 29,
+   "columns": [
+    "实施方案公告日期",
+    "分红类型",
+    "送股比例",
+    "转增比例",
+    "派息比例",
+    "股权登记日",
+    "除权日",
+    "派息日",
+    "股份到账日",
+    "实施方案分红说明",
+    "报告时间"
+   ],
+   "csv_sha256": "6ff71dbee393f82ddcb1c4e7e4d1c87da9d95ef11c375d686989050e258866dd"
+  },
+  {
+   "name": "sina_000001",
+   "observed_at": "2026-12-28T02:49:27.487239+00:00",
+   "status": "OK",
+   "rows": 38,
+   "columns": [
+    "公告日期",
+    "送股",
+    "转增",
+    "派息",
+    "进度",
+    "除权除息日",
+    "股权登记日",
+    "红股上市日"
+   ],
+   "csv_sha256": "a60a4d7286b671218a83c5b3db1816b9e923a2da9e28164da890cad81923f922"
+  },
+  {
+   "name": "cninfo_300750",
+   "observed_at": "2026-12-28T02:49:31.487430+00:00",
+   "status": "OK",
+   "rows": 13,
+   "columns": [
+    "实施方案公告日期",
+    "分红类型",
+    "送股比例",
+    "转增比例",
+    "派息比例",
+    "股权登记日",
+    "除权日",
+    "派息日",
+    "股份到账日",
+    "实施方案分红说明",
+    "报告时间"
+   ],
+   "csv_sha256": "aba3a8247b7b47093a8aa7a847892cf41ef81a508d77ee919922f67e309d196c"
+  },
+  {
+   "name": "sina_300750",
+   "observed_at": "2026-12-28T02:49:35.487652+00:00",
+   "status": "OK",
+   "rows": 13,
+   "columns": [
+    "公告日期",
+    "送股",
+    "转增",
+    "派息",
+    "进度",
+    "除权除息日",
+    "股权登记日",
+    "红股上市日"
+   ],
+   "csv_sha256": "a248373bdcabf2661a0dd22cb2d8daeba1de48c8b9e12e325ad1741e1e5007bf"
+  },
+  {
+   "name": "cninfo_600519",
+   "observed_at": "2026-12-28T02:49:39.487950+00:00",
+   "status": "OK",
+   "rows": 31,
+   "columns": [
+    "实施方案公告日期",
+    "分红类型",
+    "送股比例",
+    "转增比例",
+    "派息比例",
+    "股权登记日",
+    "除权日",
+    "派息日",
+    "股份到账日",
+    "实施方案分红说明",
+    "报告时间"
+   ],
+   "csv_sha256": "1c71db63882431ec8a8f67198242efc9fcb8874978798bf7f432312621e3cfae"
+  },
+  {
+   "name": "sina_600519",
+   "observed_at": "2026-12-28T02:49:43.488298+00:00",
+   "status": "OK",
+   "rows": 32,
+   "columns": [
+    "公告日期",
+    "送股",
+    "转增",
+    "派息",
+    "进度",
+    "除权除息日",
+    "股权登记日",
+    "红股上市日"
+   ],
+   "csv_sha256": "0b642829191ff4981869647b3a5df8fd65c816853f0ff629ad5d9e8cccc3ff4b"
+  }
+ ],
+ "subjects": {
+  "CN_SZ:000001": {
+   "cninfo_events": 29,
+   "sina_events": 30,
+   "sina_non_implemented_rows": 8,
+   "cninfo_same_ex_date_extra_rows": 0,
+   "sina_same_ex_date_extra_rows": 0,
+   "window_2015": {
+    "since": "2015-01-01",
+    "events_union": 15,
+    "common": 15,
+    "missing_left": [],
+    "missing_right": [],
+    "fields": {
+     "cash_per_10": {
+      "counts": {
+       "EXACT": 15,
+       "WITHIN_TOLERANCE": 0,
+       "CONFLICT": 0,
+       "MISSING": 0
+      },
+      "conflicts": []
+     },
+     "bonus_per_10": {
+      "counts": {
+       "EXACT": 0,
+       "WITHIN_TOLERANCE": 0,
+       "CONFLICT": 0,
+       "MISSING": 15
+      },
+      "conflicts": []
+     },
+     "capitalization_per_10": {
+      "counts": {
+       "EXACT": 2,
+       "WITHIN_TOLERANCE": 0,
+       "CONFLICT": 0,
+       "MISSING": 13
+      },
+      "conflicts": []
+     },
+     "record_date": {
+      "counts": {
+       "EXACT": 15,
+       "WITHIN_TOLERANCE": 0,
+       "CONFLICT": 0,
+       "MISSING": 0
+      },
+      "conflicts": []
+     }
+    },
+    "result_status": "UNRESOLVED",
+    "verified_count": 0,
+    "formal_use_allowed": false
+   },
+   "all_history": {
+    "since": "1900-01-01",
+    "events_union": 32,
+    "common": 27,
+    "missing_left": [
+     "1991-04-03",
+     "1991-08-17",
+     "2007-06-18"
+    ],
+    "missing_right": [
+     "1992-03-23",
+     "2007-06-20"
+    ],
+    "fields": {
+     "cash_per_10": {
+      "counts": {
+       "EXACT": 27,
+       "WITHIN_TOLERANCE": 0,
+       "CONFLICT": 0,
+       "MISSING": 5
+      },
+      "conflicts": []
+     },
+     "bonus_per_10": {
+      "counts": {
+       "EXACT": 8,
+       "WITHIN_TOLERANCE": 0,
+       "CONFLICT": 0,
+       "MISSING": 24
+      },
+      "conflicts": []
+     },
+     "capitalization_per_10": {
+      "counts": {
+       "EXACT": 8,
+       "WITHIN_TOLERANCE": 0,
+       "CONFLICT": 0,
+       "MISSING": 24
+      },
+      "conflicts": []
+     },
+     "record_date": {
+      "counts": {
+       "EXACT": 27,
+       "WITHIN_TOLERANCE": 0,
+       "CONFLICT": 0,
+       "MISSING": 5
+      },
+      "conflicts": []
+     }
+    },
+    "result_status": "UNRESOLVED",
+    "verified_count": 0,
+    "formal_use_allowed": false
+   }
+  },
+  "CN_SZ:300750": {
+   "cninfo_events": 11,
+   "sina_events": 11,
+   "sina_non_implemented_rows": 2,
+   "cninfo_same_ex_date_extra_rows": 2,
+   "sina_same_ex_date_extra_rows": 0,
+   "window_2015": {
+    "since": "2015-01-01",
+    "events_union": 11,
+    "common": 11,
+    "missing_left": [],
+    "missing_right": [],
+    "fields": {
+     "cash_per_10": {
+      "counts": {
+       "EXACT": 8,
+       "WITHIN_TOLERANCE": 1,
+       "CONFLICT": 2,
+       "MISSING": 0
+      },
+      "conflicts": [
+       {
+        "ex_date": "2024-04-30",
+        "left": "50.28",
+        "right": "20.11"
+       },
+       {
+        "ex_date": "2026-04-22",
+        "left": "69.57",
+        "right": "21.78"
+       }
+      ]
+     },
+     "bonus_per_10": {
+      "counts": {
+       "EXACT": 0,
+       "WITHIN_TOLERANCE": 0,
+       "CONFLICT": 0,
+       "MISSING": 11
+      },
+      "conflicts": []
+     },
+     "capitalization_per_10": {
+      "counts": {
+       "EXACT": 1,
+       "WITHIN_TOLERANCE": 0,
+       "CONFLICT": 0,
+       "MISSING": 10
+      },
+      "conflicts": []
+     },
+     "record_date": {
+      "counts": {
+       "EXACT": 11,
+       "WITHIN_TOLERANCE": 0,
+       "CONFLICT": 0,
+       "MISSING": 0
+      },
+      "conflicts": []
+     }
+    },
+    "result_status": "CONFLICTED",
+    "verified_count": 0,
+    "formal_use_allowed": false
+   },
+   "all_history": {
+    "since": "1900-01-01",
+    "events_union": 11,
+    "common": 11,
+    "missing_left": [],
+    "missing_right": [],
+    "fields": {
+     "cash_per_10": {
+      "counts": {
+       "EXACT": 8,
+       "WITHIN_TOLERANCE": 1,
+       "CONFLICT": 2,
+       "MISSING": 0
+      },
+      "conflicts": [
+       {
+        "ex_date": "2024-04-30",
+        "left": "50.28",
+        "right": "20.11"
+       },
+       {
+        "ex_date": "2026-04-22",
+        "left": "69.57",
+        "right": "21.78"
+       }
+      ]
+     },
+     "bonus_per_10": {
+      "counts": {
+       "EXACT": 0,
+       "WITHIN_TOLERANCE": 0,
+       "CONFLICT": 0,
+       "MISSING": 11
+      },
+      "conflicts": []
+     },
+     "capitalization_per_10": {
+      "counts": {
+       "EXACT": 1,
+       "WITHIN_TOLERANCE": 0,
+       "CONFLICT": 0,
+       "MISSING": 10
+      },
+      "conflicts": []
+     },
+     "record_date": {
+      "counts": {
+       "EXACT": 11,
+       "WITHIN_TOLERANCE": 0,
+       "CONFLICT": 0,
+       "MISSING": 0
+      },
+      "conflicts": []
+     }
+    },
+    "result_status": "CONFLICTED",
+    "verified_count": 0,
+    "formal_use_allowed": false
+   }
+  },
+  "CN_SH:600519": {
+   "cninfo_events": 30,
+   "sina_events": 31,
+   "sina_non_implemented_rows": 0,
+   "cninfo_same_ex_date_extra_rows": 1,
+   "sina_same_ex_date_extra_rows": 1,
+   "window_2015": {
+    "since": "2015-01-01",
+    "events_union": 17,
+    "common": 16,
+    "missing_left": [
+     "2026-12-18"
+    ],
+    "missing_right": [],
+    "fields": {
+     "cash_per_10": {
+      "counts": {
+       "EXACT": 15,
+       "WITHIN_TOLERANCE": 1,
+       "CONFLICT": 0,
+       "MISSING": 1
+      },
+      "conflicts": []
+     },
+     "bonus_per_10": {
+      "counts": {
+       "EXACT": 1,
+       "WITHIN_TOLERANCE": 0,
+       "CONFLICT": 0,
+       "MISSING": 16
+      },
+      "conflicts": []
+     },
+     "capitalization_per_10": {
+      "counts": {
+       "EXACT": 0,
+       "WITHIN_TOLERANCE": 0,
+       "CONFLICT": 0,
+       "MISSING": 17
+      },
+      "conflicts": []
+     },
+     "record_date": {
+      "counts": {
+       "EXACT": 16,
+       "WITHIN_TOLERANCE": 0,
+       "CONFLICT": 0,
+       "MISSING": 1
+      },
+      "conflicts": []
+     }
+    },
+    "result_status": "UNRESOLVED",
+    "verified_count": 0,
+    "formal_use_allowed": false
+   },
+   "all_history": {
+    "since": "1900-01-01",
+    "events_union": 31,
+    "common": 30,
+    "missing_left": [
+     "2026-12-18"
+    ],
+    "missing_right": [],
+    "fields": {
+     "cash_per_10": {
+      "counts": {
+       "EXACT": 29,
+       "WITHIN_TOLERANCE": 1,
+       "CONFLICT": 0,
+       "MISSING": 1
+      },
+      "conflicts": []
+     },
+     "bonus_per_10": {
+      "counts": {
+       "EXACT": 4,
+       "WITHIN_TOLERANCE": 0,
+       "CONFLICT": 0,
+       "MISSING": 27
+      },
+      "conflicts": []
+     },
+     "capitalization_per_10": {
+      "counts": {
+       "EXACT": 4,
+       "WITHIN_TOLERANCE": 0,
+       "CONFLICT": 0,
+       "MISSING": 27
+      },
+      "conflicts": []
+     },
+     "record_date": {
+      "counts": {
+       "EXACT": 30,
+       "WITHIN_TOLERANCE": 0,
+       "CONFLICT": 0,
+       "MISSING": 1
+      },
+      "conflicts": []
+     }
+    },
+    "result_status": "UNRESOLVED",
+    "verified_count": 0,
+    "formal_use_allowed": false
+   }
+  }
+ },
+ "akshare_version": "1.20.81",
+ "started_at": "2026-12-28T02:49:23.486935+00:00",
+ "batch_window_2015_status": "CONFLICTED",
+ "finished_at": "2026-12-28T02:49:43.758381+00:00"
+}

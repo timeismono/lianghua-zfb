@@ -335,3 +335,14 @@ PENDING、bj920819 北交所新浪-腾讯 240/240 EXACT 但 Baostock
 业务库未写，Docker 必测集 452→459，候选 39814fc PC
 W1+Docker 459 PASS（843.03s，JUnit 459/0/0/0），开关全关
 计数不变，未部署。见 D02-C34。
+
+## 19. C35 公司行为分红双视图扩样（2026-12-28）
+
+分红对账纯函数 compare_dividend_sample + 批次汇总（注册对
+巨潮二级视图 vs 新浪、空白 vs 零记 MISSING 不推断、伪造
+VERIFIED 拒绝），补齐公司行为域纯样本对账缺口。探针
+000001/300750/600519 2015+ 现金 43 格（38 EXACT/2 WITHIN/
+2 CONFLICT/1 MISSING）、登记日 42 EXACT/1 MISSING；300750
+特别分红聚合粒度差冲突保留、600519 巨潮滞后缺 2026-12-18，
+批次 CONFLICTED 不升级。业务库未写，Docker 必测集
+459→466。见 D02-C35。

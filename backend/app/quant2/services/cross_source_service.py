@@ -2595,6 +2595,238 @@ def summarize_nav_multi_fund_sample(expected_subjects,
             "verified_count": 0, "formal_use_allowed": False}
 
 
+# --- C35 dividend dual-view comparison (pure, no DB) -----------------------
+# Until C35 the cninfo-vs-sina dividend reconciliation lived only as
+# row counts in probe summaries (C23: 600519 cninfo 31 rows vs sina
+# 32 rows, never cell-compared). Registered pair only:
+# akshare_cninfo_dividend (cninfo secondary view, NOT the official
+# announcement original) vs akshare_sina_dividend (sina view,
+# announcement stage undeclared). eastmoney fhps stays out (rate-
+# limit history, collection not wired). Key is ex_date; cash/bonus/
+# capitalization are per-10-shares as both views report them. A
+# present-but-blank ratio (cninfo NaN where sina prints explicit 0)
+# is MISSING, never inferred as zero: blank-vs-zero semantics are
+# undeclared. Agreement caps at PENDING_VERIFICATION; announcement
+# originals remain missing, so this never grants VERIFIED.
+DIVIDEND_FIELDS = ("cash_per_10", "bonus_per_10",
+                   "capitalization_per_10")
+# dividend-cash-per-share-v2 rounding bound 0.0001/share = 0.001/10.
+DIVIDEND_CASH_TOLERANCE_PER_10 = Decimal("0.001")
+DIVIDEND_RATIO_TOLERANCE_PER_10 = Decimal("0.0001")
+DIVIDEND_SOURCES = ("akshare_cninfo_dividend",
+                    "akshare_sina_dividend")
+
+
+def _dividend_rows_by_ex_date(rows, side):
+    out = {}
+    for r in rows:
+        raw = r.get("ex_date") if isinstance(r, dict) else None
+        if raw is None:
+            raise ValueError(f"{side} row missing ex_date")
+        d = raw if isinstance(raw, date) else date.fromisoformat(
+            str(raw)[:10])
+        if d in out:
+            raise ValueError(f"{side} duplicate ex_date {d}")
+        for f in DIVIDEND_FIELDS:
+            if r.get(f) is not None:
+                v = _finite(r.get(f))
+                if v is None or v < 0:
+                    raise ValueError(
+                        f"{side} {f} on {d} must be a non-negative "
+                        f"finite per-10 value, got {r.get(f)!r}")
+        rec = r.get("record_date")
+        if rec is not None and not isinstance(rec, date):
+            date.fromisoformat(str(rec)[:10])
+        out[d] = r
+    return out
+
+
+def compare_dividend_sample(left_rows, right_rows, *,
+                            left_source, right_source,
+                            independence_status="UNKNOWN") -> dict:
+    """Pure cninfo-vs-sina dividend comparison of one stock (C35).
+
+    Rows are dicts with ex_date + cash_per_10 / bonus_per_10 /
+    capitalization_per_10 (+ optional record_date). Per field per
+    union ex_date: EXACT (diff == 0 only), WITHIN_TOLERANCE
+    (cash <= 0.001 per 10 shares, the evidenced rounding bound;
+    ratios <= 0.0001 per 10), CONFLICT, MISSING (event or value
+    absent/blank on one side -- blank is never read as zero).
+    record_date is compared as a date cell (EXACT/CONFLICT/
+    MISSING). Any CONFLICT -> CONFLICTED; any MISSING or no
+    events -> UNRESOLVED; otherwise PENDING_VERIFICATION.
+    Never VERIFIED, formal_use_allowed always False.
+    """
+    if (left_source, right_source) != DIVIDEND_SOURCES:
+        raise ValueError(
+            "dividend pair must be akshare_cninfo_dividend vs "
+            "akshare_sina_dividend (registered pair only)")
+    left = _dividend_rows_by_ex_date(left_rows, "left")
+    right = _dividend_rows_by_ex_date(right_rows, "right")
+    dates = sorted(set(left) | set(right))
+    tolerances = {"cash_per_10": DIVIDEND_CASH_TOLERANCE_PER_10,
+                  "bonus_per_10": DIVIDEND_RATIO_TOLERANCE_PER_10,
+                  "capitalization_per_10":
+                      DIVIDEND_RATIO_TOLERANCE_PER_10}
+    fields = {}
+    for f in DIVIDEND_FIELDS:
+        counts = {"EXACT": 0, "WITHIN_TOLERANCE": 0,
+                  "CONFLICT": 0, "MISSING": 0}
+        max_diff = None
+        conflict_dates, missing_dates = [], []
+        for d in dates:
+            lv = _finite(left[d].get(f)) if d in left else None
+            rv = _finite(right[d].get(f)) if d in right else None
+            verdict, diff = _field_verdict(
+                lv, rv, tolerance_abs=tolerances[f])
+            counts[verdict] += 1
+            if diff is not None and (max_diff is None
+                                     or diff > max_diff):
+                max_diff = diff
+            if verdict == "CONFLICT":
+                conflict_dates.append(d.isoformat())
+            if verdict == "MISSING":
+                missing_dates.append(d.isoformat())
+        fields[f] = {"counts": counts,
+                     "max_abs_diff": _s(max_diff),
+                     "conflict_dates": conflict_dates,
+                     "missing_dates": missing_dates}
+    rec_counts = {"EXACT": 0, "WITHIN_TOLERANCE": 0,
+                  "CONFLICT": 0, "MISSING": 0}
+    for d in dates:
+        def _rec(side_rows):
+            if d not in side_rows:
+                return None
+            v = side_rows[d].get("record_date")
+            if v is None:
+                return None
+            return v if isinstance(v, date) else \
+                date.fromisoformat(str(v)[:10])
+        lv, rv = _rec(left), _rec(right)
+        if lv is None or rv is None:
+            rec_counts["MISSING"] += 1
+        elif lv == rv:
+            rec_counts["EXACT"] += 1
+        else:
+            rec_counts["CONFLICT"] += 1
+    fields["record_date"] = {"counts": rec_counts,
+                             "max_abs_diff": None,
+                             "conflict_dates": [],
+                             "missing_dates": []}
+    blockers = []
+    if independence_status != "INDEPENDENT_EVIDENCED":
+        blockers.append("INDEPENDENCE_UNKNOWN")
+    blockers += ["AUTHORIZATION_UNVERIFIED",
+                 "REVISION_POLICY_UNKNOWN",
+                 "ANNOUNCEMENT_ORIGINAL_MISSING"]
+    all_fields = DIVIDEND_FIELDS + ("record_date",)
+    if any(fields[f]["counts"]["CONFLICT"] for f in all_fields):
+        result = "CONFLICTED"
+    elif not dates or any(fields[f]["counts"]["MISSING"]
+                          for f in all_fields):
+        result = "UNRESOLVED"
+    else:
+        result = "PENDING_VERIFICATION"
+    return {"left_source": left_source,
+            "right_source": right_source,
+            "data_domain": "CORPORATE_ACTION",
+            "scope": "DIVIDEND_ONLY",
+            "independence_status": independence_status,
+            "ex_dates": [d.isoformat() for d in dates],
+            "common_ex_dates": [d.isoformat() for d in dates
+                                if d in left and d in right],
+            "missing_left_ex_dates": [d.isoformat() for d in dates
+                                      if d not in left],
+            "missing_right_ex_dates": [d.isoformat() for d in dates
+                                       if d not in right],
+            "fields": fields, "blockers": blockers,
+            "result_status": result, "verified_count": 0,
+            "formal_use_allowed": False}
+
+
+def summarize_dividend_multi_subject_sample(expected_subjects,
+                                            subject_pairs) -> dict:
+    """Aggregate per-stock dividend pair comparisons (C35).
+
+    Subjects are CN_SH:/CN_SZ: 6-digit codes. A subject mapped to
+    None / absent (a view BLOCKED) is never dropped: any
+    CONFLICTED -> CONFLICTED; any missing/UNRESOLVED ->
+    UNRESOLVED; all PENDING -> PENDING_VERIFICATION ceiling.
+    Forged VERIFIED/formal inputs fail closed with ValueError.
+    """
+    import re as _re
+    subjects = list(expected_subjects or [])
+    if not subjects or len(set(subjects)) != len(subjects) or \
+            not all(isinstance(s, str) and _re.fullmatch(
+                r"CN_(SH|SZ):\d{6}", s) for s in subjects):
+        raise ValueError("expected_subjects must be distinct "
+                         "CN_SH:/CN_SZ: 6-digit subjects")
+    if not isinstance(subject_pairs, dict):
+        raise ValueError("subject_pairs must be a dict")
+    unexpected = sorted(set(subject_pairs) - set(subjects))
+    if unexpected:
+        raise ValueError(f"unexpected subjects {unexpected}")
+    seen = {}
+    for subject in subjects:
+        pair = subject_pairs.get(subject)
+        if pair is None:
+            continue
+        if not isinstance(pair, dict):
+            raise ValueError("pair results must be dicts or None")
+        if pair.get("data_domain") != "CORPORATE_ACTION":
+            raise ValueError("pair data_domain must be "
+                             "CORPORATE_ACTION")
+        if (pair.get("left_source"),
+                pair.get("right_source")) != DIVIDEND_SOURCES:
+            raise ValueError("pair sources must be the registered "
+                             "cninfo-vs-sina dividend pair")
+        status = pair.get("result_status")
+        if status not in ("PENDING_VERIFICATION", "CONFLICTED",
+                          "UNRESOLVED"):
+            raise ValueError(f"unknown result_status {status!r}; "
+                             "pure comparisons never emit VERIFIED")
+        if pair.get("verified_count") != 0 or \
+                pair.get("formal_use_allowed") is not False:
+            raise ValueError("pair result claims verified/formal; "
+                             "refusing to aggregate")
+        seen[subject] = pair
+    missing_subjects = [s for s in subjects if s not in seen]
+    blockers = []
+    for pair in seen.values():
+        for b in pair.get("blockers") or []:
+            if b not in blockers:
+                blockers.append(b)
+    if missing_subjects:
+        blockers.append("SUBJECT_PAIR_MISSING")
+    statuses = [p["result_status"] for p in seen.values()]
+    if "CONFLICTED" in statuses:
+        result = "CONFLICTED"
+    elif missing_subjects or "UNRESOLVED" in statuses or \
+            not statuses:
+        result = "UNRESOLVED"
+    else:
+        result = "PENDING_VERIFICATION"
+    totals = {k: 0 for k in ("EXACT", "WITHIN_TOLERANCE",
+                             "CONFLICT", "MISSING")}
+    for pair in seen.values():
+        for f in DIVIDEND_FIELDS + ("record_date",):
+            counts = (pair.get("fields") or {}).get(f, {}) \
+                .get("counts") or {}
+            for k in totals:
+                totals[k] += int(counts.get(k) or 0)
+    return {"data_domain": "CORPORATE_ACTION",
+            "subjects": subjects,
+            "subjects_compared": len(seen),
+            "missing_subjects": missing_subjects,
+            "subject_statuses": {
+                s: (seen[s]["result_status"] if s in seen
+                    else "MISSING_PAIR") for s in subjects},
+            "dividend_cell_totals": totals,
+            "blockers": blockers,
+            "result_status": result,
+            "verified_count": 0, "formal_use_allowed": False}
+
+
 # --- 3. complete bound-record manifest (D02-B05-R2) ---------------------------
 #
 # Every record that participated in a comparison is bound explicitly:
