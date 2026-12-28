@@ -2123,6 +2123,122 @@ def summarize_stock_three_source_sample(subject, pair_results,
             "verified_count": 0, "formal_use_allowed": False}
 
 
+def summarize_stock_multi_subject_sample(expected_subjects,
+                                         subject_summaries,
+                                         *, expected_sources) -> dict:
+    """Aggregate per-subject stock three-source summaries (C34).
+
+    ``subject_summaries`` maps each expected subject
+    (``CN_SH:688981`` / ``CN_BJ:920819`` form) to its
+    summarize_stock_three_source_sample output for exactly
+    ``expected_sources`` (3 distinct sources), or None / absent
+    when a source was BLOCKED for that subject. The batch
+    summary is deliberately weaker than its inputs: any subject
+    CONFLICTED -> CONFLICTED; any subject missing/unresolved ->
+    UNRESOLVED (a BLOCKED subject, e.g. a board a source does
+    not cover, is never silently dropped so the survivors can
+    claim batch agreement); all subjects PENDING_VERIFICATION
+    -> PENDING_VERIFICATION. No input state -- including a
+    forged VERIFIED subject summary, a summary whose subject
+    or source set does not match its key / expected_sources,
+    or a PENDING summary with missing pairs -- can raise the
+    summary above PENDING_VERIFICATION: verified_count is
+    always 0 and formal_use_allowed always False. Malformed
+    input fails closed with ValueError.
+    """
+    import re as _re
+    subjects = list(expected_subjects or [])
+    if not subjects or len(set(subjects)) != len(subjects) or \
+            not all(isinstance(s, str) and
+                    _re.fullmatch(r"CN_(SH|SZ|BJ):\d{6}", s)
+                    for s in subjects):
+        raise ValueError("expected_subjects must be distinct "
+                         "CN_SH:/CN_SZ:/CN_BJ: 6-digit subject ids")
+    sources = list(expected_sources or [])
+    if len(sources) != 3 or len(set(sources)) != 3 or \
+            not all(isinstance(s, str) and s for s in sources):
+        raise ValueError("expected_sources must be 3 distinct "
+                         "non-empty source ids")
+    if not isinstance(subject_summaries, dict):
+        raise ValueError("subject_summaries must be a dict "
+                         "subject -> summary or None")
+    unexpected = sorted(set(subject_summaries) - set(subjects))
+    if unexpected:
+        raise ValueError(f"unexpected subjects {unexpected}")
+    seen = {}
+    for subject in subjects:
+        summary = subject_summaries.get(subject)
+        if summary is None:
+            continue
+        if not isinstance(summary, dict):
+            raise ValueError("subject summaries must be dicts "
+                             "or None")
+        if summary.get("data_domain") != "STOCK_DAILY":
+            raise ValueError("subject summary data_domain must "
+                             "be STOCK_DAILY")
+        if summary.get("subject") != subject:
+            raise ValueError(
+                f"subject summary for {subject} names "
+                f"{summary.get('subject')!r}; refusing to "
+                "aggregate a mismatched subject")
+        if sorted(summary.get("sources") or []) != sorted(sources):
+            raise ValueError(
+                f"subject summary sources for {subject} must be "
+                f"exactly {sorted(sources)}")
+        status = summary.get("result_status")
+        if status not in ("PENDING_VERIFICATION", "CONFLICTED",
+                          "UNRESOLVED"):
+            raise ValueError(f"unknown result_status {status!r}; "
+                             "pure comparisons never emit VERIFIED")
+        if summary.get("verified_count") != 0 or \
+                summary.get("formal_use_allowed") is not False:
+            raise ValueError("subject summary claims "
+                             "verified/formal; refusing to "
+                             "aggregate")
+        if status == "PENDING_VERIFICATION" and (
+                summary.get("missing_pairs") or
+                summary.get("pairs_compared") != 3):
+            raise ValueError(
+                f"PENDING summary for {subject} has missing "
+                "pairs or pairs_compared != 3; inconsistent "
+                "summary refused")
+        seen[subject] = summary
+    missing_subjects = [s for s in subjects if s not in seen]
+    blockers = []
+    for summary in seen.values():
+        for b in summary.get("blockers") or []:
+            if b not in blockers:
+                blockers.append(b)
+    if missing_subjects:
+        blockers.append("SUBJECT_SUMMARY_MISSING")
+    statuses = [s["result_status"] for s in seen.values()]
+    if "CONFLICTED" in statuses:
+        result = "CONFLICTED"
+    elif missing_subjects or "UNRESOLVED" in statuses or \
+            not statuses:
+        result = "UNRESOLVED"
+    else:
+        result = "PENDING_VERIFICATION"
+    totals = {k: 0 for k in ("EXACT", "WITHIN_TOLERANCE",
+                             "CONFLICT", "MISSING")}
+    for summary in seen.values():
+        counts = summary.get("ohlc_cell_totals") or {}
+        for k in totals:
+            totals[k] += int(counts.get(k) or 0)
+    return {"data_domain": "STOCK_DAILY",
+            "subjects": subjects,
+            "subjects_compared": len(seen),
+            "missing_subjects": missing_subjects,
+            "subject_statuses": {
+                s: (seen[s]["result_status"] if s in seen
+                    else "MISSING_SUMMARY") for s in subjects},
+            "sources": sources,
+            "ohlc_cell_totals": totals,
+            "blockers": blockers,
+            "result_status": result,
+            "verified_count": 0, "formal_use_allowed": False}
+
+
 # --- C28 ETF multi-subject sample summary (pure, no DB) --------------------
 ETF_PAIR_SOURCES = frozenset(("akshare_em_etf", "akshare_sina_etf"))
 # C32: tencent ETF daily (stock_zh_a_hist_tx) vs sina. The

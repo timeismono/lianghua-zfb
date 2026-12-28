@@ -324,3 +324,12 @@ P1 最前不变；不排除，已耗尽/停闩/200 上限/开关不变。纯函�
 is_deferred_enqueue/order_enqueue_candidates，cmd_enqueue 返回
 selected_deferred 等构成字段，remaining_unqueued 口径不变。
 Docker 必测集 445→452，候选 6548f44 PC W1+Docker 452 PASS 并开关全关部署（override 改指 C33 clone、挂载 runner 同步 6bf8e68c、db 未动、今晚 21:10 新序续填预估新段 161 只 deferred 0）。见 D02-C33。
+
+## 18. C34 股票新层扩样（2026-12-28）
+
+股票多主体批次汇总纯函数 summarize_stock_multi_subject_sample
+（主体/源集绑定、缺口主体不丢弃、伪造 VERIFIED 拒绝），补齐
+股票域批次汇总缺口。探针 sh688981 科创板三源 720/720 EXACT
+PENDING、bj920819 北交所新浪-腾讯 240/240 EXACT 但 Baostock
+0 行空覆盖，主体/批次 UNRESOLVED（960 格全等不升级）。
+业务库未写，Docker 必测集 452→459。见 D02-C34。
