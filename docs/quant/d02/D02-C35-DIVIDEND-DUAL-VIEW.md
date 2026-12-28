@@ -68,10 +68,19 @@ available_at=FIRST_OBSERVED 不倒填。公司行为现况：双视图
 现金/登记日高一致但 300750 聚合粒度冲突 + 600519 巨潮
 滞后 + 送转空白语义未声明 + 公告原件缺失，formal false。
 
-## 4. PC 验收
+## 4. PC 验收（2026-12-28 上午完成）
 
-待候选推送后独立 clone W1+Docker 466 执行，结果归档补记
-（避业务 Compose 目录，不写业务库，避让 21:10 批次）。
+候选 b9d29de0d56924f8a59d80217eb0d85cddc486cb，PC 独立
+clone C:\Users\Public\lianghua-c35-20261228（业务 Compose
+目录未 checkout、业务库未写）。W1 entry PASS（preflight
+manifest 66abc91f…），Docker 全量 **466 passed**
+（448.59s，JUnit 466/0/0/0，junit_sha256 3501c96b…，
+manifest 同 66abc91f…，run dir 20261228105801-901494），
+D02BC02_DOCKER_POSTGRESQL_ACCEPTANCE_PASS。验收后运行
+api 23 开关全 false、4 白名单空、health 200、quant2 404；
+业务计数不变 funds 30915 / NAV 376 只 1,095,875 行 /
+holdings 268 / calendar 1460 / lineage 23。未部署（纯
+扩样+纯函数），未手动跑 21:10 批次。
 
 ## 5. 门禁与下一步决策
 
