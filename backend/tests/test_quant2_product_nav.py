@@ -797,6 +797,17 @@ def test_product_nav_audit_regressions(client, on, db_session_factory):
     assert "666666" not in [p["fund_code"]
                             for p in body["positions"]]
     assert "666666" in body["not_selected_fund_codes"]
+    # Basket funds excluded for no-NAV / thin samples are named
+    # with reasons, never silently dropped.
+    r = client.post("/api/v1/quant2/product/nav/allocation", json={
+        "amount": "50000", "risk_profile": "aggressive",
+        "max_funds": 3, "min_samples": 60, "max_stale_days": 3650,
+        "fund_codes": ["110011", "000001", "999999"]},
+        headers=_csrf(client))
+    excluded = {e["fund_code"]: e["reason"] for e in
+                r.json()["accounting"]["excluded_requested"]}
+    assert excluded == {"000001": "below_min_samples",
+                        "999999": "no_stored_nav"}
 
 
 def test_product_nav_pool_cache_invalidation(

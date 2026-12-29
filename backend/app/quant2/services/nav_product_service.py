@@ -401,7 +401,8 @@ def _pool(db: Session, *, category: str = "", q: str = "",
     funds = db.scalars(select(Quant2Fund)).all()
     accounting = {"total_funds": len(funds), "no_nav": 0,
                   "below_min_samples": 0, "filtered_out": 0,
-                  "missing_requested_codes": []}
+                  "missing_requested_codes": [],
+                  "excluded_requested": []}
     wanted = set(fund_codes) if fund_codes else None
     # Scoring basis is the whole eligible pool (has NAV, meets
     # min_samples), never the narrowed view: searching one fund
@@ -415,10 +416,20 @@ def _pool(db: Session, *, category: str = "", q: str = "",
         if a is None or a["count"] == 0:
             if in_scope:
                 accounting["no_nav"] += 1
+                if wanted is not None:
+                    accounting["excluded_requested"].append(
+                        {"fund_code": fund.code,
+                         "reason": "no_stored_nav"})
             continue
         if a["count"] - 1 < min_samples:
             if in_scope:
                 accounting["below_min_samples"] += 1
+                if wanted is not None:
+                    accounting["excluded_requested"].append(
+                        {"fund_code": fund.code,
+                         "reason": "below_min_samples",
+                         "samples": a["count"] - 1,
+                         "min_samples": min_samples})
             continue
         eligible.append(fund)
     if wanted is not None:

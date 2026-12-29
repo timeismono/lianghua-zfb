@@ -210,7 +210,14 @@ const basketMessage = ref('')
 const allocResult = ref<any>(null)
 const simResult = ref<any>(null)
 function inBasket(code: string) { return basket.value.some(f => f.fund_code === code) }
+function invalidateBasketResults() {
+  // Basket changed: previous allocation/simulation results no
+  // longer describe this basket and must not linger as current.
+  allocResult.value = null; simResult.value = null
+}
+function clearBasket() { basket.value = []; invalidateBasketResults() }
 function toggleBasket(f: any) {
+  invalidateBasketResults()
   if (inBasket(f.fund_code)) basket.value = basket.value.filter(x => x.fund_code !== f.fund_code)
   else if (basket.value.length >= 10) basketMessage.value = '自选篮最多 10 只，先移除一只再添加。'
   else { basket.value = [...basket.value, f]; basketMessage.value = '' }
@@ -444,7 +451,7 @@ onMounted(loadCoverage)
           <span v-for="f in basket" :key="f.fund_code" class="chip">
             {{ f.fund_code }} {{ f.name }} <button @click="toggleBasket(f)">×</button>
           </span>
-          <button @click="basket = []">清空</button>
+          <button @click="clearBasket">清空</button>
         </div>
         <p class="note">篮内配置口径（已披露）：样本≥60、净值新鲜度放宽至 3650 天（你亲自选的篮子不因陈旧被整篮拒绝，被拒绝/未入选的基金会在结果里逐只列明）；单只/类别上限按篮子规模放宽，历史回撤上限不放宽。</p>
         <div class="row">
@@ -465,6 +472,8 @@ onMounted(loadCoverage)
           <div v-if="allocResult.status === 'INFEASIBLE'" class="banner infeasible">
             INFEASIBLE：篮内无可行组合，不强行产出。原因：{{ (allocResult.reasons || []).join('；') }}
             <template v-if="allocResult.rejected?.length">被拒绝：{{ allocResult.rejected.map((r: any) => `${r.fund_code}（${r.reason}）`).join('；') }}</template>
+            <template v-if="allocResult.accounting?.excluded_requested?.length">篮内排除：{{ allocResult.accounting.excluded_requested.map((r: any) => `${r.fund_code}（${r.reason}）`).join('；') }}</template>
+            <template v-if="allocResult.accounting?.missing_requested_codes?.length">档案缺失：{{ allocResult.accounting.missing_requested_codes.join('、') }}</template>
           </div>
           <div v-else class="scroll"><table>
             <thead><tr><th>基金</th><th>权重</th><th>金额</th><th>实验评分</th><th>历史回撤</th><th>波动</th></tr></thead>
@@ -476,7 +485,7 @@ onMounted(loadCoverage)
               </tr>
             </tbody>
           </table>
-          <p class="note">现金 {{ fmtPct(allocResult.cash_weight) }}（{{ fmtMoney(allocResult.cash_amount) }}）· 加权历史回撤 {{ fmtPct(allocResult.weighted_historical_drawdown) }} / 上限 {{ fmtPct(allocResult.drawdown_limit) }}。实验配置，非操作建议（恒 NO_ACTION）。<template v-if="allocResult.cap_widened_for_explicit_basket">自选篮较小，单只上限已按篮子规模放宽至 {{ fmtPct(allocResult.per_fund_cap_effective) }}（画像上限 {{ fmtPct(allocResult.per_fund_cap_profile) }}）、类别上限 {{ fmtPct(allocResult.category_cap_effective) }}，回撤上限未放宽。</template><template v-if="allocResult.rejected?.length">被拒绝：{{ allocResult.rejected.map((r: any) => `${r.fund_code}（${r.reason}）`).join('；') }}。</template><template v-if="allocResult.not_selected_fund_codes?.length">未入选：{{ allocResult.not_selected_fund_codes.join('、') }}。</template></p></div>
+          <p class="note">现金 {{ fmtPct(allocResult.cash_weight) }}（{{ fmtMoney(allocResult.cash_amount) }}）· 加权历史回撤 {{ fmtPct(allocResult.weighted_historical_drawdown) }} / 上限 {{ fmtPct(allocResult.drawdown_limit) }}。实验配置，非操作建议（恒 NO_ACTION）。<template v-if="allocResult.cap_widened_for_explicit_basket">自选篮较小，单只上限已按篮子规模放宽至 {{ fmtPct(allocResult.per_fund_cap_effective) }}（画像上限 {{ fmtPct(allocResult.per_fund_cap_profile) }}）、类别上限 {{ fmtPct(allocResult.category_cap_effective) }}，回撤上限未放宽。</template><template v-if="allocResult.rejected?.length">被拒绝：{{ allocResult.rejected.map((r: any) => `${r.fund_code}（${r.reason}）`).join('；') }}。</template><template v-if="allocResult.not_selected_fund_codes?.length">未入选：{{ allocResult.not_selected_fund_codes.join('、') }}。</template><template v-if="allocResult.accounting?.excluded_requested?.length">篮内排除：{{ allocResult.accounting.excluded_requested.map((r: any) => `${r.fund_code}（${r.reason}）`).join('；') }}。</template><template v-if="allocResult.accounting?.missing_requested_codes?.length">档案缺失：{{ allocResult.accounting.missing_requested_codes.join('、') }}。</template></p></div>
         </template>
         <template v-if="simResult">
           <h5>等权模拟 <span class="status-tag">{{ simResult.status }}</span></h5>
