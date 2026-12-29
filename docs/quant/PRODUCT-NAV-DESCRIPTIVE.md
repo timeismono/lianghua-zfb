@@ -276,4 +276,8 @@ gate 未被绕开、权重恒 0、available_at 未倒填、NO_ACTION
 清单/计数同步点已更新。本地 product-nav 16 passed、
 相关 S03/S04/S07/S08/S09/S10 合计 72 passed、前端
 vue-tsc+vite build PASS、quant-gate runtime PASS。
-PC Docker 验收与推送 SHA 见本轮归档提交（未部署）。
+候选 dd29284 已推送当前分支。PC W1+Docker 验收本轮
+**NOT_RUN**：本会话出口策略拦截到 PC 的 SSH（连接被拒，
+非 PC 故障证据），未冒充通过；部署前须在 PC 独立 clone
+补跑 W1+Docker 489 并避让 20:35 探针/21:10 批次。
+未部署，运行开关未改（仍 6 开/18 关）。
