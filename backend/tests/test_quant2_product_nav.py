@@ -773,6 +773,30 @@ def test_product_nav_audit_regressions(client, on, db_session_factory):
         "horizons": [30], "n_paths": 200}, headers=_csrf(client))
     assert r.json()["common_days"] == 399 - 100 - 1
     assert r.json()["excluded_gap_intervals"] == 1
+    # Water-filling has no ordering bias: equal scores, equal
+    # weights.
+    from app.quant2.services.nav_product_service import _distribute
+    equal = [{"fund_code": f"{i:06d}", "category": f"c{i}",
+              "experimental_score": 50.0} for i in range(10)]
+    weights = _distribute(equal, 0.95, 0.03, 1.0, 1.0)
+    assert weights is not None
+    assert max(weights.values()) - min(weights.values()) < 1e-9
+    # Basket shrunk by drawdown removal re-widens caps:
+    # conservative 4-fund basket losing its crash fund stays
+    # feasible with 3 (cap 0.20 profile -> widened per size).
+    with db_session_factory() as db:
+        _seed_fund(db, "666666", "崩盘股票A", "股票型",
+                   drift=-0.002, amp=0.02)
+    r = client.post("/api/v1/quant2/product/nav/allocation", json={
+        "amount": "50000", "risk_profile": "conservative",
+        "max_funds": 4, "min_samples": 60, "max_stale_days": 3650,
+        "fund_codes": ["110011", "110020", "270042", "666666"]},
+        headers=_csrf(client))
+    body = r.json()
+    assert body["status"] == "FEASIBLE_EXPERIMENTAL", body
+    assert "666666" not in [p["fund_code"]
+                            for p in body["positions"]]
+    assert "666666" in body["not_selected_fund_codes"]
 
 
 def test_product_nav_pool_cache_invalidation(

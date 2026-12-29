@@ -757,9 +757,15 @@ def _distribute(selected: list[dict], investable: float, min_w: float,
     active = list(selected)
     while remaining > 1e-12 and active:
         total_app = sum(appetite[it["fund_code"]] for it in active)
+        # Shares are computed from the round-start remainder:
+        # using the shrinking remainder inside the loop gave
+        # earlier funds systematically larger weights than
+        # later equal-score funds (pure ordering bias).
+        round_remaining = remaining
         progressed = False
         for it in list(active):
-            share = remaining * appetite[it["fund_code"]] / total_app
+            share = round_remaining * appetite[it["fund_code"]] \
+                / total_app
             room = min(max_w - weights[it["fund_code"]],
                        category_cap - cat_used[it["category"]])
             add = min(share, max(room, 0.0))
@@ -865,6 +871,19 @@ def allocation(db: Session, *, amount: Decimal, horizon_days: int,
         if len(selected) * min_w > investable + 1e-9:
             selected = selected[:-1]
             continue
+        if explicit_basket:
+            # Widening follows the CURRENT selection size: after
+            # drawdown removals the initial-candidate cap could
+            # no longer absorb the investable weight and falsely
+            # report INFEASIBLE for a viable smaller basket.
+            max_w = max(PROFILE_CAPS[risk_profile][1],
+                        investable / len(selected))
+            effective_category_cap = 1.0
+            base["per_fund_cap_effective"] = round(max_w, 6)
+            base["category_cap_effective"] = effective_category_cap
+            base["cap_widened_for_explicit_basket"] = bool(
+                max_w > PROFILE_CAPS[risk_profile][1]
+                or effective_category_cap > category_cap)
         weights = _distribute(selected, investable, min_w, max_w,
                               effective_category_cap)
         if weights is None:
@@ -894,7 +913,7 @@ def allocation(db: Session, *, amount: Decimal, horizon_days: int,
         if replacement is not None:
             rest.remove(replacement)
             selected.append(replacement)
-        elif len(selected) < 3:
+        elif not selected:
             return {**base, "status": "INFEASIBLE",
                     "reasons": ["historical_drawdown_limit_unachievable"],
                     "weighted_historical_drawdown": round(wdd, 6),
