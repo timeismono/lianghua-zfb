@@ -252,9 +252,13 @@ def _score_pool(items: list[dict]) -> None:
     # Precompute sorted factor values once per scope: rebuilding
     # them per fund made scoring O(n^2 log n) in pool size.
     def scope_vals(peers):
+        # Thin-sample funds never enter the peer distribution:
+        # with min_samples=0 a 2-row fund would otherwise bend
+        # every percentile while scoring on fee alone.
         return {key: sorted(
                     p["_factors"][key] * direction for p in peers
-                    if p["_factors"].get(key) is not None)
+                    if p["_factors"].get(key) is not None
+                    and p["samples"] >= 60)
                 for key, _w, direction in SCORE_FACTORS}
     cat_vals = {c: scope_vals(peers) for c, peers in by_cat.items()
                 if len(peers) >= 5}
@@ -277,9 +281,20 @@ def _score_pool(items: list[dict]) -> None:
             parts.append((_percentile(vals, v * direction), weight))
             used.append(key)
         total_w = sum(w for _, w in parts)
-        it["experimental_score"] = (
-            round(sum(s * w for s, w in parts) / total_w, 2)
-            if total_w else None)
+        # Score gate: renormalising over whichever factors happen
+        # to exist let a thin fund score high on fee alone. A
+        # score needs >=60 samples and >=3 factors, else null
+        # with the reason named (never zero-filled).
+        if it["samples"] < 60 or len(used) < 3:
+            it["experimental_score"] = None
+            it["score_unavailable_reason"] = (
+                "insufficient_samples_or_factors_for_score")
+        else:
+            it["experimental_score"] = (
+                round(sum(s * w for s, w in parts) / total_w, 2)
+                if total_w else None)
+            it["score_unavailable_reason"] = (
+                None if total_w else "no_score_factors_available")
         it["score_factors_used"] = used
         it["score_label"] = LABEL
         it["score_version"] = SCORE_VERSION
@@ -370,35 +385,48 @@ def _pool(db: Session, *, category: str = "", q: str = "",
                   "below_min_samples": 0, "filtered_out": 0,
                   "missing_requested_codes": []}
     wanted = set(fund_codes) if fund_codes else None
-    selected: list[Quant2Fund] = []
+    # Scoring basis is the whole eligible pool (has NAV, meets
+    # min_samples), never the narrowed view: searching one fund
+    # used to re-base its score to ~50 and basket allocation
+    # weights used scores inconsistent with the screening page.
+    # Category/q/basket selection happens AFTER scoring.
+    eligible: list[Quant2Fund] = []
     for fund in funds:
         a = agg.get(fund.code)
-        if wanted is not None and fund.code not in wanted:
-            continue
+        in_scope = wanted is None or fund.code in wanted
         if a is None or a["count"] == 0:
-            accounting["no_nav"] += 1
+            if in_scope:
+                accounting["no_nav"] += 1
             continue
         if a["count"] - 1 < min_samples:
-            accounting["below_min_samples"] += 1
+            if in_scope:
+                accounting["below_min_samples"] += 1
             continue
-        cat, _ = screener.classify(fund)
-        if category and cat != category:
-            accounting["filtered_out"] += 1
-            continue
-        if q and q not in fund.code and q not in (fund.name or ""):
-            accounting["filtered_out"] += 1
-            continue
-        selected.append(fund)
+        eligible.append(fund)
     if wanted is not None:
         known = {f.code for f in funds}
         accounting["missing_requested_codes"] = sorted(wanted - known)
-    if len(selected) > MAX_COMPUTE_POOL:
+    if len(eligible) > MAX_COMPUTE_POOL:
         raise ValueError(
-            f"compute_pool_too_large:{len(selected)}>{MAX_COMPUTE_POOL}; "
-            "narrow category/q/min_samples")
-    items = _metrics_for_selected(db, selected, agg, as_of)
-    _score_pool(items)
+            f"compute_pool_too_large:{len(eligible)}>{MAX_COMPUTE_POOL}; "
+            "raise min_samples")
+    scored = _metrics_for_selected(db, eligible, agg, as_of)
+    _score_pool(scored)
+    items = []
+    for it in scored:
+        if wanted is not None and it["fund_code"] not in wanted:
+            continue
+        if category and it["category"] != category:
+            accounting["filtered_out"] += 1
+            continue
+        if q and q not in it["fund_code"] and q not in (it["name"] or ""):
+            accounting["filtered_out"] += 1
+            continue
+        items.append(it)
     accounting["pool_size"] = len(items)
+    accounting["score_pool_size"] = len(scored)
+    accounting["score_basis"] = (
+        f"eligible_pool_min_samples_{min_samples}")
     return items, accounting
 
 
@@ -998,17 +1026,28 @@ def simulation(db: Session, *, positions: list[dict],
                               "reason": "no_real_nav_rows"}
                              for c in missing],
                 "reasons": ["fund_without_real_nav"]}
+    # Returns are taken between consecutive COMMON dates (all
+    # funds present), never from each fund's own previous row:
+    # a fund missing dates (suspension, QDII calendar) would
+    # otherwise contribute a multi-day return labelled as one
+    # day and misalign the joint bootstrap.
     per_fund, bases = [], {}
     for p in positions:
         dates, values, basis = _basis_values(series[p["fund_code"]])
         bases[p["fund_code"]] = basis
-        per_fund.append({dates[i]: values[i] / values[i - 1] - 1
-                         for i in range(1, len(values))
-                         if values[i - 1] > 0})
-    common = sorted(set.intersection(*(set(d) for d in per_fund)))
+        per_fund.append(dict(zip(dates, values)))
+    common_dates = sorted(
+        set.intersection(*(set(d) for d in per_fund)))
     weights = [p["weight"] for p in positions]
-    rows = [sum(weights[i] * per_fund[i][d] for i in range(len(weights)))
-            for d in common]
+    common, rows = [], []
+    for prev_d, d in zip(common_dates, common_dates[1:]):
+        if any(per_fund[i][prev_d] <= 0
+               for i in range(len(weights))):
+            continue
+        common.append(d)
+        rows.append(sum(
+            weights[i] * (per_fund[i][d] / per_fund[i][prev_d] - 1)
+            for i in range(len(weights))))
     feasible = [h for h in sorted(set(horizons))
                 if len(common) >= MIN_SIM_COMMON_DAYS
                 and len(common) >= h]

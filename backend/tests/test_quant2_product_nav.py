@@ -731,6 +731,47 @@ def test_product_nav_audit_regressions(client, on, db_session_factory):
     confirmed = r.json()["confirmed"]
     assert len(confirmed) == 1
     assert Decimal(confirmed[0]["nav"]) != Decimal("9.999999")
+    # Score basis is the eligible pool: searching one fund must
+    # not re-base its score, and basket scores match screening.
+    full = client.get("/api/v1/quant2/product/nav/funds", params={
+        "min_samples": 252, "limit": 50}).json()
+    full_score = [i for i in full["items"]
+                  if i["fund_code"] == "110020"][0][
+                      "experimental_score"]
+    searched = client.get("/api/v1/quant2/product/nav/funds",
+                          params={"min_samples": 252,
+                                  "q": "110020"}).json()
+    assert searched["total"] == 1
+    assert searched["items"][0]["experimental_score"] == full_score
+    assert searched["accounting"]["score_pool_size"] == \
+        full["accounting"]["score_pool_size"]
+    # Thin fund (30 samples) gets no score even at min_samples=0:
+    # fee alone must never manufacture a high rank.
+    body = client.get("/api/v1/quant2/product/nav/funds", params={
+        "min_samples": 0, "limit": 50}).json()
+    thin = [i for i in body["items"]
+            if i["fund_code"] == "000001"][0]
+    assert thin["experimental_score"] is None
+    assert thin["score_unavailable_reason"] == \
+        "insufficient_samples_or_factors_for_score"
+    # Simulation returns span consecutive common dates: deleting
+    # a stretch of one fund's rows shrinks common_days instead
+    # of silently stretching its daily returns.
+    with db_session_factory() as db:
+        _seed_fund(db, "777777", "缺口混合A", "混合型", days=400,
+                   drift=0.0006, amp=0.01)
+        gap = [r for r in db.query(Quant2FundNav).filter_by(
+            fund_code="777777").all()
+            if END - timedelta(days=200) <= r.nav_date
+            < END - timedelta(days=100)]
+        for row in gap:
+            db.delete(row)
+        db.commit()
+    r = client.post("/api/v1/quant2/product/nav/simulation", json={
+        "positions": [{"fund_code": "110011", "weight": 0.5},
+                      {"fund_code": "777777", "weight": 0.5}],
+        "horizons": [30], "n_paths": 200}, headers=_csrf(client))
+    assert r.json()["common_days"] == 399 - 100
 
 
 def test_product_nav_pool_cache_invalidation(

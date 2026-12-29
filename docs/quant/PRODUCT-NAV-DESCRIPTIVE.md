@@ -287,3 +287,10 @@ vue-tsc+vite build PASS、quant-gate runtime PASS。
 评分百分位 bisect 与 scope 预计算（原 O(n²log n)）。
 冷启动全池计算仍重，持久化指标快照（需迁移批准）为
 后续项，如实保留。
+复审补修二：评分基准改为全 eligible 池（搜索/类别/篮子
+不再重定基准，篮内评分与筛选页一致，accounting 明示
+score_pool_size/score_basis）；评分门槛 ≥60 样本且 ≥3
+因子，薄样本基金不进同类分布、评分置空注明原因（费率
+单因子不得刷高分）；模拟收益改按连续共同日期计算，
+缺口基金不再把多日收益冒充单日（common_days 如实
+缩减）。
