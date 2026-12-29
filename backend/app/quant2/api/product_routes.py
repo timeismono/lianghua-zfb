@@ -59,9 +59,9 @@ def _require_switch(enabled: bool, name: str):
 def _nav_meta(db: Session):
     """Provenance for real-NAV product payloads: EXPERIMENTAL,
     available_at UNKNOWN, formal gate BLOCKED, weights 0."""
-    cov = navprod.coverage(db)
+    latest = db.scalar(select(func.max(Quant2FundNav.nav_date)))
     return {
-        "data_time": cov["latest_nav_date"],
+        "data_time": str(latest) if latest else None,
         "source": "quant2_fund_nav_real_rows",
         "label": navprod.LABEL,
         "score_version": navprod.SCORE_VERSION,
@@ -77,9 +77,20 @@ def _nav_meta(db: Session):
 def _require_nav_switches(db: Session, *switches: tuple[bool, str]):
     for enabled, name in switches:
         if not enabled:
+            # Static meta: a disabled switch must not scan the
+            # NAV table (or leak data_time, or 500 on DB error
+            # instead of answering 403 DISABLED).
             raise HTTPException(status_code=403, detail={
                 "status": "DISABLED", "switch": name,
-                "reason": f"{name}_is_off", **_nav_meta(db)})
+                "reason": f"{name}_is_off",
+                "source": "quant2_fund_nav_real_rows",
+                "label": navprod.LABEL,
+                "available_at": "UNKNOWN", "pit_qualified": False,
+                "formal_research_eligible": False,
+                "not_investment_advice": True,
+                "model_weights": {"qlib": 0, "chronos": 0},
+                "gate": gate.gate_payload(
+                    gate.FORMAL_SCREENING_RANKING_FACTOR)})
 
 
 def _product_nav_switch():
@@ -559,6 +570,7 @@ def product_nav_fund_detail(
 # Process-local limiter: concurrency 1, >=10s between fetch
 # starts, 50/day (Asia/Shanghai); restart resets counters.
 _ondemand_limiter = navprod.OnDemandLimiter()
+ONDEMAND_TIMEOUT_SECONDS = 60.0
 
 
 def _ondemand_provider():
@@ -626,8 +638,28 @@ def product_nav_ondemand(code: str, body: NavOnDemandIn,
             **_ondemand_meta()})
     try:
         try:
-            records = _ondemand_provider().get_fund_nav(code)
+            # Deadline boundary: a hung upstream must not hold
+            # the limiter lock (and a worker) indefinitely. The
+            # fetch thread may linger, but the lock is released
+            # and the daily cap bounds thread creation.
+            from concurrent.futures import (
+                ThreadPoolExecutor, TimeoutError as FuturesTimeout)
+            pool = ThreadPoolExecutor(max_workers=1)
+            try:
+                records = pool.submit(
+                    _ondemand_provider().get_fund_nav,
+                    code).result(timeout=ONDEMAND_TIMEOUT_SECONDS)
+            except FuturesTimeout:
+                raise HTTPException(status_code=504, detail={
+                    "status": "UPSTREAM_TIMEOUT",
+                    "reason": "upstream_fetch_timed_out_"
+                              "nothing_stored",
+                    **_ondemand_meta()}) from None
+            finally:
+                pool.shutdown(wait=False)
             fetched_at = datetime.now(timezone.utc)
+        except HTTPException:
+            raise
         except ProviderUnavailable as exc:
             kind = classify_nav_failure(str(exc))
             if kind == FAILURE_RATE_LIMIT:
@@ -636,15 +668,28 @@ def product_nav_ondemand(code: str, body: NavOnDemandIn,
                     "reason": "upstream_rate_limit_try_later",
                     **_ondemand_meta()}) from None
             if kind == FAILURE_NO_NAV_PAGE:
+                # Single-fund fetch cannot distinguish a site-
+                # wide WAF/HTML response from a fund with no
+                # NAV page (money/backend-load): say so instead
+                # of asserting the fund-class explanation.
                 raise HTTPException(status_code=422, detail={
-                    "status": "NO_NAV_PAGE_UPSTREAM",
-                    "reason": "upstream_has_no_nav_page_for_this_"
-                              "fund_money_or_backend_load_class",
+                    "status": "UPSTREAM_HTML_OR_NO_NAV_PAGE_"
+                              "UNRESOLVED",
+                    "reason": "upstream_returned_html_cannot_"
+                              "distinguish_waf_from_no_nav_page",
                     **_ondemand_meta()}) from None
             raise HTTPException(status_code=502, detail={
                 "status": "UPSTREAM_UNAVAILABLE",
                 "reason": "upstream_fetch_failed_nothing_stored",
-                "upstream_error": str(exc)[:300],
+                **_ondemand_meta()}) from None
+        except Exception:
+            # Provider post-processing shape errors (missing
+            # columns, None frame) are upstream failures, not
+            # bare 500s. Original error stays server-side only.
+            raise HTTPException(status_code=502, detail={
+                "status": "UPSTREAM_UNAVAILABLE",
+                "reason": "upstream_response_shape_unexpected_"
+                          "nothing_stored",
                 **_ondemand_meta()}) from None
     finally:
         _ondemand_limiter.release()
@@ -661,7 +706,7 @@ def product_nav_ondemand(code: str, body: NavOnDemandIn,
 
 
 class NavAllocIn(BaseModel):
-    amount: Decimal = Field(gt=0)
+    amount: Decimal = Field(gt=0, le=Decimal("100000000000"))
     horizon_days: int = Field(default=90, gt=0, le=3650)
     risk_profile: str = "balanced"
     max_funds: int = Field(default=10, ge=1, le=100)
@@ -707,7 +752,8 @@ class NavSimulIn(BaseModel):
                                 min_length=1, max_length=10)
     n_paths: int = Field(default=2000, ge=100, le=20000)
     seed: int = 20261228
-    amount: Decimal | None = Field(default=None, gt=0)
+    amount: Decimal | None = Field(
+        default=None, gt=0, le=Decimal("100000000000"))
 
 
 @router.post("/quant2/product/nav/simulation")
@@ -726,7 +772,7 @@ def product_nav_simulation(body: NavSimulIn,
 
 
 class NavRecIn(BaseModel):
-    total_amount: Decimal = Field(gt=0)
+    total_amount: Decimal = Field(gt=0, le=Decimal("100000000000"))
     risk_profile: str = "balanced"
     horizon_days: int = Field(default=90, gt=0, le=3650)
     max_funds: int = Field(default=10, ge=1, le=100)
@@ -767,32 +813,53 @@ def sim_confirm_from_nav(account_id: str, body: SimSettleIn,
     _require_nav_switches(
         db, (settings.quant2_sim_enabled, "quant2_sim_enabled"),
         _product_nav_switch())
+    from zoneinfo import ZoneInfo
+    if body.as_of > datetime.now(ZoneInfo("Asia/Shanghai")).date():
+        raise HTTPException(status_code=422, detail={
+            "status": "INVALID_INPUT",
+            "reason": "as_of_must_not_be_in_future",
+            **_nav_meta(db)})
     hist = _sim_guard(lambda: sim.history(
         db, account_id, owner_user_id=session.user.id))
     due = [h for h in hist if h["status"] == "pending"
            and h["confirm_date"] <= body.as_of]
     nav_map: dict[tuple[str, date], Decimal] = {}
-    missing = []
+    missing, nav_sources = [], []
     for h in due:
         # Duplicate (fund, date) rows across sources resolve the
         # same way as the product series loader: accumulated-NAV
         # complete row first, then source name. Never averaged.
-        nav = db.scalar(select(Quant2FundNav.unit_nav).where(
-            Quant2FundNav.fund_code == h["fund_code"],
-            Quant2FundNav.nav_date == h["nav_date"])
+        # The chosen row's source/quality/fetched_at are
+        # disclosed; a row fetched after as_of is flagged as
+        # late-arriving instead of silently backfilled.
+        row = db.execute(select(
+            Quant2FundNav.unit_nav, Quant2FundNav.source,
+            Quant2FundNav.quality_status, Quant2FundNav.fetched_at)
+            .where(Quant2FundNav.fund_code == h["fund_code"],
+                   Quant2FundNav.nav_date == h["nav_date"])
             .order_by(Quant2FundNav.accumulated_nav.is_(None),
-                      Quant2FundNav.source).limit(1))
-        if nav is None:
+                      Quant2FundNav.source).limit(1)).first()
+        if row is None:
             missing.append({"fund_code": h["fund_code"],
                             "nav_date": str(h["nav_date"]),
                             "reason": "no_real_nav_row_stays_pending"})
         else:
-            nav_map[(h["fund_code"], h["nav_date"])] = Decimal(nav)
+            nav_map[(h["fund_code"], h["nav_date"])] = Decimal(row[0])
+            fetched = row[3]
+            nav_sources.append({
+                "fund_code": h["fund_code"],
+                "nav_date": str(h["nav_date"]),
+                "source": row[1], "quality_status": row[2],
+                "fetched_at": fetched.isoformat() if fetched else None,
+                "late_arriving_nav": bool(
+                    fetched and fetched.date() > body.as_of),
+                "available_at": "UNKNOWN"})
     orders = _sim_guard(lambda: sim.confirm_due(
         db, account_id, owner_user_id=session.user.id,
         as_of=body.as_of, nav_by_fund_date=nav_map))
     db.commit()
     return {"confirmed": [_order_out(o) for o in orders],
+            "nav_sources": nav_sources,
             "missing_nav": missing,
             "due_pending": len(due),
             "ledger": "simulated_isolated_from_real_holdings",

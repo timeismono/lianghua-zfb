@@ -1,5 +1,5 @@
 # D02-B-C02 Docker PostgreSQL acceptance (owner PC, PS 5.1)
-# Stage: D02-B-C02 + R1 + R1-P1 + R2a + R2a-R1 + R2a-R1-P1 + R2a-R1-P2 + R2a-R1-P2.1 + R2a-R1-P2.2 + W1 PS5.1 quoting fix + R5 fund policy + C05/C07/C08 audit fix + S10 system acceptance + C06 corp-action evidence + C09 coverage-expansion planning + C10 calendar evidence intake + C11 review separation + C12 SZSE intake/SSE blocked + C13 HKEX intake/stale-lock recovery + C12 SZSE official-URL admission prep + C14 announcement_audit formal-from-snapshot fix + C17 index cross-source lineage/compare + C18 terms check/lineage seed scope + C19 ETF cross-source lineage/compare + C20 commodity cross-source lineage/compare + C21 exchange-official commodity lineage/compare + C22 exchange seed scope/industry-stock probe + C23 shenwan-stock seed scope/L2-corpaction probe + C24 corp-nav-factor seed scope/NAV second-source probe + C25 NAV no-page one-attempt exhaust + C27 stock three-source summary + C28 ETF multi-subject summary + C29 NAV second-source compare/summary + C30 index multi-subject summary + C31 commodity multi-subject summary + C32 ETF tencent-sina summary + C33 NAV enqueue deferred order + C34 stock multi-subject summary + C35 dividend dual-view compare/summary + C36 parallel expansion merge + product-layer real-NAV descriptive analytics + usability round + on-demand single-fund viewing + audit regressions (473 prior + 17 product-nav nodes = 490 nodes)
+# Stage: D02-B-C02 + R1 + R1-P1 + R2a + R2a-R1 + R2a-R1-P1 + R2a-R1-P2 + R2a-R1-P2.1 + R2a-R1-P2.2 + W1 PS5.1 quoting fix + R5 fund policy + C05/C07/C08 audit fix + S10 system acceptance + C06 corp-action evidence + C09 coverage-expansion planning + C10 calendar evidence intake + C11 review separation + C12 SZSE intake/SSE blocked + C13 HKEX intake/stale-lock recovery + C12 SZSE official-URL admission prep + C14 announcement_audit formal-from-snapshot fix + C17 index cross-source lineage/compare + C18 terms check/lineage seed scope + C19 ETF cross-source lineage/compare + C20 commodity cross-source lineage/compare + C21 exchange-official commodity lineage/compare + C22 exchange seed scope/industry-stock probe + C23 shenwan-stock seed scope/L2-corpaction probe + C24 corp-nav-factor seed scope/NAV second-source probe + C25 NAV no-page one-attempt exhaust + C27 stock three-source summary + C28 ETF multi-subject summary + C29 NAV second-source compare/summary + C30 index multi-subject summary + C31 commodity multi-subject summary + C32 ETF tencent-sina summary + C33 NAV enqueue deferred order + C34 stock multi-subject summary + C35 dividend dual-view compare/summary + C36 parallel expansion merge + product-layer real-NAV descriptive analytics + usability round + on-demand single-fund viewing + audit regressions (473 prior + 18 product-nav nodes = 491 nodes)
 # DOCKER_POSTGRESQL_GATE=BLOCKED / NOT_RUN until run on the owner PC
 # and the log is returned. Embedded pgserver does NOT substitute:
 # the test image deliberately does not install pgserver, so an
@@ -382,7 +382,7 @@ sys.exit(1 if problems else 0)
 Set-Content -Path (Join-Path $script:HelperDir "check_junit.py") `
   -Encoding ASCII -Value $checkJunitPy
 
-# Required nodes travel by FILE, never by host argv: at 490 nodes
+# Required nodes travel by FILE, never by host argv: at 491 nodes
 # the docker-run command line exceeded the Windows CreateProcess
 # limit ("filename or extension is too long", 2026-12-26 run
 # 20261226140119-949658, failure retained). The helper reads the
@@ -965,7 +965,8 @@ $script:RequiredNodes = @(
   "tests/test_quant2_product_nav.py::test_product_nav_ondemand_single_fund_not_stored",
   "tests/test_quant2_product_nav.py::test_product_nav_ondemand_errors_and_limiter",
   "tests/test_quant2_product_nav.py::test_product_nav_audit_regressions",
-  "tests/test_quant2_product_nav.py::test_product_nav_pool_cache_invalidation"
+  "tests/test_quant2_product_nav.py::test_product_nav_pool_cache_invalidation",
+  "tests/test_quant2_product_nav.py::test_product_nav_audit_regressions_round2"
 )
 $script:NodesFile = Join-Path $script:HelperDir "required_nodes.txt"
 Set-Content -Path $script:NodesFile -Encoding ASCII `
@@ -1512,7 +1513,7 @@ try {
     -SimpleMatch "D02BC01_PG_TEST_URL"
   Assert-True ($null -ne $hitC01) `
     "C01 test file reads D02BC01_PG_TEST_URL"
-  Assert-True (@($script:RequiredNodes).Count -eq 490) "exactly 490 required D02-B-C02 nodes (473 prior + 17 product-nav real-NAV descriptive analytics + usability + on-demand single-fund + audit regressions)"
+  Assert-True (@($script:RequiredNodes).Count -eq 491) "exactly 491 required D02-B-C02 nodes (473 prior + 18 product-nav real-NAV descriptive analytics + usability + on-demand single-fund + audit regressions)"
   $dockerVer = Invoke-Native "docker version" "docker" @(
     "version", "--format", "{{.Server.Version}}")
   $script:DockerOk = $true

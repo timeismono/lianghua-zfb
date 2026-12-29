@@ -21,7 +21,7 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     if (response.status === 403 && payload.detail === '请重新验证设备') location.replace('/')
     if (response.status === 401 && !path.startsWith('/auth/')) window.dispatchEvent(new Event('session-expired'))
     if (response.status === 503) throw new Error('服务暂时不可用，请检查主机连接后重试')
-    if (response.status === 429) throw new Error('登录次数过多，请 15 分钟后重试')
+    if (response.status === 429 && path.startsWith('/auth/')) throw new Error('登录次数过多，请 15 分钟后重试')
     const detail = typeof payload.detail === 'object' && payload.detail
       ? payload.detail.status
         ? `${payload.detail.status}: ${payload.detail.reason ?? ''}`

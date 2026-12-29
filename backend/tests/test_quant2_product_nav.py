@@ -313,7 +313,7 @@ def test_sim_confirm_from_real_nav(client, on, db_session_factory):
     # 999999 has none and must stay pending.
     r = client.post(
         f"/api/v1/quant2/sim/accounts/{acct}/confirm-from-nav",
-        json={"as_of": "2026-12-31"}, headers=_csrf(client))
+        json={"as_of": str(date.today())}, headers=_csrf(client))
     body = r.json()
     assert r.status_code == 200, body
     confirmed = {o["fund_code"] for o in body["confirmed"]}
@@ -332,7 +332,7 @@ def test_sim_confirm_from_real_nav(client, on, db_session_factory):
 def test_product_nav_script_nodes_and_count():
     from tests.test_quant2_d02bc02_r1_calendar import _script_text
     script = _script_text()
-    assert "exactly 490 required" in script
+    assert "exactly 491 required" in script
     for node in (
             "test_product_nav_switch_off_403_and_status",
             "test_product_nav_empty_db_honest",
@@ -350,7 +350,8 @@ def test_product_nav_script_nodes_and_count():
             "test_product_nav_ondemand_single_fund_not_stored",
             "test_product_nav_ondemand_errors_and_limiter",
             "test_product_nav_audit_regressions",
-            "test_product_nav_pool_cache_invalidation"):
+            "test_product_nav_pool_cache_invalidation",
+            "test_product_nav_audit_regressions_round2"):
         assert f"tests/test_quant2_product_nav.py::{node}" in script
 
 
@@ -590,7 +591,7 @@ def test_product_nav_ondemand_errors_and_limiter(
         ProviderUnavailable("Data_netWorthTrend is not defined")))
     r = client.post(url, json={}, headers=_csrf(client))
     assert r.status_code == 422
-    assert r.json()["detail"]["status"] == "NO_NAV_PAGE_UPSTREAM"
+    assert r.json()["detail"]["status"] == "UPSTREAM_HTML_OR_NO_NAV_PAGE_UNRESOLVED"
     # Upstream rate limit -> 429.
     _install_ondemand(monkeypatch, _FakeOndemandProvider(error=
         ProviderUnavailable("HTTP 429 too many requests")))
@@ -727,7 +728,7 @@ def test_product_nav_audit_regressions(client, on, db_session_factory):
         db.commit()
     r = client.post(
         f"/api/v1/quant2/sim/accounts/{acct}/confirm-from-nav",
-        json={"as_of": "2026-12-31"}, headers=_csrf(client))
+        json={"as_of": str(date.today())}, headers=_csrf(client))
     confirmed = r.json()["confirmed"]
     assert len(confirmed) == 1
     assert Decimal(confirmed[0]["nav"]) != Decimal("9.999999")
@@ -842,3 +843,81 @@ def test_product_nav_pool_cache_invalidation(
             if i["fund_code"] == "110011"][0]
     assert item["samples"] == 400
     assert item["latest_nav_date"] == str(END + timedelta(days=1))
+
+
+def test_product_nav_audit_regressions_round2(
+        client, on, db_session_factory, monkeypatch):
+    """Full-audit P1s: amount bounds, confirm as_of/source
+    disclosure, ondemand timeout/shape errors, auto-allocation
+    category-concentration false INFEASIBLE."""
+    _seed_pool(db_session_factory)
+    login(client)
+    # Oversized amount is a 422, never a quantize 500.
+    r = client.post("/api/v1/quant2/product/nav/allocation", json={
+        "amount": "1e30", "risk_profile": "balanced"},
+        headers=_csrf(client))
+    assert r.status_code == 422
+    r = client.post("/api/v1/quant2/product/nav/simulation", json={
+        "positions": [{"fund_code": "110011", "weight": 1.0}],
+        "amount": "1e30"}, headers=_csrf(client))
+    assert r.status_code == 422
+    # Confirm-from-nav: future as_of rejected; source disclosed.
+    r = client.post("/api/v1/quant2/sim/accounts", json={
+        "name": "sim-src", "initial_cash_cny": "100000"},
+        headers=_csrf(client))
+    acct = r.json()["id"]
+    client.post(f"/api/v1/quant2/sim/accounts/{acct}/subscribe",
+                json={"fund_code": "110011", "amount_cny": "10000",
+                      "submitted_at": "2026-12-21T10:00:00+08:00"},
+                headers=_csrf(client))
+    r = client.post(
+        f"/api/v1/quant2/sim/accounts/{acct}/confirm-from-nav",
+        json={"as_of": "2999-01-01"}, headers=_csrf(client))
+    assert r.status_code == 422
+    r = client.post(
+        f"/api/v1/quant2/sim/accounts/{acct}/confirm-from-nav",
+        json={"as_of": str(date.today())}, headers=_csrf(client))
+    body = r.json()
+    assert len(body["confirmed"]) == 1
+    assert body["nav_sources"][0]["source"] == "test_fixture"
+    assert body["nav_sources"][0]["available_at"] == "UNKNOWN"
+    assert "late_arriving_nav" in body["nav_sources"][0]
+    # Ondemand: provider shape error -> 502, hang -> 504.
+    # (999999 archive row already seeded by _seed_pool.)
+    url = "/api/v1/quant2/product/nav/ondemand/999999"
+    _install_ondemand(monkeypatch, _FakeOndemandProvider(
+        error=KeyError("净值日期")))
+    r = client.post(url, json={}, headers=_csrf(client))
+    assert r.status_code == 502
+    assert r.json()["detail"]["status"] == "UPSTREAM_UNAVAILABLE"
+
+    class _SlowProvider:
+        def get_fund_nav(self, code):
+            import time as _time
+            _time.sleep(2)
+            return []
+    from app.quant2.api import product_routes
+    _install_ondemand(monkeypatch, _SlowProvider())
+    monkeypatch.setattr(product_routes, "ONDEMAND_TIMEOUT_SECONDS",
+                        0.2)
+    r = client.post(url, json={}, headers=_csrf(client))
+    assert r.status_code == 504
+    assert r.json()["detail"]["status"] == "UPSTREAM_TIMEOUT"
+    # Auto allocation, category-concentrated pool: shrink/swap
+    # must find a feasible subset, not false INFEASIBLE.
+    with db_session_factory() as db:
+        for i in range(8):
+            _seed_fund(db, f"20000{i}", f"集中混合{i}A", "混合型",
+                       drift=0.0009, amp=0.006)
+        _seed_fund(db, "200100", "分散债券A", "债券型",
+                   drift=0.0003, amp=0.001)
+        _seed_fund(db, "200101", "分散债券B", "债券型",
+                   drift=0.0003, amp=0.001)
+    r = client.post("/api/v1/quant2/product/nav/allocation", json={
+        "amount": "100000", "risk_profile": "balanced",
+        "max_funds": 10, "min_samples": 252,
+        "max_stale_days": 3650}, headers=_csrf(client))
+    body = r.json()
+    assert body["status"] == "FEASIBLE_EXPERIMENTAL", body
+    assert abs(sum(p["weight"] for p in body["positions"])
+               + body["cash_weight"] - 1.0) < 1e-6

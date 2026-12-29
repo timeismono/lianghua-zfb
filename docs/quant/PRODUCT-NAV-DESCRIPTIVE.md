@@ -315,3 +315,15 @@ runtime PASS。PC W1+Docker 490 仍 NOT_RUN（本会话
 出口拦截 PC SSH），未部署，开关仍 6 开/18 关；部署
 （含 ondemand 开关 6→7）与 PC 验收待所有者批准，
 避让 20:35 探针/21:10 批次。
+完整审计补修六：金额上限 1e11（超限 422 不再 quantize
+500）且金额按分量化披露；自动配置类别集中时 shrink
+重试不再假 INFEASIBLE；confirm-from-nav 拒绝未来 as_of、
+披露所用净值 source/quality/fetched_at 与 late_arriving
+标记；_nav_meta 只查最新净值日、详情单基金聚合、开关
+关静态 meta 不扫库；ondemand 60 秒 deadline（504）、
+provider 形状异常统一 502、WAF 与无净值页不可区分明示
+（UPSTREAM_HTML_OR_NO_NAV_PAGE_UNRESOLVED）；前端 api
+层 429 仅 auth 路径报登录限流（ondemand 重试秒数可达）、
+账目对账口径、配置表补最新净值日/口径列、金额/风险
+变更失效旧结果、pageSize 变更重置 offset。Docker
+必测集 490→491。

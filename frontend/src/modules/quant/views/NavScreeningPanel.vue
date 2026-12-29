@@ -6,7 +6,7 @@
 // peer-percentile score only; FORMAL_RESEARCH stays BLOCKED,
 // available_at UNKNOWN (non-PIT), recommendation is NO_ACTION.
 // Empty/insufficient data renders honestly, never demo rows.
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { api } from '../../../api'
 import { classifyError, fmtMoney, fmtNum, fmtPct } from '../product'
 import ProductMeta from './ProductMeta.vue'
@@ -178,8 +178,8 @@ async function openOndemand(codeArg?: string) {
       ondemandMessage.value = '该代码不在基金档案中（NOT_IN_DATA_CENTER），未发起上游请求。'
     } else if (e?.status === 429) {
       ondemandMessage.value = `请求过于频繁（${d?.reason ?? 'rate_limited'}）${d?.retry_after_seconds ? `，约 ${d.retry_after_seconds} 秒后可重试` : '，稍后再试'}。`
-    } else if (d?.status === 'NO_NAV_PAGE_UPSTREAM') {
-      ondemandMessage.value = '上游无该基金净值页（货币型/后端收费份额常见），无法按需查看；这不表示基金不存在。'
+    } else if (d?.status === 'UPSTREAM_HTML_OR_NO_NAV_PAGE_UNRESOLVED') {
+      ondemandMessage.value = '上游返回 HTML 页面，无法区分站点 WAF 拦截与该基金无净值页（货币型/后端收费份额常见）；未落库，稍后重试。这不表示基金不存在。'
     } else if (d?.status === 'NO_NAV_DATA_UPSTREAM') {
       ondemandMessage.value = '上游返回空净值序列（NO_NAV_DATA_UPSTREAM），不展示演示曲线。'
     } else {
@@ -267,6 +267,8 @@ const simRows = computed(() =>
     .map(([h, v]: [string, any]) => ({ horizon: Number(h), ...v }))
     .sort((a, b) => a.horizon - b.horizon))
 
+watch([basketAmount, basketRisk], () => invalidateBasketResults())
+watch(pageSize, () => { offset.value = 0 })
 onMounted(loadCoverage)
 </script>
 
@@ -355,10 +357,12 @@ onMounted(loadCoverage)
       <template v-if="result">
         <ProductMeta :meta="result" :status="result.status" />
         <p class="note">
-          入池 {{ result.total }} 只（无净值排除 {{ result.accounting?.no_nav ?? 0 }}，
-          样本不足排除 {{ result.accounting?.below_min_samples ?? 0 }}，
-          类别/搜索过滤 {{ result.accounting?.filtered_out ?? 0 }}，
-          指标过滤 {{ result.accounting?.metric_filtered_out ?? 0 }}）。
+          入池 {{ result.total }} 只（全市场 {{ result.accounting?.total_funds ?? '—' }}：
+          无净值 {{ result.accounting?.no_nav ?? 0 }} + 样本不足 {{ result.accounting?.below_min_samples ?? 0 }}
+          + 合格池 {{ result.accounting?.eligible_pool_size ?? '—' }}；
+          合格池内类别/搜索过滤 {{ result.accounting?.filtered_out ?? 0 }}、
+          指标过滤 {{ result.accounting?.metric_filtered_out ?? 0 }}；
+          评分基准 {{ result.accounting?.score_basis ?? '—' }}）。
           显示第 {{ pageInfo.from }}–{{ pageInfo.to }} 只 · 第 {{ pageInfo.page }}/{{ pageInfo.pages }} 页
           <button :disabled="busy || offset === 0" @click="prevPage">上一页</button>
           <button :disabled="busy || !result.has_more" @click="nextPage">下一页</button>
@@ -476,12 +480,14 @@ onMounted(loadCoverage)
             <template v-if="allocResult.accounting?.missing_requested_codes?.length">档案缺失：{{ allocResult.accounting.missing_requested_codes.join('、') }}</template>
           </div>
           <div v-else class="scroll"><table>
-            <thead><tr><th>基金</th><th>权重</th><th>金额</th><th>实验评分</th><th>历史回撤</th><th>波动</th></tr></thead>
+            <thead><tr><th>基金</th><th>权重</th><th>金额</th><th>实验评分</th><th>历史回撤</th><th>波动</th><th>最新净值日</th><th>口径</th></tr></thead>
             <tbody>
               <tr v-for="pos in allocResult.positions" :key="pos.fund_code">
                 <td>{{ pos.fund_code }} {{ pos.name }}</td><td>{{ fmtPct(pos.weight) }}</td>
                 <td>{{ fmtMoney(pos.amount) }}</td><td>{{ fmtNum(pos.experimental_score, 1) }}</td>
                 <td>{{ fmtPct(pos.historical_max_drawdown) }}</td><td>{{ fmtPct(pos.annualized_volatility) }}</td>
+                <td>{{ pos.latest_nav_date ?? '—' }}</td>
+                <td>{{ pos.nav_basis === 'accumulated_nav_total_return' ? '累计净值' : 'WARNING 单位净值' }}</td>
               </tr>
             </tbody>
           </table>

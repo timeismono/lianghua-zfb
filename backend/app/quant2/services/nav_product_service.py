@@ -127,7 +127,7 @@ def coverage(db: Session) -> dict:
     }
 
 
-def _aggregates(db: Session) -> dict[str, dict]:
+def _aggregates(db: Session, code: str | None = None) -> dict[str, dict]:
     # "count" is DISTINCT nav dates: duplicate rows across
     # sources must not inflate sample counts or the >=252
     # statistics. Raw row count is kept separately ("rows")
@@ -140,6 +140,8 @@ def _aggregates(db: Session) -> dict[str, dict]:
         func.sum(case((Quant2FundNav.available_at.is_(None), 1), else_=0)),
         func.count(),
     ).group_by(Quant2FundNav.fund_code)
+    if code is not None:
+        stmt = stmt.where(Quant2FundNav.fund_code == code)
     return {r[0]: {"count": int(r[1]), "first": r[2], "last": r[3],
                    "acc_missing": int(r[4] or 0),
                    "available_unknown": int(r[5] or 0),
@@ -453,6 +455,7 @@ def _pool(db: Session, *, category: str = "", q: str = "",
             continue
         items.append(it)
     accounting["pool_size"] = len(items)
+    accounting["eligible_pool_size"] = len(scored)
     accounting["score_pool_size"] = len(scored)
     accounting["score_basis"] = (
         f"eligible_pool_min_samples_{min_samples}")
@@ -561,7 +564,7 @@ def fund_detail(db: Session, code: str, *, series_limit: int = 500,
     fund = db.get(Quant2Fund, code)
     if fund is None:
         return None
-    agg = _aggregates(db).get(code)
+    agg = _aggregates(db, code).get(code)
     if agg is None or agg["count"] == 0:
         cat, reliability = screener.classify(fund)
         return {"status": "NO_NAV_DATA", "fund_code": code,
@@ -811,9 +814,15 @@ def allocation(db: Session, *, amount: Decimal, horizon_days: int,
     if risk_profile not in PROFILE_CAPS:
         return {**base, "status": "INFEASIBLE",
                 "reasons": ["unknown_risk_profile"]}
-    if not isinstance(amount, Decimal) or amount <= 0:
-        return {**base, "status": "INFEASIBLE",
-                "reasons": ["amount_must_be_positive"]}
+    if not isinstance(amount, Decimal) or amount <= 0 \
+            or amount > Decimal("100000000000"):
+        return {**base, "status": "INVALID_INPUT",
+                "reasons": ["amount_out_of_range"]}
+    amount = amount.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    if amount <= 0:
+        return {**base, "status": "INVALID_INPUT",
+                "reasons": ["amount_below_one_cent"]}
+    base["amount"] = str(amount)
     if not (0 <= cash_reserve_ratio < 1) or max_funds < 1 \
             or not (0 < category_cap <= 1):
         return {**base, "status": "INFEASIBLE",
@@ -909,8 +918,16 @@ def allocation(db: Session, *, amount: Decimal, horizon_days: int,
                 rest.append(selected[-1])
                 selected = selected[:-1] + [swap]
                 continue
+            if len(selected) > 1:
+                # Category-concentrated selection: shrink the
+                # lowest-score tail and retry instead of a false
+                # INFEASIBLE when a smaller subset can absorb.
+                selected = selected[:-1]
+                continue
             return {**base, "status": "INFEASIBLE",
-                    "reasons": ["caps_cannot_absorb_investable_weight"]}
+                    "reasons": ["caps_cannot_absorb_investable_weight"],
+                    "not_selected_fund_codes": [
+                        it["fund_code"] for it in candidates]}
         wdd = sum(weights[it["fund_code"]] * abs(it["max_drawdown"])
                   for it in selected)
         if wdd <= dd_limit + 1e-9:
