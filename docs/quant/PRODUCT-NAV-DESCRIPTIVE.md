@@ -225,3 +225,55 @@ unknown 1,095,875/known 0、来源 akshare；类别 facets
 screening（min_samples=60）status OK、pool/total 376、
 no_nav 30,539 明示、label EXPERIMENTAL_UNVERIFIED。
 正式研究门禁仍 BLOCKED、操作计划恒 NO_ACTION 不变。
+
+## 按需单只查看 + 对抗审计修复轮（2026-12-29，未部署）
+
+简化路线「数据按需」增量：尚未同步进 376 只池子的单只基金可
+按需只读查看。`POST /quant2/product/nav/ondemand/{code}`
+（登录+CSRF）：复用既有 AKShare `get_fund_nav` 路径单只取数
+（retries=1），内存计算描述指标+净值/回撤图，**不落业务库**
+（quant2_fund_nav/SyncRun/质量表零写入，测试断言计数不变）、
+不扩大批量采集、不引入新数据源。单只无同类池，**不给实验
+评分**（experimental_score=null 并注明原因），不能进自选篮/
+配置/模拟；available_at=UNKNOWN、pit_qualified=false、
+fetched_at 仅服务器观察时刻，EXPERIMENTAL_UNVERIFIED、
+formal BLOCKED、权重 0 不变。档案缺失 404 且不调上游；
+无净值页（货币/后端收费）422 明示、限流 429、其他上游失败
+502、空序列 422，失败诚实不伪造；累计净值缺失降级 WARNING
+单位净值口径明示；样本<2 为 INSUFFICIENT_SAMPLE 指标为空。
+
+开关：新增专用 `quant2_product_nav_ondemand_enabled` 默认关，
+与 product_nav 叠加。刻意不借 product_nav 静默上线（其语义
+为已入库行），也不翻 akshare_enabled（会连带放行全部 AKShare
+路由）；本开关只开这一条窄路径，akshare_enabled 继续只管
+批量/同步。进程内限频：并发 1、两次间隔 ≥10 秒、每日 ≤50
+次（Asia/Shanghai，重启清零，非审计计数）。前端筛选页新增
+「按需查看单只基金」入口与 NO_NAV 详情内按钮，未落库/未评分/
+限频口径明示，DISABLED 时明示开关名。**部署需所有者批准：
+api+frontend 三文件 compose 重启 + 运行开关 6→7（仅多开
+ondemand 一个），无迁移；避让 21:10 净值批次。**
+
+对抗性自审 c0df86f 修复（每条先复现后修，回归节点
+test_product_nav_audit_regressions）：①未来日期净值被当
+「超新鲜」——stale_days 为负通过新鲜度过滤且配置不拒绝；
+现 latest_nav_in_future 明示、过滤失败、配置拒绝。②模拟
+计算量无界（20000 路径×任意期限可钉住 worker）；现期限
+≤3650 且路径×期限 ≤2000 万步。③极小金额分币舍入可使现金
+为负；现从最大仓位扣回并披露 amount_rounding_adjusted。
+④篮子未入选基金静默消失、类别上限放宽未披露；现
+not_selected_fund_codes 逐只列明、category_cap_effective
+恒披露、cap_widened 涵盖类别上限，前端结果区同步展示
+被拒绝/未入选，篮内样本/新鲜度放宽口径在页内明示。
+⑤模拟确认重复（基金,日期）多来源取价与产品序列口径
+不一致（按来源名字母序）；现统一累计净值完整行优先。
+⑥前端详情失败清空上次结果、筛选并发响应可乱序覆盖；
+现失败保留+重试文案、请求序号守卫。红线复核：formal
+gate 未被绕开、权重恒 0、available_at 未倒填、NO_ACTION
+未突破、鉴权/CSRF/owner 隔离无 P0。
+
+测试：新增 3 节点（ondemand 成功不落库/开关矩阵、错误映射
+与限频、审计回归），Docker 必测集 486→489，acceptance
+清单/计数同步点已更新。本地 product-nav 16 passed、
+相关 S03/S04/S07/S08/S09/S10 合计 72 passed、前端
+vue-tsc+vite build PASS、quant-gate runtime PASS。
+PC Docker 验收与推送 SHA 见本轮归档提交（未部署）。

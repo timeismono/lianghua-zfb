@@ -10,18 +10,18 @@ rejected by the services and passed through, never upgraded.
 """
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, require_csrf
 from app.config import settings
 from app.database import get_db
-from app.models import Quant2FundNav, User
+from app.models import Quant2Fund, Quant2FundNav, User
 from ..services import allocation_service as alloc
 from ..services import nav_product_service as navprod
 from ..services import recommendation_service as rec
@@ -104,6 +104,8 @@ def product_status(user: User = Depends(get_current_user)):
             "recommendation": settings.quant2_recommendation_enabled,
             "sim_ledger": settings.quant2_sim_enabled,
             "product_nav": settings.quant2_product_nav_enabled,
+            "product_nav_ondemand":
+                settings.quant2_product_nav_ondemand_enabled,
         },
         "pages": {
             "allocation": "IMPLEMENTED", "simulation": "IMPLEMENTED",
@@ -545,6 +547,119 @@ def product_nav_fund_detail(
     return {**out, **_nav_meta(db)}
 
 
+# --- Single-fund on-demand viewing (data on demand) -------------------
+# One explicit click -> one AKShare NAV fetch for ONE fund, in
+# memory only: nothing is written to quant2_fund_nav or any
+# business table, the fund is not scored and cannot enter
+# allocation/simulation/basket. Gated by its OWN default-off
+# switch on top of product_nav: quant2_product_nav_enabled means
+# stored rows only, and akshare_enabled (batch/sync collection)
+# is neither required nor opened by this path. POST + CSRF even
+# though read-only, because it triggers an external request.
+# Process-local limiter: concurrency 1, >=10s between fetch
+# starts, 50/day (Asia/Shanghai); restart resets counters.
+_ondemand_limiter = navprod.OnDemandLimiter()
+
+
+def _ondemand_provider():
+    from ..providers.akshare_provider import AkshareProvider
+    # retries=1: a no-NAV-page fund is a deterministic upstream
+    # shape; retrying only hammers upstream. Failure is reported
+    # honestly and the user may click again after the cooldown.
+    return AkshareProvider(retries=1)
+
+
+def _ondemand_meta():
+    return {
+        "source": navprod.ONDEMAND_SOURCE,
+        "stored": False,
+        "label": navprod.LABEL,
+        "available_at": "UNKNOWN",
+        "pit_qualified": False,
+        "formal_research_eligible": False,
+        "not_investment_advice": True,
+        "model_weights": {"qlib": 0, "chronos": 0},
+        "gate": gate.gate_payload(gate.FORMAL_SCREENING_RANKING_FACTOR),
+    }
+
+
+class NavOnDemandIn(BaseModel):
+    series_limit: int = Field(default=500, ge=0, le=5000)
+
+
+@router.post("/quant2/product/nav/ondemand/{code}")
+def product_nav_ondemand(code: str, body: NavOnDemandIn,
+                         db: Session = Depends(get_db),
+                         session=Depends(require_csrf)):
+    for enabled, name in (
+            _product_nav_switch(),
+            (settings.quant2_product_nav_ondemand_enabled,
+             "quant2_product_nav_ondemand_enabled")):
+        if not enabled:
+            raise HTTPException(status_code=403, detail={
+                "status": "DISABLED", "switch": name,
+                "reason": f"{name}_is_off", **_ondemand_meta()})
+    from ..providers.base import ProviderUnavailable, valid_fund_code
+    from ..services.nav_batch_service import (
+        FAILURE_NO_NAV_PAGE, FAILURE_RATE_LIMIT, classify_nav_failure)
+    if not valid_fund_code(code):
+        raise HTTPException(status_code=422, detail={
+            "status": "INVALID_INPUT",
+            "reason": "fund_code_must_be_6_digits",
+            **_ondemand_meta()})
+    fund = db.get(Quant2Fund, code)
+    if fund is None:
+        # No archive row: honest 404 WITHOUT touching upstream
+        # (never fetch extra profile data to invent an archive).
+        raise HTTPException(status_code=404, detail={
+            "status": "NOT_IN_DATA_CENTER",
+            "reason": "fund_archive_missing_no_upstream_call",
+            **_ondemand_meta()})
+    stored_records = int(db.scalar(
+        select(func.count()).select_from(Quant2FundNav)
+        .where(Quant2FundNav.fund_code == code)) or 0)
+    ok, reason, retry_after = _ondemand_limiter.acquire()
+    if not ok:
+        raise HTTPException(status_code=429, detail={
+            "status": "RATE_LIMITED_LOCAL", "reason": reason,
+            "retry_after_seconds": retry_after,
+            **_ondemand_meta()})
+    try:
+        try:
+            records = _ondemand_provider().get_fund_nav(code)
+            fetched_at = datetime.now(timezone.utc)
+        except ProviderUnavailable as exc:
+            kind = classify_nav_failure(str(exc))
+            if kind == FAILURE_RATE_LIMIT:
+                raise HTTPException(status_code=429, detail={
+                    "status": "UPSTREAM_RATE_LIMITED",
+                    "reason": "upstream_rate_limit_try_later",
+                    **_ondemand_meta()}) from None
+            if kind == FAILURE_NO_NAV_PAGE:
+                raise HTTPException(status_code=422, detail={
+                    "status": "NO_NAV_PAGE_UPSTREAM",
+                    "reason": "upstream_has_no_nav_page_for_this_"
+                              "fund_money_or_backend_load_class",
+                    **_ondemand_meta()}) from None
+            raise HTTPException(status_code=502, detail={
+                "status": "UPSTREAM_UNAVAILABLE",
+                "reason": "upstream_fetch_failed_nothing_stored",
+                "upstream_error": str(exc)[:300],
+                **_ondemand_meta()}) from None
+    finally:
+        _ondemand_limiter.release()
+    if not records:
+        raise HTTPException(status_code=422, detail={
+            "status": "NO_NAV_DATA_UPSTREAM",
+            "reason": "upstream_returned_no_nav_rows_nothing_stored",
+            **_ondemand_meta()})
+    out = navprod.ondemand_detail(
+        fund, records, series_limit=body.series_limit,
+        fetched_at=fetched_at)
+    return {**out, "stored_nav_records": stored_records,
+            **_ondemand_meta()}
+
+
 class NavAllocIn(BaseModel):
     amount: Decimal = Field(gt=0)
     horizon_days: int = Field(default=90, gt=0, le=3650)
@@ -659,10 +774,14 @@ def sim_confirm_from_nav(account_id: str, body: SimSettleIn,
     nav_map: dict[tuple[str, date], Decimal] = {}
     missing = []
     for h in due:
+        # Duplicate (fund, date) rows across sources resolve the
+        # same way as the product series loader: accumulated-NAV
+        # complete row first, then source name. Never averaged.
         nav = db.scalar(select(Quant2FundNav.unit_nav).where(
             Quant2FundNav.fund_code == h["fund_code"],
             Quant2FundNav.nav_date == h["nav_date"])
-            .order_by(Quant2FundNav.source).limit(1))
+            .order_by(Quant2FundNav.accumulated_nav.is_(None),
+                      Quant2FundNav.source).limit(1))
         if nav is None:
             missing.append({"fund_code": h["fund_code"],
                             "nav_date": str(h["nav_date"]),

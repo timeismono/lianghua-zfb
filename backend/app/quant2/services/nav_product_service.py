@@ -32,9 +32,12 @@ from __future__ import annotations
 import math
 import random
 import statistics
+import threading
+import time
 from collections import defaultdict
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal, ROUND_HALF_UP
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
@@ -195,6 +198,10 @@ def _metrics(fund: Quant2Fund, rows: list[tuple], agg: dict,
         "latest_unit_nav": latest[1] if latest else None,
         "latest_accumulated_nav": latest[2] if latest else None,
         "stale_days": (as_of - dates[-1]).days if dates else None,
+        # A latest NAV dated after as_of is a data-quality defect,
+        # never "extra fresh": flagged here, failed by the stale
+        # filter and rejected by allocation below.
+        "latest_nav_in_future": bool(dates and dates[-1] > as_of),
         "available_at": "UNKNOWN",
         "available_at_unknown_rows": agg["available_unknown"],
         "pit_qualified": False,
@@ -360,7 +367,7 @@ def _metric_filter(items: list[dict], *, min_score=None,
             return False
         if max_stale_days is not None and not (
                 it["stale_days"] is not None
-                and it["stale_days"] <= max_stale_days):
+                and 0 <= it["stale_days"] <= max_stale_days):
             return False
         return True
     return [it for it in items if ok(it)]
@@ -429,10 +436,24 @@ def fund_detail(db: Session, code: str, *, series_limit: int = 500,
                     dup.get(code, 0))
     item.pop("_factors", None)
     tail = rows[-series_limit:] if series_limit > 0 else []
-    # Chart payload: full-history basis value + running drawdown,
-    # downsampled to <=750 points (last point always kept) so the
-    # UI can draw NAV/drawdown without shipping every row. The
-    # downsampling is disclosed, never hidden.
+    chart, chart_total, step = _chart_payload(rows)
+    return {
+        "status": "OK", "label": LABEL, **_public(item),
+        "series": [{"date": str(r[0]), "unit_nav": r[1],
+                    "accumulated_nav": r[2],
+                    "source": r[3]} for r in tail],
+        "series_total": len(rows), "series_returned": len(tail),
+        "chart": chart, "chart_total_points": chart_total,
+        "chart_downsample_step": step,
+        "note": NOTE,
+    }
+
+
+def _chart_payload(rows: list[tuple]):
+    """Full-history basis value + running drawdown, downsampled
+    to <=750 points (last point always kept) so the UI can draw
+    NAV/drawdown without shipping every row. The downsampling
+    step is returned and disclosed, never hidden."""
     dates, values, _basis = _basis_values(rows)
     peak, chart_all = None, []
     for d, v in zip(dates, values):
@@ -444,16 +465,148 @@ def fund_detail(db: Session, code: str, *, series_limit: int = 500,
     chart = chart_all[::step]
     if chart_all and chart[-1] is not chart_all[-1]:
         chart.append(chart_all[-1])
+    return chart, len(chart_all), step
+
+
+# --- Single-fund on-demand viewing (data on demand) -------------------
+# Owner simplified route 2026-12-28: a fund not yet in the stored
+# NAV pool can be viewed descriptively from ONE explicit click.
+# The fetch itself lives in the route (provider call); everything
+# here is pure in-memory arithmetic over the returned records.
+# Nothing is written to quant2_fund_nav or any business table, the
+# fund is never scored (peer-percentile needs a peer pool a single
+# on-demand fund does not have), never enters allocation /
+# simulation / basket, and available_at stays UNKNOWN: fetched_at
+# is only the server observation moment, never a disclosure time.
+ONDEMAND_SOURCE = "akshare_fund_open_fund_info_em_ondemand"
+ONDEMAND_NOTE = (
+    "On-demand single-fund descriptive view fetched in memory "
+    "via the existing AKShare NAV path; NOT stored in the "
+    "database and not part of the stored NAV pool. "
+    "EXPERIMENTAL / UNVERIFIED: not a formal research result, "
+    "not a return prediction, not investment advice, and no "
+    "experimental score is given (single fund, no peer pool). "
+    "available_at is UNKNOWN (disclosure time not provided); "
+    "fetched_at is only the server observation moment. Results "
+    "are not PIT-qualified and FORMAL_RESEARCH remains BLOCKED.")
+
+
+def ondemand_detail(fund: Quant2Fund, records, *,
+                    series_limit: int = 500,
+                    as_of: date | None = None,
+                    fetched_at: datetime | None = None) -> dict:
+    """Descriptive metrics + chart over in-memory NavRecords.
+
+    Duplicate dates resolve deterministically (accumulated NAV
+    present wins) and are counted; non-positive unit NAV rows are
+    dropped and counted, never repaired. Fewer than 2 usable
+    points is an honest INSUFFICIENT_SAMPLE with null metrics,
+    never a fabricated zero drawdown/return.
+    """
+    by_date: dict[date, tuple] = {}
+    duplicates = invalid = 0
+    for rec in records:
+        unit = float(rec.unit_nav) if rec.unit_nav is not None else None
+        if unit is None or not math.isfinite(unit) or unit <= 0:
+            invalid += 1
+            continue
+        acc = (float(rec.accumulated_nav)
+               if rec.accumulated_nav is not None else None)
+        if acc is not None and (not math.isfinite(acc) or acc <= 0):
+            acc = None
+        entry = (rec.nav_date, unit, acc, ONDEMAND_SOURCE)
+        prev = by_date.get(rec.nav_date)
+        if prev is None:
+            by_date[rec.nav_date] = entry
+        else:
+            duplicates += 1
+            if prev[2] is None and acc is not None:
+                by_date[rec.nav_date] = entry
+    rows = [by_date[d] for d in sorted(by_date)]
+    agg = {"count": len(rows),
+           "available_unknown": len(rows)}
+    item = _metrics(fund, rows, agg, as_of or date.today(), duplicates)
+    item.pop("_factors", None)
+    if len(rows) < 2:
+        for key in ("return_1m", "return_3m", "return_6m",
+                    "return_1y", "return_3y", "annualized_return",
+                    "annualized_volatility", "max_drawdown",
+                    "sharpe_descriptive", "sortino_descriptive",
+                    "calmar_descriptive", "positive_month_ratio"):
+            item[key] = None
+    tail = rows[-series_limit:] if series_limit > 0 else []
+    chart, chart_total, step = _chart_payload(rows)
     return {
-        "status": "OK", "label": LABEL, **_public(item),
+        "status": "OK" if len(rows) >= 2 else "INSUFFICIENT_SAMPLE",
+        "label": LABEL, **_public(item),
+        "experimental_score": None,
+        "score_label": LABEL,
+        "score_unavailable_reason":
+            "single_fund_no_peer_pool_ondemand_not_scored",
+        "stored": False,
+        "persistence": "not_stored_memory_only",
+        "source": ONDEMAND_SOURCE,
+        "fetched_at": fetched_at.isoformat() if fetched_at else None,
+        "invalid_rows_dropped": invalid,
         "series": [{"date": str(r[0]), "unit_nav": r[1],
                     "accumulated_nav": r[2],
                     "source": r[3]} for r in tail],
         "series_total": len(rows), "series_returned": len(tail),
-        "chart": chart, "chart_total_points": len(chart_all),
+        "chart": chart, "chart_total_points": chart_total,
         "chart_downsample_step": step,
-        "note": NOTE,
+        "note": ONDEMAND_NOTE,
     }
+
+
+class OnDemandLimiter:
+    """Process-local guard for the interactive fetch path.
+
+    One fetch at a time (busy callers get an honest refusal, no
+    queue), a minimum interval between fetch starts, and a daily
+    cap per Asia/Shanghai calendar day. State is in memory only:
+    a restart resets the counters, so this is an upstream-
+    politeness guard, never an audit record. The deployed api is
+    a single uvicorn worker; if that ever changes this limiter
+    must move to shared state (which would need its own owner
+    approval, as it implies persistence).
+    """
+
+    def __init__(self, *, min_interval_seconds: float = 10.0,
+                 daily_cap: int = 50, clock=time.monotonic,
+                 today=None):
+        self.min_interval_seconds = min_interval_seconds
+        self.daily_cap = daily_cap
+        self._clock = clock
+        self._today = today or (
+            lambda: datetime.now(ZoneInfo("Asia/Shanghai")).date())
+        self._lock = threading.Lock()
+        self._last_start: float | None = None
+        self._day: date | None = None
+        self._day_count = 0
+
+    def acquire(self):
+        """(ok, reason, retry_after_seconds). On ok the caller
+        MUST call release() when the fetch finishes."""
+        if not self._lock.acquire(blocking=False):
+            return False, "ondemand_fetch_in_progress", None
+        now = self._clock()
+        today = self._today()
+        if self._day != today:
+            self._day, self._day_count = today, 0
+        if self._day_count >= self.daily_cap:
+            self._lock.release()
+            return False, "ondemand_daily_cap_reached", None
+        if self._last_start is not None:
+            wait = self.min_interval_seconds - (now - self._last_start)
+            if wait > 0:
+                self._lock.release()
+                return False, "ondemand_cooldown", round(wait, 1)
+        self._last_start = now
+        self._day_count += 1
+        return True, None, None
+
+    def release(self):
+        self._lock.release()
 
 
 def _distribute(selected: list[dict], investable: float, min_w: float,
@@ -543,6 +696,10 @@ def allocation(db: Session, *, amount: Decimal, horizon_days: int,
         elif it["max_drawdown"] is None:
             rejected.append({"fund_code": it["fund_code"],
                              "reason": "max_drawdown_unavailable"})
+        elif it.get("latest_nav_in_future"):
+            rejected.append({"fund_code": it["fund_code"],
+                             "reason": "latest_nav_in_future",
+                             "latest_nav_date": it["latest_nav_date"]})
         elif it["stale_days"] is not None \
                 and it["stale_days"] > max_stale_days:
             rejected.append({"fund_code": it["fund_code"],
@@ -556,8 +713,14 @@ def allocation(db: Session, *, amount: Decimal, horizon_days: int,
         max_w = max(max_w, investable / len(candidates))
         effective_category_cap = 1.0
     base["per_fund_cap_effective"] = round(max_w, 6)
+    base["category_cap_effective"] = effective_category_cap
+    # Widening disclosure covers BOTH caps: an explicit basket
+    # also lifts the category cap to 1.0 even when the per-fund
+    # cap needed no widening (large basket, one category).
     base["cap_widened_for_explicit_basket"] = bool(
-        explicit_basket and max_w > PROFILE_CAPS[risk_profile][1])
+        explicit_basket and (
+            max_w > PROFILE_CAPS[risk_profile][1]
+            or effective_category_cap > category_cap))
     base["accounting"] = accounting
     base["rejected"] = rejected
     base["candidate_count"] = len(candidates)
@@ -638,6 +801,22 @@ def allocation(db: Session, *, amount: Decimal, horizon_days: int,
             "nav_basis": it["nav_basis"],
             "available_at": "UNKNOWN", "pit_qualified": False,
         })
+    # Cent rounding can overshoot a tiny amount (e.g. 0.02 split
+    # three ways rounds to 0.01 x3): pull the excess back from
+    # the largest positions so cash never goes negative, and
+    # disclose the adjustment instead of hiding it.
+    rounding_adjusted = False
+    if spent > amount:
+        excess = spent - amount
+        for pos in sorted(positions,
+                          key=lambda p: -Decimal(p["amount"])):
+            if excess <= 0:
+                break
+            cut = min(excess, Decimal(pos["amount"]))
+            pos["amount"] = str(Decimal(pos["amount"]) - cut)
+            excess -= cut
+            spent -= cut
+            rounding_adjusted = True
     fees = [it["annual_fee_pct"] for it in selected]
     weighted_fee = (sum(weights[it["fund_code"]] * it["annual_fee_pct"]
                         for it in selected) / 100.0
@@ -656,7 +835,13 @@ def allocation(db: Session, *, amount: Decimal, horizon_days: int,
                                      if weighted_fee is not None else None),
         "category_weights": {k: round(v, 6)
                              for k, v in cat_weights.items()},
-        "category_cap_effective": effective_category_cap,
+        # Basket/auto candidates that did not make the final
+        # selection (max_funds cut, min-weight shrink, drawdown
+        # swaps) are named, never silently dropped.
+        "not_selected_fund_codes": [
+            it["fund_code"] for it in candidates
+            if it["fund_code"] not in weights],
+        "amount_rounding_adjusted": rounding_adjusted,
     }
 
 
@@ -710,9 +895,16 @@ def simulation(db: Session, *, positions: list[dict],
         return {**base, "status": "INVALID_INPUT", "rejected": [],
                 "reasons": ["weights_plus_cash_must_sum_to_one"]}
     if not (100 <= n_paths <= 20000) or not horizons \
-            or any(h <= 0 for h in horizons):
+            or any(h <= 0 or h > 3650 for h in horizons):
         return {**base, "status": "INVALID_INPUT", "rejected": [],
                 "reasons": ["simulation_parameters_out_of_range"]}
+    # Bound total bootstrap work: n_paths x longest horizon is
+    # the inner-loop step count. Without this an authenticated
+    # caller could pin a worker with 20000 x 3650 steps.
+    if n_paths * max(horizons) > 20_000_000:
+        return {**base, "status": "INVALID_INPUT", "rejected": [],
+                "reasons": ["simulation_work_too_large_"
+                            "reduce_paths_or_horizon"]}
     codes = [p["fund_code"] for p in positions]
     series, _dup = _load_series(db, codes)
     missing = [c for c in codes if not series.get(c)]

@@ -123,6 +123,18 @@ class Settings(BaseSettings):
     # FORMAL_RESEARCH stays BLOCKED, recommendation is always
     # NO_ACTION regardless of this switch.
     quant2_product_nav_enabled: bool = False
+    # Product-layer single-fund on-demand NAV viewing ("data on
+    # demand", owner simplified route 2026-12-28): default off.
+    # This is the ONLY switch for the interactive AKShare fetch
+    # path -- one fund per explicit user click, rate-limited,
+    # in-memory only, NEVER written to quant2_fund_nav or any
+    # business table, never scored, available_at stays UNKNOWN.
+    # It is deliberately separate from akshare_enabled (batch /
+    # sync collection) and from quant2_product_nav_enabled
+    # (stored rows only): enabling it opens no collection route,
+    # no batch scope and no other AKShare endpoint. Turning it
+    # on in production is an owner deployment decision.
+    quant2_product_nav_ondemand_enabled: bool = False
 
 
 settings = Settings()

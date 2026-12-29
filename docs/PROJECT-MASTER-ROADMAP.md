@@ -385,3 +385,19 @@ Docker 483 PASS（392.47s，JUnit 483/0/0/0，
 manifest fd3638bc…），业务库未写、开关全关未部署
 （部署开关分档决策见
 docs/quant/PRODUCT-NAV-DESCRIPTIVE.md）。
+
+## 22. 产品先行：按需单只查看 + 对抗审计修复（2026-12-29）
+
+「数据按需」增量：未同步进 376 只池子的单只基金经
+POST /quant2/product/nav/ondemand/{code} 单只实时取数
+（既有 AKShare 路径、retries=1、进程内限频并发1/间隔
+≥10s/日≤50），内存描述指标+双图，不落业务库、不评分
+（单只无同类池）、不进篮子/配置/模拟，available_at
+UNKNOWN、EXPERIMENTAL_UNVERIFIED、formal BLOCKED 不变。
+新专用开关 quant2_product_nav_ondemand_enabled 默认关
+（不借 product_nav、不翻 akshare_enabled），部署需
+所有者批准开关 6→7。同期对抗自审 c0df86f 修复未来
+净值日误判新鲜、模拟计算量无界、极小金额现金为负、
+篮子未入选/类别上限放宽未披露、模拟确认重复来源
+取价口径不一致、前端失败清空/响应乱序。Docker
+必测集 486→489。见 PRODUCT-NAV-DESCRIPTIVE.md。

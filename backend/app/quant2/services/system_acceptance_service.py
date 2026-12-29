@@ -37,6 +37,7 @@ FEATURE_SWITCHES = (
     "quant2_coverage_expansion_enabled",
     "quant2_calendar_evidence_intake_enabled",
     "quant2_product_nav_enabled",
+    "quant2_product_nav_ondemand_enabled",
 )
 
 # Code-versioned evidence registry: sealed-stage engineering evidence and

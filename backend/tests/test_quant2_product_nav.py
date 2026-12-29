@@ -24,7 +24,8 @@ def on(monkeypatch):
     monkeypatch.setattr(settings, "quant2_enabled", True)
     for name in ("quant2_allocation_enabled", "quant2_simulation_enabled",
                  "quant2_recommendation_enabled", "quant2_sim_enabled",
-                 "quant2_product_nav_enabled"):
+                 "quant2_product_nav_enabled",
+                 "quant2_product_nav_ondemand_enabled"):
         monkeypatch.setattr(settings, name, True)
 
 
@@ -331,7 +332,7 @@ def test_sim_confirm_from_real_nav(client, on, db_session_factory):
 def test_product_nav_script_nodes_and_count():
     from tests.test_quant2_d02bc02_r1_calendar import _script_text
     script = _script_text()
-    assert "exactly 486 required" in script
+    assert "exactly 489 required" in script
     for node in (
             "test_product_nav_switch_off_403_and_status",
             "test_product_nav_empty_db_honest",
@@ -345,7 +346,10 @@ def test_product_nav_script_nodes_and_count():
             "test_product_nav_screening_filters_facets_pagination",
             "test_product_nav_detail_chart_drawdown_downsample",
             "test_product_nav_basket_allocation_restricted",
-            "test_product_nav_script_nodes_and_count"):
+            "test_product_nav_script_nodes_and_count",
+            "test_product_nav_ondemand_single_fund_not_stored",
+            "test_product_nav_ondemand_errors_and_limiter",
+            "test_product_nav_audit_regressions"):
         assert f"tests/test_quant2_product_nav.py::{node}" in script
 
 
@@ -448,3 +452,281 @@ def test_product_nav_basket_allocation_restricted(
     assert body["status"] == "INFEASIBLE"
     assert body["positions"] == []
     assert body["accounting"]["missing_requested_codes"] == ["123456"]
+
+
+class _FakeOndemandProvider:
+    """In-memory provider double: records or raises, counts calls.
+    The product code must never persist what this returns."""
+
+    def __init__(self, records=None, error=None):
+        self.records = records or []
+        self.error = error
+        self.calls = 0
+
+    def get_fund_nav(self, code):
+        self.calls += 1
+        if self.error is not None:
+            raise self.error
+        return list(self.records)
+
+
+def _ondemand_records(days=400, acc=True, end=END):
+    from app.quant2.providers.base import NavRecord
+    value, out = 1.0, []
+    start = end - timedelta(days=days - 1)
+    for i in range(days):
+        value *= 1.0 + 0.0006 + 0.01 * math.sin(i / 9.0)
+        out.append(NavRecord(
+            fund_code="999999", nav_date=start + timedelta(days=i),
+            unit_nav=Decimal(str(round(value, 6))),
+            accumulated_nav=(Decimal(str(round(value, 6)))
+                             if acc else None)))
+    return out
+
+
+def _install_ondemand(monkeypatch, provider):
+    from app.quant2.api import product_routes
+    from app.quant2.services import nav_product_service as navprod
+    monkeypatch.setattr(product_routes, "_ondemand_provider",
+                        lambda: provider)
+    monkeypatch.setattr(product_routes, "_ondemand_limiter",
+                        navprod.OnDemandLimiter())
+
+
+def test_product_nav_ondemand_single_fund_not_stored(
+        client, on, db_session_factory, monkeypatch):
+    with db_session_factory() as db:
+        db.add(Quant2Fund(code="999999", name="未同步混合A",
+                          fund_type="混合型", company="测试基金公司",
+                          share_class="A",
+                          management_fee_pct=Decimal("1.20"),
+                          custody_fee_pct=Decimal("0.20"),
+                          source="test_fixture"))
+        db.commit()
+    provider = _FakeOndemandProvider(_ondemand_records())
+    _install_ondemand(monkeypatch, provider)
+    # akshare_enabled stays OFF: the on-demand switch is the only
+    # gate for this narrow path and opens no collection route.
+    monkeypatch.setattr(settings, "akshare_enabled", False)
+    login(client)
+    # Own switch off -> 403 DISABLED naming it, no upstream call.
+    monkeypatch.setattr(
+        settings, "quant2_product_nav_ondemand_enabled", False)
+    r = client.post("/api/v1/quant2/product/nav/ondemand/999999",
+                    json={}, headers=_csrf(client))
+    assert r.status_code == 403
+    assert r.json()["detail"]["switch"] == \
+        "quant2_product_nav_ondemand_enabled"
+    assert provider.calls == 0
+    monkeypatch.setattr(
+        settings, "quant2_product_nav_ondemand_enabled", True)
+    # No CSRF -> rejected before any upstream call.
+    r = client.post("/api/v1/quant2/product/nav/ondemand/999999",
+                    json={})
+    assert r.status_code in (401, 403)
+    assert provider.calls == 0
+    r = client.post("/api/v1/quant2/product/nav/ondemand/999999",
+                    json={"series_limit": 10}, headers=_csrf(client))
+    body = r.json()
+    assert r.status_code == 200, body
+    assert provider.calls == 1
+    assert body["status"] == "OK"
+    assert body["stored"] is False
+    assert body["persistence"] == "not_stored_memory_only"
+    assert body["stored_nav_records"] == 0
+    assert body["source"] == \
+        "akshare_fund_open_fund_info_em_ondemand"
+    assert body["fetched_at"]
+    # Single fund: descriptive metrics yes, experimental score no.
+    assert body["experimental_score"] is None
+    assert body["score_unavailable_reason"] == \
+        "single_fund_no_peer_pool_ondemand_not_scored"
+    assert body["samples"] == 399
+    assert body["return_1y"] is not None
+    assert body["max_drawdown"] <= 0
+    assert body["nav_basis"] == "accumulated_nav_total_return"
+    assert body["series_total"] == 400
+    assert body["series_returned"] == 10
+    assert body["chart"][-1]["date"] == str(END)
+    assert body["label"] == "EXPERIMENTAL_UNVERIFIED"
+    assert body["available_at"] == "UNKNOWN"
+    assert body["pit_qualified"] is False
+    assert body["not_investment_advice"] is True
+    assert body["model_weights"] == {"qlib": 0, "chronos": 0}
+    assert body["gate"]["gate_status"] == "BLOCKED"
+    # Nothing landed in the business tables.
+    with db_session_factory() as db:
+        assert db.query(Quant2FundNav).count() == 0
+    # Status endpoint discloses the dedicated switch.
+    r = client.get("/api/v1/quant2/product/status")
+    assert r.json()["switches"]["product_nav_ondemand"] is True
+
+
+def test_product_nav_ondemand_errors_and_limiter(
+        client, on, db_session_factory, monkeypatch):
+    from app.quant2.providers.base import ProviderUnavailable
+    with db_session_factory() as db:
+        db.add(Quant2Fund(code="999999", name="未同步混合A",
+                          fund_type="混合型", source="test_fixture"))
+        db.commit()
+    login(client)
+    url = "/api/v1/quant2/product/nav/ondemand/999999"
+    # Archive missing -> 404 and upstream never touched.
+    provider = _FakeOndemandProvider(_ondemand_records())
+    _install_ondemand(monkeypatch, provider)
+    r = client.post("/api/v1/quant2/product/nav/ondemand/123456",
+                    json={}, headers=_csrf(client))
+    assert r.status_code == 404
+    assert r.json()["detail"]["status"] == "NOT_IN_DATA_CENTER"
+    assert provider.calls == 0
+    # Malformed code -> 422, still no upstream call.
+    r = client.post("/api/v1/quant2/product/nav/ondemand/abc",
+                    json={}, headers=_csrf(client))
+    assert r.status_code == 422
+    assert provider.calls == 0
+    # No-NAV-page upstream shape -> honest 422 (not "not found").
+    _install_ondemand(monkeypatch, _FakeOndemandProvider(error=
+        ProviderUnavailable("Data_netWorthTrend is not defined")))
+    r = client.post(url, json={}, headers=_csrf(client))
+    assert r.status_code == 422
+    assert r.json()["detail"]["status"] == "NO_NAV_PAGE_UPSTREAM"
+    # Upstream rate limit -> 429.
+    _install_ondemand(monkeypatch, _FakeOndemandProvider(error=
+        ProviderUnavailable("HTTP 429 too many requests")))
+    r = client.post(url, json={}, headers=_csrf(client))
+    assert r.status_code == 429
+    assert r.json()["detail"]["status"] == "UPSTREAM_RATE_LIMITED"
+    # Other upstream failure -> 502, nothing stored.
+    _install_ondemand(monkeypatch, _FakeOndemandProvider(error=
+        ProviderUnavailable("connection reset")))
+    r = client.post(url, json={}, headers=_csrf(client))
+    assert r.status_code == 502
+    assert r.json()["detail"]["status"] == "UPSTREAM_UNAVAILABLE"
+    # Empty upstream series -> honest 422, never demo data.
+    _install_ondemand(monkeypatch, _FakeOndemandProvider([]))
+    r = client.post(url, json={}, headers=_csrf(client))
+    assert r.status_code == 422
+    assert r.json()["detail"]["status"] == "NO_NAV_DATA_UPSTREAM"
+    # Accumulated NAV missing -> WARNING basis disclosed.
+    _install_ondemand(monkeypatch, _FakeOndemandProvider(
+        _ondemand_records(acc=False)))
+    r = client.post(url, json={}, headers=_csrf(client))
+    assert r.status_code == 200, r.text
+    assert r.json()["nav_basis"] == "WARNING_unit_nav_unadjusted"
+    # Limiter: immediate second fetch refused locally, upstream
+    # called exactly once.
+    provider = _FakeOndemandProvider(_ondemand_records())
+    _install_ondemand(monkeypatch, provider)
+    r = client.post(url, json={}, headers=_csrf(client))
+    assert r.status_code == 200
+    r = client.post(url, json={}, headers=_csrf(client))
+    assert r.status_code == 429
+    assert r.json()["detail"]["status"] == "RATE_LIMITED_LOCAL"
+    assert r.json()["detail"]["reason"] == "ondemand_cooldown"
+    assert provider.calls == 1
+    with db_session_factory() as db:
+        assert db.query(Quant2FundNav).count() == 0
+
+
+def test_product_nav_audit_regressions(client, on, db_session_factory):
+    """2026-12-29 adversarial audit fixes, each reproduced first:
+    future-dated NAV treated as extra-fresh, unbounded simulation
+    work, cent-rounding negative cash, silent basket drops /
+    category-cap widening, duplicate-source confirm pricing."""
+    _seed_pool(db_session_factory)
+    with db_session_factory() as db:
+        _seed_fund(db, "888888", "未来净值混合A", "混合型",
+                   end=date(2027, 6, 1))
+    login(client)
+    # Future latest NAV: flagged, failed by the stale filter,
+    # rejected by allocation even with a wide stale allowance.
+    body = client.get("/api/v1/quant2/product/nav/funds", params={
+        "min_samples": 60, "limit": 50}).json()
+    fut = [i for i in body["items"] if i["fund_code"] == "888888"]
+    assert fut and fut[0]["latest_nav_in_future"] is True
+    assert fut[0]["stale_days"] < 0
+    body = client.get("/api/v1/quant2/product/nav/funds", params={
+        "min_samples": 60, "limit": 50,
+        "max_stale_days": 3650}).json()
+    assert "888888" not in [i["fund_code"] for i in body["items"]]
+    r = client.post("/api/v1/quant2/product/nav/allocation", json={
+        "amount": "50000", "risk_profile": "aggressive",
+        "max_funds": 2, "min_samples": 60, "max_stale_days": 3650,
+        "fund_codes": ["888888", "110011"]}, headers=_csrf(client))
+    body = r.json()
+    assert {"fund_code": "888888",
+            "reason": "latest_nav_in_future",
+            "latest_nav_date": "2027-06-01"} in body["rejected"]
+    assert "888888" not in [p["fund_code"]
+                            for p in body["positions"]]
+    # Simulation work bound + horizon cap.
+    for payload, reason in (
+            ({"positions": [{"fund_code": "110011", "weight": 1.0}],
+              "horizons": [3650], "n_paths": 20000},
+             "simulation_work_too_large_reduce_paths_or_horizon"),
+            ({"positions": [{"fund_code": "110011", "weight": 1.0}],
+              "horizons": [3651], "n_paths": 100},
+             "simulation_parameters_out_of_range")):
+        r = client.post("/api/v1/quant2/product/nav/simulation",
+                        json=payload, headers=_csrf(client))
+        assert r.json()["status"] == "INVALID_INPUT"
+        assert reason in r.json()["reasons"]
+    # Tiny amount: cent rounding must never make cash negative.
+    r = client.post("/api/v1/quant2/product/nav/allocation", json={
+        "amount": "0.02", "risk_profile": "aggressive",
+        "max_funds": 3, "cash_reserve_ratio": 0.05,
+        "min_samples": 60, "max_stale_days": 3650,
+        "fund_codes": ["110011", "110020", "270042"]},
+        headers=_csrf(client))
+    body = r.json()
+    assert body["status"] == "FEASIBLE_EXPERIMENTAL", body
+    assert Decimal(body["cash_amount"]) >= 0
+    assert sum(Decimal(p["amount"]) for p in body["positions"]) \
+        + Decimal(body["cash_amount"]) == Decimal("0.02")
+    # Auto allocation: category cap disclosed, drops named.
+    r = client.post("/api/v1/quant2/product/nav/allocation", json={
+        "amount": "100000", "risk_profile": "aggressive",
+        "max_funds": 3, "min_samples": 252,
+        "max_stale_days": 3650}, headers=_csrf(client))
+    body = r.json()
+    assert body["status"] == "FEASIBLE_EXPERIMENTAL", body
+    assert body["category_cap_effective"] == 0.60
+    assert body["cap_widened_for_explicit_basket"] is False
+    assert body["not_selected_fund_codes"]
+    assert not set(body["not_selected_fund_codes"]) & {
+        p["fund_code"] for p in body["positions"]}
+    # Explicit same-category basket: category-cap widening to
+    # 1.0 is disclosed even though it is not the per-fund cap.
+    r = client.post("/api/v1/quant2/product/nav/allocation", json={
+        "amount": "50000", "risk_profile": "aggressive",
+        "max_funds": 2, "min_samples": 60, "max_stale_days": 3650,
+        "fund_codes": ["110020", "270042"]}, headers=_csrf(client))
+    body = r.json()
+    assert body["status"] == "FEASIBLE_EXPERIMENTAL", body
+    assert body["category_cap_effective"] == 1.0
+    assert body["cap_widened_for_explicit_basket"] is True
+    # Sim confirm duplicate (fund, date): accumulated-complete
+    # row wins over an alphabetically-earlier incomplete source.
+    r = client.post("/api/v1/quant2/sim/accounts", json={
+        "name": "sim-dup", "initial_cash_cny": "100000"},
+        headers=_csrf(client))
+    acct = r.json()["id"]
+    r = client.post(f"/api/v1/quant2/sim/accounts/{acct}/subscribe",
+                    json={"fund_code": "110011",
+                          "amount_cny": "10000",
+                          "submitted_at": "2026-12-21T10:00:00+08:00"},
+                    headers=_csrf(client))
+    nav_date = date.fromisoformat(r.json()["nav_date"])
+    with db_session_factory() as db:
+        db.add(Quant2FundNav(
+            fund_code="110011", nav_date=nav_date,
+            unit_nav=Decimal("9.999999"), accumulated_nav=None,
+            source="aaa_incomplete", available_at=None,
+            available_at_basis="unknown"))
+        db.commit()
+    r = client.post(
+        f"/api/v1/quant2/sim/accounts/{acct}/confirm-from-nav",
+        json={"as_of": "2026-12-31"}, headers=_csrf(client))
+    confirmed = r.json()["confirmed"]
+    assert len(confirmed) == 1
+    assert Decimal(confirmed[0]["nav"]) != Decimal("9.999999")

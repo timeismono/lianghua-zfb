@@ -69,21 +69,28 @@ async function loadCoverage() {
     else { state.value = 'error'; message.value = c.message }
   }
 }
+let loadSeq = 0
 async function loadFunds(resetPage = false) {
   if (resetPage) offset.value = 0
+  const seq = ++loadSeq
   busy.value = true; message.value = ''
   try {
-    result.value = await api<any>(`/quant2/product/nav/funds?${buildParams()}`)
+    const r = await api<any>(`/quant2/product/nav/funds?${buildParams()}`)
+    if (seq !== loadSeq) return // stale response, a newer load owns the table
+    result.value = r
     // Page past the end (filters narrowed): step back once.
     if (!result.value.items?.length && result.value.total > 0 && offset.value > 0) {
       offset.value = Math.max(0, (result.value.pages - 1) * pageSize.value)
-      result.value = await api<any>(`/quant2/product/nav/funds?${buildParams()}`)
+      const r2 = await api<any>(`/quant2/product/nav/funds?${buildParams()}`)
+      if (seq !== loadSeq) return
+      result.value = r2
     }
   } catch (e: any) {
+    if (seq !== loadSeq) return
     // Keep the previous table visible; show the failure + retry.
     message.value = `${classifyError(e).message}（下方为上一次成功结果，未刷新。）`
   }
-  busy.value = false
+  if (seq === loadSeq) busy.value = false
 }
 function prevPage() { if (offset.value > 0) { offset.value -= pageSize.value; loadFunds() } }
 function nextPage() { if (result.value?.has_more) { offset.value += pageSize.value; loadFunds() } }
@@ -117,8 +124,8 @@ async function openDetail(code: string) {
   try {
     detail.value = await api<any>(`/quant2/product/nav/funds/${code}?series_limit=30`)
   } catch (e: any) {
-    detailError.value = classifyError(e).message
-    detail.value = null
+    // Keep the previous detail visible under the error banner.
+    detailError.value = `${classifyError(e).message}${detail.value ? '（下方为上一次成功详情，未刷新。）' : ''}`
   }
   detailBusy.value = false
 }
@@ -140,6 +147,46 @@ function linePath(key: string, top: number, height: number, floor?: number) {
   const span = max - min || 1
   return pts.map((p, i) =>
     `${i === 0 ? 'M' : 'L'}${(i / (pts.length - 1) * 860 + 20).toFixed(1)},${(top + (1 - (Number(p[key]) - min) / span) * height).toFixed(1)}`).join(' ')
+}
+// --- Single-fund on-demand viewing (data on demand) ------------------
+// For a fund not yet in the stored pool: one explicit click fetches
+// ONE fund via the existing AKShare path, in memory only (never
+// stored, never scored, cannot enter the basket). Gated by its own
+// default-off switch quant2_product_nav_ondemand_enabled; when off
+// the server answers 403 DISABLED and we say so, no demo curve.
+const ondemandCode = ref('')
+const ondemandBusy = ref(false)
+const ondemandMessage = ref('')
+async function openOndemand(codeArg?: string) {
+  const code = (codeArg ?? ondemandCode.value).trim()
+  if (!/^\d{6}$/.test(code)) { ondemandMessage.value = '请输入 6 位基金代码。'; return }
+  ondemandBusy.value = true; ondemandMessage.value = ''
+  try {
+    const r = await api<any>(`/quant2/product/nav/ondemand/${code}`, {
+      method: 'POST', body: JSON.stringify({ series_limit: 30 }),
+    })
+    detail.value = { ...r, ondemand: true }
+    detailError.value = ''
+    if (r.status === 'INSUFFICIENT_SAMPLE') {
+      ondemandMessage.value = '上游返回净值点不足 2 个，指标为空（INSUFFICIENT_SAMPLE），不补演示数据。'
+    }
+  } catch (e: any) {
+    const d = e?.detail
+    if (e?.status === 403 && d?.status === 'DISABLED') {
+      ondemandMessage.value = `DISABLED：按需查看开关 ${d.switch ?? ''} 未开启（默认关，开启需所有者批准部署）。未发起上游请求。`
+    } else if (e?.status === 404) {
+      ondemandMessage.value = '该代码不在基金档案中（NOT_IN_DATA_CENTER），未发起上游请求。'
+    } else if (e?.status === 429) {
+      ondemandMessage.value = `请求过于频繁（${d?.reason ?? 'rate_limited'}）${d?.retry_after_seconds ? `，约 ${d.retry_after_seconds} 秒后可重试` : '，稍后再试'}。`
+    } else if (d?.status === 'NO_NAV_PAGE_UPSTREAM') {
+      ondemandMessage.value = '上游无该基金净值页（货币型/后端收费份额常见），无法按需查看；这不表示基金不存在。'
+    } else if (d?.status === 'NO_NAV_DATA_UPSTREAM') {
+      ondemandMessage.value = '上游返回空净值序列（NO_NAV_DATA_UPSTREAM），不展示演示曲线。'
+    } else {
+      ondemandMessage.value = `按需查看失败：${d?.reason ?? classifyError(e).message}（未落库，可稍后重试。）`
+    }
+  }
+  ondemandBusy.value = false
 }
 const navPath = computed(() => linePath('value', 10, 130))
 const ddPath = computed(() => linePath('drawdown', 165, 70, -0.01))
@@ -243,6 +290,16 @@ onMounted(loadCoverage)
         <div><span>available_at 未知行</span><b>{{ coverage.available_at_unknown_rows }}</b></div>
       </div>
 
+      <div class="row ondemand">
+        <span class="note"><b>按需查看单只基金</b>（未同步进净值池也可看；单只实时取数、只在内存、不落库、不评分、不能进自选篮）：</span>
+        <input v-model="ondemandCode" placeholder="6 位基金代码" maxlength="6" style="width:130px"
+               @keyup.enter="openOndemand()" />
+        <button :disabled="ondemandBusy" @click="openOndemand()">
+          {{ ondemandBusy ? '取数中…' : '按需查看' }}
+        </button>
+        <span class="note">限频：同时 1 只、两次间隔 ≥10 秒、每日 ≤50 次；开关默认关。</span>
+      </div>
+      <p v-if="ondemandMessage" class="msg">{{ ondemandMessage }}</p>
       <div class="row presets">
         <span class="note">快捷预设：</span>
         <button @click="preset('lowvol')">低波动</button>
@@ -334,14 +391,16 @@ onMounted(loadCoverage)
       </template>
 
       <section v-if="detailBusy" class="panel note">正在加载基金详情（真实净值）…</section>
-      <section v-else-if="detailError" class="banner error">{{ detailError }}</section>
-      <section v-else-if="detail" class="panel detail">
+      <section v-if="detailError" class="banner error">{{ detailError }}</section>
+      <section v-if="detail" class="panel detail">
         <div class="row" style="justify-content:space-between">
           <h4>{{ detail.fund_code }} {{ detail.name }} <span class="status-tag">{{ detail.status }} · EXPERIMENTAL_UNVERIFIED</span></h4>
           <button @click="detail = null">关闭详情</button>
         </div>
         <template v-if="detail.status === 'NO_NAV_DATA'">
-          <p class="note">NO_NAV_DATA：该基金尚无已入库真实净值（每晚批次续填中），不展示演示曲线。</p>
+          <p class="note">NO_NAV_DATA：该基金尚无已入库真实净值（每晚批次续填中），不展示演示曲线。
+            <button :disabled="ondemandBusy" @click="openOndemand(detail.fund_code)">按需查看这只（不落库）</button>
+          </p>
         </template>
         <template v-else>
           <div class="kpis">
@@ -369,8 +428,12 @@ onMounted(loadCoverage)
             <path :d="ddPath" class="dd-line" />
           </svg>
           <p v-else class="note">净值点不足 2 个，无法绘图（不补演示点）。</p>
-          <p class="note">上：净值口径值走势；下：相对历史峰值回撤。历史描述，非预测、非投资建议；available_at=UNKNOWN。</p>
-          <button @click="toggleBasket(detail)">{{ inBasket(detail.fund_code) ? '移出自选篮' : '加入自选篮' }}</button>
+          <p class="note">上：净值口径值走势；下：相对历史峰值回撤。历史描述，非预测、非投资建议；available_at=UNKNOWN。<template v-if="detail.latest_nav_in_future">⚠ 最新净值日 {{ detail.latest_nav_date }} 在未来，属数据质量异常，不视为新鲜数据。</template></p>
+          <p v-if="detail.ondemand" class="note">
+            按需取数（来源 {{ detail.source }}，抓取时刻 {{ detail.fetched_at }}）：<b>未落库</b>、不在已入库净值池
+            （库内该基金净值行 {{ detail.stored_nav_records ?? 0 }}），不给实验评分（单只无同类池），不能加入自选篮/配置/模拟。
+          </p>
+          <button v-if="!detail.ondemand" @click="toggleBasket(detail)">{{ inBasket(detail.fund_code) ? '移出自选篮' : '加入自选篮' }}</button>
         </template>
       </section>
 
@@ -383,6 +446,7 @@ onMounted(loadCoverage)
           </span>
           <button @click="basket = []">清空</button>
         </div>
+        <p class="note">篮内配置口径（已披露）：样本≥60、净值新鲜度放宽至 3650 天（你亲自选的篮子不因陈旧被整篮拒绝，被拒绝/未入选的基金会在结果里逐只列明）；单只/类别上限按篮子规模放宽，历史回撤上限不放宽。</p>
         <div class="row">
           <label>金额（元）<input v-model="basketAmount" type="number" min="0" step="0.01" style="width:120px" /></label>
           <label>风险偏好
@@ -412,7 +476,7 @@ onMounted(loadCoverage)
               </tr>
             </tbody>
           </table>
-          <p class="note">现金 {{ fmtPct(allocResult.cash_weight) }}（{{ fmtMoney(allocResult.cash_amount) }}）· 加权历史回撤 {{ fmtPct(allocResult.weighted_historical_drawdown) }} / 上限 {{ fmtPct(allocResult.drawdown_limit) }}。实验配置，非操作建议（恒 NO_ACTION）。<template v-if="allocResult.cap_widened_for_explicit_basket">自选篮较小，单只上限已按篮子规模放宽至 {{ fmtPct(allocResult.per_fund_cap_effective) }}（画像上限 {{ fmtPct(allocResult.per_fund_cap_profile) }}），回撤上限未放宽。</template></p></div>
+          <p class="note">现金 {{ fmtPct(allocResult.cash_weight) }}（{{ fmtMoney(allocResult.cash_amount) }}）· 加权历史回撤 {{ fmtPct(allocResult.weighted_historical_drawdown) }} / 上限 {{ fmtPct(allocResult.drawdown_limit) }}。实验配置，非操作建议（恒 NO_ACTION）。<template v-if="allocResult.cap_widened_for_explicit_basket">自选篮较小，单只上限已按篮子规模放宽至 {{ fmtPct(allocResult.per_fund_cap_effective) }}（画像上限 {{ fmtPct(allocResult.per_fund_cap_profile) }}）、类别上限 {{ fmtPct(allocResult.category_cap_effective) }}，回撤上限未放宽。</template><template v-if="allocResult.rejected?.length">被拒绝：{{ allocResult.rejected.map((r: any) => `${r.fund_code}（${r.reason}）`).join('；') }}。</template><template v-if="allocResult.not_selected_fund_codes?.length">未入选：{{ allocResult.not_selected_fund_codes.join('、') }}。</template></p></div>
         </template>
         <template v-if="simResult">
           <h5>等权模拟 <span class="status-tag">{{ simResult.status }}</span></h5>
