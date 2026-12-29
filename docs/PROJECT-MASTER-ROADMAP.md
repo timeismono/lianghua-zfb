@@ -400,4 +400,4 @@ UNKNOWN、EXPERIMENTAL_UNVERIFIED、formal BLOCKED 不变。
 净值日误判新鲜、模拟计算量无界、极小金额现金为负、
 篮子未入选/类别上限放宽未披露、模拟确认重复来源
 取价口径不一致、前端失败清空/响应乱序。Docker
-必测集 486→489。见 PRODUCT-NAV-DESCRIPTIVE.md。
+必测集 486→490。见 PRODUCT-NAV-DESCRIPTIVE.md。

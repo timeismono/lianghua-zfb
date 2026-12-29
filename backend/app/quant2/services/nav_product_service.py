@@ -29,6 +29,8 @@ table instead of caller-pasted JSON. Hard boundaries, unchanged:
 """
 from __future__ import annotations
 
+import bisect
+import copy
 import math
 import random
 import statistics
@@ -54,7 +56,13 @@ NOTE = ("Descriptive statistics over real stored NAV rows. "
         "available_at is UNKNOWN (disclosure time not stored); "
         "results are not PIT-qualified and FORMAL_RESEARCH "
         "remains BLOCKED.")
-MAX_COMPUTE_POOL = 2000
+# Pool cap: coverage grows ~400 funds/day, so the old 2000 cap
+# would have made default screening fail wholesale within days.
+# Per-fund metrics caching + bisect scoring (below) keep repeat
+# requests cheap; a cold full-pool compute at this cap is still
+# heavy and a persisted metrics snapshot remains future work
+# (needs a migration, i.e. owner approval).
+MAX_COMPUTE_POOL = 10000
 MIN_SIM_COMMON_DAYS = 60
 # Transparent experimental-score blend (peer percentiles 0..100).
 # Missing factor -> its weight is renormalised away, never
@@ -226,8 +234,8 @@ def _metrics(fund: Quant2Fund, rows: list[tuple], agg: dict,
 def _percentile(sorted_vals: list[float], v: float) -> float:
     if len(sorted_vals) == 1:
         return 50.0
-    below = sum(1 for x in sorted_vals if x < v)
-    equal = sum(1 for x in sorted_vals if x == v)
+    below = bisect.bisect_left(sorted_vals, v)
+    equal = bisect.bisect_right(sorted_vals, v) - below
     return 100.0 * (below + 0.5 * equal) / len(sorted_vals)
 
 
@@ -241,20 +249,29 @@ def _score_pool(items: list[dict]) -> None:
     by_cat: dict[str, list[dict]] = defaultdict(list)
     for it in items:
         by_cat[it["category"]].append(it)
+    # Precompute sorted factor values once per scope: rebuilding
+    # them per fund made scoring O(n^2 log n) in pool size.
+    def scope_vals(peers):
+        return {key: sorted(
+                    p["_factors"][key] * direction for p in peers
+                    if p["_factors"].get(key) is not None)
+                for key, _w, direction in SCORE_FACTORS}
+    cat_vals = {c: scope_vals(peers) for c, peers in by_cat.items()
+                if len(peers) >= 5}
+    all_vals = scope_vals(items)
     for it in items:
         peers = by_cat[it["category"]]
         scope = "category"
         if len(peers) < 5:
             peers, scope = items, "all_pool"
+        vals_by_key = (cat_vals[it["category"]] if scope == "category"
+                       else all_vals)
         it["score_peer_scope"] = scope
         it["score_peer_count"] = len(peers)
         parts, used = [], []
         for key, weight, direction in SCORE_FACTORS:
-            factor_key = "sharpe" if key == "sharpe" else key
-            vals = sorted(p["_factors"][factor_key] * direction
-                          for p in peers
-                          if p["_factors"].get(factor_key) is not None)
-            v = it["_factors"].get(factor_key)
+            vals = vals_by_key[key]
+            v = it["_factors"].get(key)
             if not vals or v is None:
                 continue
             parts.append((_percentile(vals, v * direction), weight))
@@ -267,6 +284,76 @@ def _score_pool(items: list[dict]) -> None:
         it["score_label"] = LABEL
         it["score_version"] = SCORE_VERSION
 
+
+# Per-fund descriptive-metrics cache (process-local). Keyed by
+# the fund's NAV fingerprint (row count / first / last date /
+# accumulated-missing / available-unknown counts): any sync that
+# adds or removes rows changes the key and recomputes. A same-
+# shape in-place value correction would not change the key, so
+# entries also expire after _METRICS_CACHE_TTL_SECONDS. This is
+# a descriptive-layer latency guard, never a data store: cold
+# restart recomputes from real rows, and stale_days /
+# latest_nav_in_future are always recomputed for as_of.
+_METRICS_CACHE: dict[tuple, tuple[float, dict]] = {}
+_METRICS_CACHE_LOCK = threading.Lock()
+_METRICS_CACHE_TTL_SECONDS = 3600.0
+_METRICS_CACHE_MAX = 20000
+
+
+def _metrics_for_selected(db, selected, agg, as_of):
+    now = time.monotonic()
+    items_by_code: dict[str, dict] = {}
+    misses: list[Quant2Fund] = []
+    with _METRICS_CACHE_LOCK:
+        for fund in selected:
+            a = agg[fund.code]
+            key = (fund.code, a["count"], a["first"], a["last"],
+                   a["acc_missing"], a["available_unknown"],
+                   fund.name, fund.fund_type, fund.company,
+                   fund.share_class,
+                   str(fund.management_fee_pct),
+                   str(fund.custody_fee_pct))
+            hit = _METRICS_CACHE.get(key)
+            if hit and now - hit[0] < _METRICS_CACHE_TTL_SECONDS:
+                items_by_code[fund.code] = copy.deepcopy(hit[1])
+            else:
+                misses.append(fund)
+    if misses:
+        series, dup = _load_series(db, [f.code for f in misses])
+        fresh = {}
+        for fund in misses:
+            rows = series.get(fund.code, [])
+            if not rows:
+                continue
+            item = _metrics(fund, rows, agg[fund.code], as_of,
+                            dup.get(fund.code, 0))
+            fresh[fund.code] = item
+            items_by_code[fund.code] = copy.deepcopy(item)
+        with _METRICS_CACHE_LOCK:
+            if len(_METRICS_CACHE) > _METRICS_CACHE_MAX:
+                _METRICS_CACHE.clear()
+            for fund in misses:
+                if fund.code not in fresh:
+                    continue
+                a = agg[fund.code]
+                key = (fund.code, a["count"], a["first"], a["last"],
+                       a["acc_missing"], a["available_unknown"],
+                       fund.name, fund.fund_type, fund.company,
+                       fund.share_class,
+                       str(fund.management_fee_pct),
+                       str(fund.custody_fee_pct))
+                _METRICS_CACHE[key] = (now, fresh[fund.code])
+    items = []
+    for fund in selected:
+        item = items_by_code.get(fund.code)
+        if item is None:
+            continue
+        # as_of-dependent fields are never served from cache.
+        last = agg[fund.code]["last"]
+        item["stale_days"] = (as_of - last).days if last else None
+        item["latest_nav_in_future"] = bool(last and last > as_of)
+        items.append(item)
+    return items
 
 def _pool(db: Session, *, category: str = "", q: str = "",
           min_samples: int = 60, as_of: date | None = None,
@@ -309,10 +396,7 @@ def _pool(db: Session, *, category: str = "", q: str = "",
         raise ValueError(
             f"compute_pool_too_large:{len(selected)}>{MAX_COMPUTE_POOL}; "
             "narrow category/q/min_samples")
-    series, dup = _load_series(db, [f.code for f in selected])
-    items = [_metrics(f, series.get(f.code, []), agg[f.code], as_of,
-                      dup.get(f.code, 0))
-             for f in selected if series.get(f.code)]
+    items = _metrics_for_selected(db, selected, agg, as_of)
     _score_pool(items)
     accounting["pool_size"] = len(items)
     return items, accounting

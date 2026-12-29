@@ -332,7 +332,7 @@ def test_sim_confirm_from_real_nav(client, on, db_session_factory):
 def test_product_nav_script_nodes_and_count():
     from tests.test_quant2_d02bc02_r1_calendar import _script_text
     script = _script_text()
-    assert "exactly 489 required" in script
+    assert "exactly 490 required" in script
     for node in (
             "test_product_nav_switch_off_403_and_status",
             "test_product_nav_empty_db_honest",
@@ -349,7 +349,8 @@ def test_product_nav_script_nodes_and_count():
             "test_product_nav_script_nodes_and_count",
             "test_product_nav_ondemand_single_fund_not_stored",
             "test_product_nav_ondemand_errors_and_limiter",
-            "test_product_nav_audit_regressions"):
+            "test_product_nav_audit_regressions",
+            "test_product_nav_pool_cache_invalidation"):
         assert f"tests/test_quant2_product_nav.py::{node}" in script
 
 
@@ -730,3 +731,37 @@ def test_product_nav_audit_regressions(client, on, db_session_factory):
     confirmed = r.json()["confirmed"]
     assert len(confirmed) == 1
     assert Decimal(confirmed[0]["nav"]) != Decimal("9.999999")
+
+
+def test_product_nav_pool_cache_invalidation(
+        client, on, db_session_factory):
+    """Metrics cache: repeat screening is identical, and a new
+    NAV row (fingerprint change) recomputes instead of serving
+    stale samples. Pool cap must not cliff at 2000 funds."""
+    from app.quant2.services import nav_product_service as navprod
+    assert navprod.MAX_COMPUTE_POOL >= 10000
+    _seed_pool(db_session_factory)
+    login(client)
+    params = {"min_samples": 252, "limit": 50}
+    first = client.get("/api/v1/quant2/product/nav/funds",
+                       params=params).json()
+    second = client.get("/api/v1/quant2/product/nav/funds",
+                        params=params).json()
+    assert [(i["fund_code"], i["experimental_score"], i["samples"])
+            for i in first["items"]] == \
+        [(i["fund_code"], i["experimental_score"], i["samples"])
+         for i in second["items"]]
+    with db_session_factory() as db:
+        db.add(Quant2FundNav(
+            fund_code="110011", nav_date=END + timedelta(days=1),
+            unit_nav=Decimal("1.500000"),
+            accumulated_nav=Decimal("1.500000"),
+            source="test_fixture", available_at=None,
+            available_at_basis="unknown"))
+        db.commit()
+    third = client.get("/api/v1/quant2/product/nav/funds",
+                       params=params).json()
+    item = [i for i in third["items"]
+            if i["fund_code"] == "110011"][0]
+    assert item["samples"] == 400
+    assert item["latest_nav_date"] == str(END + timedelta(days=1))

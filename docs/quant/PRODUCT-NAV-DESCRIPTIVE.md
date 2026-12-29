@@ -272,12 +272,18 @@ gate 未被绕开、权重恒 0、available_at 未倒填、NO_ACTION
 未突破、鉴权/CSRF/owner 隔离无 P0。
 
 测试：新增 3 节点（ondemand 成功不落库/开关矩阵、错误映射
-与限频、审计回归），Docker 必测集 486→489，acceptance
-清单/计数同步点已更新。本地 product-nav 16 passed、
+与限频、审计回归），Docker 必测集 486→490，acceptance
+清单/计数同步点已更新。本地 product-nav 17 passed、
 相关 S03/S04/S07/S08/S09/S10 合计 72 passed、前端
 vue-tsc+vite build PASS、quant-gate runtime PASS。
 候选 dd29284 已推送当前分支。PC W1+Docker 验收本轮
 **NOT_RUN**：本会话出口策略拦截到 PC 的 SSH（连接被拒，
 非 PC 故障证据），未冒充通过；部署前须在 PC 独立 clone
-补跑 W1+Docker 489 并避让 20:35 探针/21:10 批次。
+补跑 W1+Docker 490 并避让 20:35 探针/21:10 批次。
 未部署，运行开关未改（仍 6 开/18 关）。
+复审补修：计算池上限 2000 会随 400/日覆盖增长在数日内让
+默认筛选整体 422；现上限 10000 + 单基金指标进程内缓存
+（净值指纹键+1 小时过期，stale 字段恒按 as_of 重算）+
+评分百分位 bisect 与 scope 预计算（原 O(n²log n)）。
+冷启动全池计算仍重，持久化指标快照（需迁移批准）为
+后续项，如实保留。
