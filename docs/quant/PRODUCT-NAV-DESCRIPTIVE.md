@@ -327,3 +327,8 @@ provider 形状异常统一 502、WAF 与无净值页不可区分明示
 账目对账口径、配置表补最新净值日/口径列、金额/风险
 变更失效旧结果、pageSize 变更重置 offset。Docker
 必测集 490→491。
+终态更新：完整审计 P1 补修后候选 2fb6a3d，本地
+product-nav 18 passed、相关合计 74 passed、前端
+build+runtime PASS，Docker 必测集 491。PC W1+Docker
+仍 NOT_RUN（会话出口拦截 PC SSH），未部署，开关
+6 开/18 关，部署含 ondemand 6→7 待所有者批准。
