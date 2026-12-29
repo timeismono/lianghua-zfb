@@ -771,7 +771,8 @@ def test_product_nav_audit_regressions(client, on, db_session_factory):
         "positions": [{"fund_code": "110011", "weight": 0.5},
                       {"fund_code": "777777", "weight": 0.5}],
         "horizons": [30], "n_paths": 200}, headers=_csrf(client))
-    assert r.json()["common_days"] == 399 - 100
+    assert r.json()["common_days"] == 399 - 100 - 1
+    assert r.json()["excluded_gap_intervals"] == 1
 
 
 def test_product_nav_pool_cache_invalidation(

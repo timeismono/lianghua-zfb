@@ -128,15 +128,22 @@ def coverage(db: Session) -> dict:
 
 
 def _aggregates(db: Session) -> dict[str, dict]:
+    # "count" is DISTINCT nav dates: duplicate rows across
+    # sources must not inflate sample counts or the >=252
+    # statistics. Raw row count is kept separately ("rows")
+    # for cache fingerprinting.
     stmt = select(
-        Quant2FundNav.fund_code, func.count(),
+        Quant2FundNav.fund_code,
+        func.count(func.distinct(Quant2FundNav.nav_date)),
         func.min(Quant2FundNav.nav_date), func.max(Quant2FundNav.nav_date),
         func.sum(case((Quant2FundNav.accumulated_nav.is_(None), 1), else_=0)),
         func.sum(case((Quant2FundNav.available_at.is_(None), 1), else_=0)),
+        func.count(),
     ).group_by(Quant2FundNav.fund_code)
     return {r[0]: {"count": int(r[1]), "first": r[2], "last": r[3],
                    "acc_missing": int(r[4] or 0),
-                   "available_unknown": int(r[5] or 0)}
+                   "available_unknown": int(r[5] or 0),
+                   "rows": int(r[6])}
             for r in db.execute(stmt).all()}
 
 
@@ -260,14 +267,23 @@ def _score_pool(items: list[dict]) -> None:
                     if p["_factors"].get(key) is not None
                     and p["samples"] >= 60)
                 for key, _w, direction in SCORE_FACTORS}
-    cat_vals = {c: scope_vals(peers) for c, peers in by_cat.items()
+    # Category scope requires >=5 DISTRIBUTION-ELIGIBLE peers
+    # (samples>=60), and score_peer_count reports that eligible
+    # count -- not raw category membership, which overstated
+    # the distribution behind the percentile.
+    eligible_by_cat = {
+        c: [p for p in peers if p["samples"] >= 60]
+        for c, peers in by_cat.items()}
+    cat_vals = {c: scope_vals(peers)
+                for c, peers in eligible_by_cat.items()
                 if len(peers) >= 5}
+    all_eligible = [p for p in items if p["samples"] >= 60]
     all_vals = scope_vals(items)
     for it in items:
-        peers = by_cat[it["category"]]
+        peers = eligible_by_cat[it["category"]]
         scope = "category"
         if len(peers) < 5:
-            peers, scope = items, "all_pool"
+            peers, scope = all_eligible, "all_pool"
         vals_by_key = (cat_vals[it["category"]] if scope == "category"
                        else all_vals)
         it["score_peer_scope"] = scope
@@ -322,8 +338,9 @@ def _metrics_for_selected(db, selected, agg, as_of):
     with _METRICS_CACHE_LOCK:
         for fund in selected:
             a = agg[fund.code]
-            key = (fund.code, a["count"], a["first"], a["last"],
-                   a["acc_missing"], a["available_unknown"],
+            key = (fund.code, a["count"], a["rows"], a["first"],
+                   a["last"], a["acc_missing"],
+                   a["available_unknown"],
                    fund.name, fund.fund_type, fund.company,
                    fund.share_class,
                    str(fund.management_fee_pct),
@@ -351,8 +368,9 @@ def _metrics_for_selected(db, selected, agg, as_of):
                 if fund.code not in fresh:
                     continue
                 a = agg[fund.code]
-                key = (fund.code, a["count"], a["first"], a["last"],
-                       a["acc_missing"], a["available_unknown"],
+                key = (fund.code, a["count"], a["rows"],
+                       a["first"], a["last"], a["acc_missing"],
+                       a["available_unknown"],
                        fund.name, fund.fund_type, fund.company,
                        fund.share_class,
                        str(fund.management_fee_pct),
@@ -1040,7 +1058,14 @@ def simulation(db: Session, *, positions: list[dict],
         set.intersection(*(set(d) for d in per_fund)))
     weights = [p["weight"] for p in positions]
     common, rows = [], []
+    excluded_gap_intervals = 0
     for prev_d, d in zip(common_dates, common_dates[1:]):
+        # An interval spanning >7 calendar days (suspension,
+        # QDII holiday mismatch) is not a 1-day return: exclude
+        # and count it instead of distorting horizon/volatility.
+        if (d - prev_d).days > 7:
+            excluded_gap_intervals += 1
+            continue
         if any(per_fund[i][prev_d] <= 0
                for i in range(len(weights))):
             continue
@@ -1058,6 +1083,8 @@ def simulation(db: Session, *, positions: list[dict],
                              "common_days": len(common),
                              "required_days": max(MIN_SIM_COMMON_DAYS, h)}
     result = {**base, "common_days": len(common),
+              "excluded_gap_intervals": excluded_gap_intervals,
+              "max_interval_calendar_days": 7,
               "sample_start": str(common[0]) if common else None,
               "sample_end": str(common[-1]) if common else None,
               "nav_bases": bases, "horizons": out_h, "rejected": []}
